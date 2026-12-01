@@ -1,0 +1,227 @@
+package com.dhu.fix.modules.notification;
+
+import com.dhu.fix.common.contract.RoleCodes;
+import com.dhu.fix.common.exception.BusinessException;
+import com.dhu.fix.modules.evaluation.controller.EvaluationController;
+import com.dhu.fix.modules.evaluation.dto.InspectionSubmitRequest;
+import com.dhu.fix.modules.notification.controller.NotificationController;
+import com.dhu.fix.modules.notification.dto.NotificationQuery;
+import com.dhu.fix.modules.notification.spi.OrderFlowView;
+import com.dhu.fix.modules.notification.task.OrderFlowNotificationCompensator;
+import com.dhu.fix.modules.notification.vo.NotificationVO;
+import com.dhu.fix.modules.stub.InMemoryUrgeRateLimitStub;
+import com.dhu.fix.modules.stub.InMemoryWorkOrderStub;
+import com.dhu.fix.modules.stub.InMemoryWorkOrderStub.StubOrder;
+import com.dhu.fix.modules.stub.M4ActiveProfilesResolver;
+import com.dhu.fix.modules.stub.M4TestSupportConfig;
+import com.dhu.fix.modules.stub.MutableTestClock;
+import com.dhu.fix.modules.stub.TestIdentityStub;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ActiveProfiles;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+/**
+ * EXP-M4-05：统一 event_key 去重、停机 2h 水位线补扫、MVCC 迟提交空洞恢复及催办限流集成测试。
+ */
+@SpringBootTest(properties = "dhu-fix.m4.scheduling.enabled=false")
+@ActiveProfiles(resolver = M4ActiveProfilesResolver.class)
+@Import(M4TestSupportConfig.class)
+class NotificationCompensationIT {
+
+    @Autowired
+    private JdbcTemplate jdbc;
+    @Autowired
+    private MutableTestClock clock;
+    @Autowired
+    private TestIdentityStub identityStub;
+    @Autowired
+    private InMemoryWorkOrderStub workOrderStub;
+    @Autowired
+    private InMemoryUrgeRateLimitStub rateLimitStub;
+    @Autowired
+    private EvaluationController evaluationController;
+    @Autowired
+    private NotificationController notificationController;
+    @Autowired
+    private OrderFlowNotificationCompensator compensator;
+
+    private static final Instant T0 = Instant.parse("2026-12-10T08:00:00Z");
+
+    @BeforeEach
+    void setUp() {
+        jdbc.update("DELETE FROM notification");
+        jdbc.update("DELETE FROM repair_acceptance");
+        jdbc.update("DELETE FROM operation_log");
+        clock.setInstant(T0);
+        workOrderStub.clear();
+        identityStub.clear();
+        rateLimitStub.clear();
+        compensator.resetWatermarkForColdStart();
+
+        identityStub.registerWorker(101L, 3001L);
+        identityStub.registerCampusAdmins(1L, List.of(9001L, 9002L));
+        identityStub.setActor(2001L, RoleCodes.REPORTER);
+    }
+
+    @Test
+    void sceneAShouldDeduplicateBetweenAfterCommitAndCompensatorAndSkipOnRollback() {
+        // 1. 回滚事务不得生成幽灵通知
+        workOrderStub.saveOrder(new StubOrder(300L, 2001L, 101L, "TO_ACCEPT", 5L, 1));
+        workOrderStub.setFailTransition(true);
+        assertThatThrownBy(() -> evaluationController.submitInspection(
+                300L, new InspectionSubmitRequest(5L, true, "ok")))
+                .isInstanceOf(BusinessException.class);
+        assertThat(jdbc.queryForObject("SELECT COUNT(1) FROM notification WHERE order_id = 300", Long.class)).isZero();
+
+        // 2. 正常提交后生成实时 AFTER_COMMIT 通知，随后补偿器扫描同一流转记录 -> 严格仅 1 条
+        workOrderStub.setFailTransition(false);
+        workOrderStub.saveOrder(new StubOrder(301L, 2001L, 101L, "TO_ACCEPT", 5L, 1));
+        evaluationController.submitInspection(301L, new InspectionSubmitRequest(5L, true, "通过"));
+
+        Long afterRealtime = jdbc.queryForObject(
+                "SELECT COUNT(1) FROM notification WHERE event_key = 'order:301:v6:ACCEPT_RESULT' AND receiver_id = 3001",
+                Long.class);
+        assertThat(afterRealtime).isEqualTo(1L);
+
+        compensator.compensateMissedNotifications();
+
+        Long afterCompensate = jdbc.queryForObject(
+                "SELECT COUNT(1) FROM notification WHERE event_key = 'order:301:v6:ACCEPT_RESULT' AND receiver_id = 3001",
+                Long.class);
+        assertThat(afterCompensate).isEqualTo(1L);
+    }
+
+    @Test
+    void sceneBShouldRecoverAllMissedFlowsAfterTwoHourDowntimeWithZeroDuplicates() {
+        for (int i = 1; i <= 10; i++) {
+            Instant occurredAt = T0.minus(Duration.ofMinutes(120 - i * 10L));
+            workOrderStub.addFlow(new OrderFlowView(
+                    100L + i, 400L + i, 2L, 1,
+                    "COMPLETE_REPAIR", "PROCESSING", "TO_ACCEPT",
+                    3001L, 2001L, 1L, 101L, 101L, occurredAt, null
+            ));
+        }
+
+        compensator.compensateMissedNotifications();
+        Long countFirstRun = jdbc.queryForObject(
+                "SELECT COUNT(1) FROM notification WHERE receiver_id = 2001 AND order_id BETWEEN 401 AND 410",
+                Long.class);
+        assertThat(countFirstRun).isEqualTo(10L);
+
+        // 连续再扫 2 次 -> 0 新增重复
+        compensator.compensateMissedNotifications();
+        compensator.compensateMissedNotifications();
+        Long countAfterRescans = jdbc.queryForObject(
+                "SELECT COUNT(1) FROM notification WHERE receiver_id = 2001 AND order_id BETWEEN 401 AND 410",
+                Long.class);
+        assertThat(countAfterRescans).isEqualTo(10L);
+    }
+
+    @Test
+    void sceneCShouldRecoverLateCommittedMvccFlowGap() {
+        // T0-40s 的稳定流转先推进水位线到 1000
+        workOrderStub.addFlow(new OrderFlowView(
+                1000L, 500L, 2L, 1,
+                "COMPLETE_REPAIR", "PROCESSING", "TO_ACCEPT",
+                3001L, 2001L, 1L, 101L, 101L, T0.minusSeconds(40), null
+        ));
+        // T0 时刻并发事务：flow_id=1002 先提交可见，flow_id=1001 暂未提交
+        workOrderStub.addFlow(new OrderFlowView(
+                1002L, 502L, 2L, 1,
+                "COMPLETE_REPAIR", "PROCESSING", "TO_ACCEPT",
+                3001L, 2001L, 1L, 101L, 101L, T0, null
+        ));
+
+        compensator.compensateMissedNotifications();
+        assertThat(compensator.getStableFlowWatermark()).isEqualTo(1000L);
+        assertThat(jdbc.queryForObject("SELECT COUNT(1) FROM notification WHERE order_id = 502", Long.class)).isEqualTo(1L);
+        assertThat(jdbc.queryForObject("SELECT COUNT(1) FROM notification WHERE order_id = 501", Long.class)).isZero();
+
+        // flow_id=1001 迟提交，推进时钟 35 秒超过 30s 安全滞后窗口后再次扫描
+        workOrderStub.addFlow(new OrderFlowView(
+                1001L, 501L, 2L, 1,
+                "COMPLETE_REPAIR", "PROCESSING", "TO_ACCEPT",
+                3001L, 2001L, 1L, 101L, 101L, T0.minusSeconds(1), null
+        ));
+        clock.advance(Duration.ofSeconds(35));
+
+        compensator.compensateMissedNotifications();
+        assertThat(jdbc.queryForObject("SELECT COUNT(1) FROM notification WHERE order_id = 501", Long.class)).isEqualTo(1L);
+        assertThat(jdbc.queryForObject("SELECT COUNT(1) FROM notification WHERE order_id = 502", Long.class)).isEqualTo(1L);
+        assertThat(compensator.getStableFlowWatermark()).isEqualTo(1002L);
+    }
+
+    @Test
+    void shouldEnforceUrgeRulesRateLimitAndNotificationReadApis() {
+        // 1. TO_ACCEPT 状态禁止催办 -> 409
+        workOrderStub.saveOrder(new StubOrder(601L, 2001L, 101L, "TO_ACCEPT", 1L, 1));
+        assertThatThrownBy(() -> notificationController.urge(601L))
+                .isInstanceOf(BusinessException.class)
+                .extracting("code").isEqualTo(409);
+
+        // 2. PROCESSING 状态催办通知指派维修人员；30 分钟内第 2 次返回 429；限流故障返回 503
+        StubOrder processing = new StubOrder(602L, 2001L, 101L, "PROCESSING", 1L, 1);
+        workOrderStub.saveOrder(processing);
+        notificationController.urge(602L);
+
+        assertThatThrownBy(() -> notificationController.urge(602L))
+                .isInstanceOf(BusinessException.class)
+                .extracting("code").isEqualTo(429);
+
+        // 推进 31 分钟且模拟限流不可用 -> 503
+        clock.advance(Duration.ofMinutes(31));
+        rateLimitStub.setUnavailable(true);
+        assertThatThrownBy(() -> notificationController.urge(602L))
+                .isInstanceOf(BusinessException.class)
+                .extracting("code").isEqualTo(503);
+        rateLimitStub.setUnavailable(false);
+
+        // 3. 切换为维修人员查询未读角标、分页并幂等标记已读；他人点击返回 404
+        identityStub.setActor(3001L, RoleCodes.WORKER);
+        assertThat(notificationController.unreadCount().data().get("unreadCount")).isEqualTo(1L);
+        var page = notificationController.list(new NotificationQuery(true, "URGE", 1, 20)).data();
+        assertThat(page.total()).isEqualTo(1L);
+        long nid = page.records().get(0).id();
+
+        NotificationVO readVo = notificationController.markRead(nid).data();
+        assertThat(readVo.read()).isTrue();
+        // 幂等再标一次
+        assertThat(notificationController.markRead(nid).data().read()).isTrue();
+        assertThat(notificationController.unreadCount().data().get("unreadCount")).isZero();
+
+        identityStub.setActor(2001L, RoleCodes.REPORTER);
+        assertThatThrownBy(() -> notificationController.markRead(nid))
+                .isInstanceOf(BusinessException.class)
+                .extracting("code").isEqualTo(404);
+
+        // 4. 3 级位置 locationId=101 -> campusId=1 在 TO_ASSIGN 状态催办：
+        //    当暂无管理员时不消耗限流配额（409），配置校区管理员后可立即成功催办
+        StubOrder toAssign = new StubOrder(603L, 2001L, null, "TO_ASSIGN", 1L, 1);
+        toAssign.locationId = 101L;
+        workOrderStub.saveOrder(toAssign);
+        identityStub.registerLocationCampus(101L, 1L);
+        identityStub.registerCampusAdmins(1L, List.of());
+
+        assertThatThrownBy(() -> notificationController.urge(603L))
+                .isInstanceOf(BusinessException.class)
+                .extracting("code").isEqualTo(409);
+
+        identityStub.registerCampusAdmins(1L, List.of(9001L, 9002L));
+        notificationController.urge(603L);
+        Long adminUrgeCount = jdbc.queryForObject(
+                "SELECT COUNT(1) FROM notification WHERE order_id = 603 AND type = 'URGE' AND receiver_id IN (9001, 9002)",
+                Long.class);
+        assertThat(adminUrgeCount).isEqualTo(2L);
+    }
+}

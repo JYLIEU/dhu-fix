@@ -1,0 +1,33 @@
+package com.dhu.fix.modules.sla.task;
+
+import com.dhu.fix.modules.sla.service.SlaEventService;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+
+import java.time.Clock;
+import java.time.Instant;
+
+/**
+ * SLA 两阶段扫描定时任务（每分钟触发）。
+ */
+@Component
+public class SlaScanTask {
+
+    private final SlaEventService slaEventService;
+    private final Clock clock;
+
+    public SlaScanTask(SlaEventService slaEventService, Clock clock) {
+        this.slaEventService = slaEventService;
+        this.clock = clock;
+    }
+
+    @Scheduled(cron = "0 * * * * ?")
+    public void scan() {
+        Instant now = clock.instant();
+        slaEventService.scanAcceptTimeouts(now);
+        slaEventService.scanRepairTimeouts(now);
+        slaEventService.scanToAssignReminders(now);
+        slaEventService.scanToAcceptReminders(now);
+        slaEventService.processDueEvents(now);
+    }
+}

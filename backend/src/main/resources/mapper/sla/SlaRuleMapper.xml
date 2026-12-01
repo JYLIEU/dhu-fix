@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dhu.fix.modules.sla.mapper.SlaRuleMapper">
+
+    <select id="selectLatestEnabledByPriority" resultType="com.dhu.fix.modules.sla.entity.SlaRule">
+        SELECT id, priority, version, accept_minutes, repair_minutes, enabled, created_at, updated_at
+        FROM sla_rule
+        WHERE priority = #{priority}
+          AND enabled = TRUE
+        ORDER BY version DESC
+        LIMIT 1
+    </select>
+
+    <select id="selectMaxVersionForUpdate" resultType="java.lang.Integer">
+        SELECT version
+        FROM sla_rule
+        WHERE priority = #{priority}
+        ORDER BY version DESC
+        LIMIT 1
+        FOR UPDATE
+    </select>
+
+    <update id="disableAllByPriority">
+        UPDATE sla_rule
+        SET enabled = FALSE,
+            updated_at = #{now}
+        WHERE priority = #{priority}
+          AND enabled = TRUE
+    </update>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO sla_rule
+            (priority, version, accept_minutes, repair_minutes, enabled, created_at, updated_at)
+        VALUES
+            (#{priority}, #{version}, #{acceptMinutes}, #{repairMinutes}, #{enabled}, #{createdAt}, #{updatedAt})
+    </insert>
+
+    <select id="selectList" resultType="com.dhu.fix.modules.sla.entity.SlaRule">
+        SELECT id, priority, version, accept_minutes, repair_minutes, enabled, created_at, updated_at
+        FROM sla_rule
+        <where>
+            <if test="priority != null and priority != ''">
+                AND priority = #{priority}
+            </if>
+            <if test="enabledOnly != null and enabledOnly">
+                AND enabled = TRUE
+            </if>
+        </where>
+        ORDER BY priority ASC, version DESC
+    </select>
+</mapper>

@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dhu.fix.modules.audit.mapper.OperationLogMapper">
+
+    <sql id="QueryConditions">
+        <if test="q.actorUserId != null">
+            AND actor_user_id = #{q.actorUserId}
+        </if>
+        <if test="q.action != null and q.action != ''">
+            AND action = #{q.action}
+        </if>
+        <if test="q.outcome != null and q.outcome != ''">
+            AND outcome = #{q.outcome}
+        </if>
+        <if test="q.traceId != null and q.traceId != ''">
+            AND trace_id = #{q.traceId}
+        </if>
+        <if test="q.startTime != null">
+            AND occurred_at &gt;= #{q.startTime}
+        </if>
+        <if test="q.endTime != null">
+            AND occurred_at &lt; #{q.endTime}
+        </if>
+    </sql>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO operation_log
+            (actor_user_id, action, target_type, target_id, outcome, duration_ms, trace_id, error_type, summary, occurred_at)
+        VALUES
+            (#{actorUserId}, #{action}, #{targetType}, #{targetId}, #{outcome}, #{durationMs}, #{traceId}, #{errorType}, #{summary}, #{occurredAt})
+    </insert>
+
+    <select id="countByQuery" resultType="long">
+        SELECT COUNT(1)
+        FROM operation_log
+        <where>
+            <include refid="QueryConditions"/>
+        </where>
+    </select>
+
+    <select id="selectByQuery" resultType="com.dhu.fix.modules.audit.entity.OperationLogEntity">
+        SELECT id, actor_user_id, action, target_type, target_id, outcome,
+               duration_ms, trace_id, error_type, summary, occurred_at
+        FROM operation_log
+        <where>
+            <include refid="QueryConditions"/>
+        </where>
+        ORDER BY occurred_at DESC, id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+</mapper>

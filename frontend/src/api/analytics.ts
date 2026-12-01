@@ -1,0 +1,161 @@
+import http, { request } from './http'
+
+export interface FaultCategoryStat {
+  categoryId: number
+  categoryName: string
+  orderCount: number
+  ratioPercent: number | null
+}
+
+export interface OverviewStatistics {
+  totalOrders: number
+  completedOrders: number
+  validOrders: number
+  completionRate: number | null
+  autoDispatchSuccessRate: number | null
+  avgAcceptMinutes: number | null
+  avgRepairMinutes: number | null
+  slaComplianceRate: number | null
+  reworkRate: number | null
+  avgSatisfactionStar: number | null
+  evaluationCount: number
+  totalMaterialCost: number
+  faultCategoryDistribution: FaultCategoryStat[]
+}
+
+export interface TrendPoint {
+  timeBucket: string
+  totalCount: number
+  completedCount: number
+  completionRate: number | null
+}
+
+export interface WorkerEfficiency {
+  workerId: number
+  workerUserId: number
+  finishedRoundCount: number
+  avgAcceptMinutes: number | null
+  avgRepairMinutes: number | null
+  reworkRate: number | null
+  avgSatisfactionStar: number | null
+  evaluationCount: number
+}
+
+export interface MaterialCostStat {
+  materialId: number
+  sku: string
+  materialName: string
+  unit: string
+  netQuantity: number
+  netCost: number
+}
+
+export interface StatisticsQueryParams {
+  startDate?: string
+  endDate?: string
+  campusId?: number
+  granularity?: 'DAY' | 'WEEK' | 'MONTH'
+}
+
+const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true'
+
+export async function getOverviewStatistics(
+  params: StatisticsQueryParams = {}
+): Promise<OverviewStatistics> {
+  if (USE_MOCK) {
+    return {
+      totalOrders: 8,
+      completedOrders: 4,
+      validOrders: 6,
+      completionRate: 66.67,
+      autoDispatchSuccessRate: 83.33,
+      avgAcceptMinutes: 34.17,
+      avgRepairMinutes: 152.0,
+      slaComplianceRate: 81.82,
+      reworkRate: 25.0,
+      avgSatisfactionStar: 4.0,
+      evaluationCount: 3,
+      totalMaterialCost: 175.0,
+      faultCategoryDistribution: [
+        { categoryId: 1, categoryName: '水电', orderCount: 4, ratioPercent: 50.0 },
+        { categoryId: 2, categoryName: '空调', orderCount: 3, ratioPercent: 37.5 },
+        { categoryId: 3, categoryName: '网络', orderCount: 1, ratioPercent: 12.5 }
+      ]
+    }
+  }
+  return request<OverviewStatistics>({
+    url: '/statistics/overview',
+    method: 'GET',
+    params
+  })
+}
+
+export async function getStatisticsTrends(
+  params: StatisticsQueryParams = {}
+): Promise<TrendPoint[]> {
+  if (USE_MOCK) {
+    return [
+      { timeBucket: '2026-12-01', totalCount: 2, completedCount: 2, completionRate: 100.0 },
+      { timeBucket: '2026-12-02', totalCount: 3, completedCount: 1, completionRate: 33.33 },
+      { timeBucket: '2026-12-03', totalCount: 3, completedCount: 1, completionRate: 33.33 }
+    ]
+  }
+  return request<TrendPoint[]>({
+    url: '/statistics/trends',
+    method: 'GET',
+    params
+  })
+}
+
+export async function getWorkerEfficiency(
+  params: StatisticsQueryParams = {}
+): Promise<WorkerEfficiency[]> {
+  if (USE_MOCK) {
+    return [
+      {
+        workerId: 101,
+        workerUserId: 3001,
+        finishedRoundCount: 4,
+        avgAcceptMinutes: 21.25,
+        avgRepairMinutes: 165.0,
+        reworkRate: 33.33,
+        avgSatisfactionStar: 4.0,
+        evaluationCount: 3
+      }
+    ]
+  }
+  return request<WorkerEfficiency[]>({
+    url: '/statistics/workers',
+    method: 'GET',
+    params
+  })
+}
+
+export async function getMaterialCostStats(
+  params: StatisticsQueryParams = {}
+): Promise<MaterialCostStat[]> {
+  if (USE_MOCK) {
+    return [
+      { materialId: 1, sku: 'SKU-1', materialName: '阀门', unit: '个', netQuantity: 2, netCost: 100.0 },
+      { materialId: 2, sku: 'SKU-2', materialName: '水管', unit: '米', netQuantity: 3, netCost: 75.0 }
+    ]
+  }
+  return request<MaterialCostStat[]>({
+    url: '/statistics/materials',
+    method: 'GET',
+    params
+  })
+}
+
+export async function downloadOverviewCsv(params: StatisticsQueryParams = {}): Promise<Blob> {
+  if (USE_MOCK) {
+    return new Blob(['\uFEFF指标名称,指标值\n报修总量,8\n'], { type: 'text/csv;charset=utf-8;' })
+  }
+  const resp = await http.request({
+    url: '/statistics/export',
+    method: 'GET',
+    params,
+    responseType: 'blob'
+  })
+  return resp as unknown as Blob
+}

@@ -1,0 +1,20 @@
+package com.dhu.fix.modules.audit.annotation;
+
+import java.lang.annotation.Documented;
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
+import java.lang.annotation.Target;
+
+@Target(ElementType.METHOD)
+@Retention(RetentionPolicy.RUNTIME)
+@Documented
+public @interface OperationLog {
+    String action();
+
+    String targetType();
+
+    String targetIdSpel() default "";
+
+    String summarySpel() default "";
+}

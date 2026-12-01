@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dhu.fix.modules.evaluation.mapper.RepairAcceptanceMapper">
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO repair_acceptance
+            (order_id, repair_round, reporter_id, passed, reason, created_at, updated_at)
+        VALUES
+            (#{orderId}, #{repairRound}, #{reporterId}, #{passed}, #{reason}, #{createdAt}, #{updatedAt})
+    </insert>
+
+    <select id="selectByOrderIdOrderByRoundAsc"
+            resultType="com.dhu.fix.modules.evaluation.entity.RepairAcceptance">
+        SELECT id, order_id, repair_round, reporter_id, passed, reason, created_at, updated_at
+        FROM repair_acceptance
+        WHERE order_id = #{orderId}
+        ORDER BY repair_round ASC, id ASC
+    </select>
+</mapper>

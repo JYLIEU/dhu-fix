@@ -1,0 +1,21 @@
+package com.dhu.fix.modules.analytics.vo;
+
+import java.math.BigDecimal;
+import java.util.List;
+
+public record OverviewStatisticsVO(
+        long totalOrders,
+        long completedOrders,
+        long validOrders,
+        BigDecimal completionRate,
+        BigDecimal autoDispatchSuccessRate,
+        Double avgAcceptMinutes,
+        Double avgRepairMinutes,
+        BigDecimal slaComplianceRate,
+        BigDecimal reworkRate,
+        Double avgSatisfactionStar,
+        long evaluationCount,
+        BigDecimal totalMaterialCost,
+        List<FaultCategoryStatVO> faultCategoryDistribution
+) {
+}

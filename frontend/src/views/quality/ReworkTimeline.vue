@@ -1,0 +1,59 @@
+<script setup lang="ts">
+import type { AcceptanceRecord } from '@/api/evaluation'
+import { formatShanghaiTime } from '@/utils/m4Formatters'
+
+defineProps<{
+  records: AcceptanceRecord[]
+  loading?: boolean
+}>()
+</script>
+
+<template>
+  <el-card shadow="never" class="rework-timeline-card">
+    <template #header>
+      <div class="header-row">
+        <span>多轮验收与返修历史</span>
+        <el-tag size="small" type="info">共 {{ records.length }} 轮</el-tag>
+      </div>
+    </template>
+
+    <el-skeleton v-if="loading" :rows="3" animated />
+    <el-empty v-else-if="records.length === 0" description="暂无验收记录" :image-size="64" />
+    <el-timeline v-else>
+      <el-timeline-item
+        v-for="item in records"
+        :key="item.id"
+        :type="item.passed ? 'success' : 'danger'"
+        :timestamp="formatShanghaiTime(item.createdAt)"
+      >
+        <div class="round-title">
+          <strong>第 {{ item.repairRound }} 轮</strong>
+          <el-tag :type="item.passed ? 'success' : 'danger'" size="small">
+            {{ item.passed ? '验收通过' : '未通过（触发返修）' }}
+          </el-tag>
+        </div>
+        <div class="reason-text">
+          {{ item.reason ? item.reason : item.passed ? '报修人已确认验收通过' : '未填写说明' }}
+        </div>
+      </el-timeline-item>
+    </el-timeline>
+  </el-card>
+</template>
+
+<style scoped>
+.header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.round-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.reason-text {
+  color: #606266;
+  font-size: 13px;
+}
+</style>

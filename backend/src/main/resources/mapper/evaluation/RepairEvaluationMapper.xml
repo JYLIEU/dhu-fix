@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dhu.fix.modules.evaluation.mapper.RepairEvaluationMapper">
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO repair_evaluation
+            (order_id, reporter_id, worker_id, speed_score, attitude_score, quality_score, content, created_at, updated_at)
+        VALUES
+            (#{orderId}, #{reporterId}, #{workerId}, #{speedScore}, #{attitudeScore}, #{qualityScore}, #{content}, #{createdAt}, #{updatedAt})
+    </insert>
+
+    <select id="selectByOrderId" resultType="com.dhu.fix.modules.evaluation.entity.RepairEvaluation">
+        SELECT id, order_id, reporter_id, worker_id, speed_score, attitude_score, quality_score,
+               content, created_at, updated_at
+        FROM repair_evaluation
+        WHERE order_id = #{orderId}
+    </select>
+
+    <select id="selectWorkerScoreStats"
+            resultType="com.dhu.fix.modules.evaluation.service.impl.EvaluationQueryServiceImpl$WorkerScoreStats">
+        SELECT
+            COUNT(*) AS valid_count,
+            AVG((speed_score + attitude_score + quality_score) / 3.0) AS avg_star
+        FROM repair_evaluation
+        WHERE worker_id = #{workerId}
+    </select>
+</mapper>

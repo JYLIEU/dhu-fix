@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dhu.fix.modules.notification.mapper.NotificationMapper">
+
+    <sql id="ReceiverConditions">
+        AND receiver_id = #{receiverId}
+        <if test="q.unreadOnly != null and q.unreadOnly">
+            AND read_at IS NULL
+        </if>
+        <if test="q.type != null and q.type != ''">
+            AND type = #{q.type}
+        </if>
+    </sql>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO notification
+            (receiver_id, order_id, event_key, type, content, read_at, created_at, updated_at)
+        VALUES
+            (#{receiverId}, #{orderId}, #{eventKey}, #{type}, #{content}, #{readAt}, #{createdAt}, #{updatedAt})
+    </insert>
+
+    <select id="selectById" resultType="com.dhu.fix.modules.notification.entity.Notification">
+        SELECT id, receiver_id, order_id, event_key, type, content, read_at, created_at, updated_at
+        FROM notification
+        WHERE id = #{id}
+    </select>
+
+    <select id="countByReceiver" resultType="long">
+        SELECT COUNT(1)
+        FROM notification
+        <where>
+            <include refid="ReceiverConditions"/>
+        </where>
+    </select>
+
+    <select id="selectByReceiver" resultType="com.dhu.fix.modules.notification.entity.Notification">
+        SELECT id, receiver_id, order_id, event_key, type, content, read_at, created_at, updated_at
+        FROM notification
+        <where>
+            <include refid="ReceiverConditions"/>
+        </where>
+        ORDER BY created_at DESC, id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countUnread" resultType="long">
+        SELECT COUNT(1)
+        FROM notification
+        WHERE receiver_id = #{receiverId}
+          AND read_at IS NULL
+    </select>
+
+    <update id="markReadIfUnread">
+        UPDATE notification
+        SET read_at = #{now},
+            updated_at = #{now}
+        WHERE id = #{id}
+          AND receiver_id = #{receiverId}
+          AND read_at IS NULL
+    </update>
+
+    <update id="markBatchRead">
+        UPDATE notification
+        SET read_at = #{now},
+            updated_at = #{now}
+        WHERE receiver_id = #{receiverId}
+          AND read_at IS NULL
+          AND id IN
+        <foreach collection="ids" item="nid" open="(" separator="," close=")">
+            #{nid}
+        </foreach>
+    </update>
+</mapper>

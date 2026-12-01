@@ -1,0 +1,305 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dhu.fix.modules.analytics.mapper.AnalyticsMapper">
+
+    <resultMap id="OverviewBaseResultMap" type="com.dhu.fix.modules.analytics.vo.OverviewBaseRawVO">
+        <constructor>
+            <arg column="total_orders" javaType="_long"/>
+            <arg column="completed_orders" javaType="_long"/>
+            <arg column="valid_orders" javaType="_long"/>
+            <arg column="accepted_order_count" javaType="_long"/>
+            <arg column="rework_order_count" javaType="_long"/>
+            <arg column="avg_satisfaction_star" javaType="java.lang.Double"/>
+            <arg column="evaluation_count" javaType="_long"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="CampusResolveJoin">
+        INNER JOIN campus_location loc_self ON loc_self.id = o.location_id
+        LEFT JOIN campus_location loc_p1 ON loc_p1.id = loc_self.parent_id
+        LEFT JOIN campus_location loc_p2 ON loc_p2.id = loc_p1.parent_id
+    </sql>
+
+    <sql id="OrderScopeConditions">
+        <if test="query.startTimeUtc != null">
+            AND o.created_at &gt;= #{query.startTimeUtc}
+        </if>
+        <if test="query.endTimeUtc != null">
+            AND o.created_at &lt; #{query.endTimeUtc}
+        </if>
+        <if test="query.campusId != null">
+            AND COALESCE(loc_p2.id, loc_p1.id, loc_self.id) = #{query.campusId}
+        </if>
+        <if test="!query.allCampusAccess">
+            <choose>
+                <when test="query.allowedCampusIds != null and !query.allowedCampusIds.isEmpty()">
+                    AND COALESCE(loc_p2.id, loc_p1.id, loc_self.id) IN
+                    <foreach collection="query.allowedCampusIds" item="cid" open="(" separator="," close=")">
+                        #{cid}
+                    </foreach>
+                </when>
+                <otherwise>
+                    AND 1 = 0
+                </otherwise>
+            </choose>
+        </if>
+    </sql>
+
+    <!-- 1. 工单基础、返修率与满意度按 order_id 单一粒度去重聚合 -->
+    <select id="selectOrderQualityOverview" resultMap="OverviewBaseResultMap">
+        SELECT
+            COUNT(o.id) AS total_orders,
+            COALESCE(SUM(CASE WHEN o.status = 'COMPLETED' THEN 1 ELSE 0 END), 0) AS completed_orders,
+            COALESCE(SUM(CASE WHEN o.status NOT IN ('CANCELLED', 'REJECTED') THEN 1 ELSE 0 END), 0) AS valid_orders,
+            COUNT(DISTINCT acc_agg.order_id) AS accepted_order_count,
+            COUNT(DISTINCT CASE WHEN acc_agg.has_rework = 1 THEN acc_agg.order_id END) AS rework_order_count,
+            ROUND(AVG(ev_agg.order_star), 2) AS avg_satisfaction_star,
+            COUNT(ev_agg.order_id) AS evaluation_count
+        FROM repair_order o
+        <include refid="CampusResolveJoin"/>
+        LEFT JOIN (
+            SELECT ra.order_id, MAX(CASE WHEN ra.passed = 0 THEN 1 ELSE 0 END) AS has_rework
+            FROM repair_acceptance ra
+            GROUP BY ra.order_id
+        ) acc_agg ON acc_agg.order_id = o.id
+        LEFT JOIN (
+            SELECT re.order_id, (re.speed_score + re.attitude_score + re.quality_score) / 3.0 AS order_star
+            FROM repair_evaluation re
+        ) ev_agg ON ev_agg.order_id = o.id
+        <where>
+            <include refid="OrderScopeConditions"/>
+        </where>
+    </select>
+
+    <!-- 2. P0 故障类型分布 -->
+    <select id="selectFaultCategoryDistribution" resultType="com.dhu.fix.modules.analytics.vo.FaultCategoryStatVO">
+        SELECT
+            fc.id AS category_id,
+            fc.name AS category_name,
+            COUNT(o.id) AS order_count,
+            CAST(0.00 AS DECIMAL(5,2)) AS ratio_percent
+        FROM repair_order o
+        INNER JOIN fault_category fc ON fc.id = o.category_id
+        <include refid="CampusResolveJoin"/>
+        <where>
+            <include refid="OrderScopeConditions"/>
+        </where>
+        GROUP BY fc.id, fc.name
+        ORDER BY order_count DESC, fc.id ASC
+    </select>
+
+    <!-- 3. 自动派单成功率（按 request_id 去重） -->
+    <select id="selectAutoDispatchSuccessRate" resultType="com.dhu.fix.modules.analytics.vo.DispatchRateRawVO">
+        SELECT
+            COUNT(DISTINCT dr.request_id) AS total_requests,
+            COUNT(DISTINCT CASE WHEN dr.outcome = 'ASSIGNED' THEN dr.request_id END) AS success_requests
+        FROM dispatch_record dr
+        INNER JOIN repair_order o ON o.id = dr.order_id
+        <include refid="CampusResolveJoin"/>
+        <where>
+            dr.dispatch_mode = 'AUTO'
+            <include refid="OrderScopeConditions"/>
+        </where>
+    </select>
+
+    <!-- 4. 平均接单耗时与接单阶段 SLA 达标（方案B：关联不可变 sla_rule 版本快照） -->
+    <select id="selectAcceptDurationAndSla" resultType="com.dhu.fix.modules.analytics.vo.PhaseDurationSlaRawVO">
+        SELECT
+            COUNT(accept_phase.order_id) AS finished_phase_count,
+            AVG(accept_phase.duration_sec) AS avg_duration_seconds,
+            COALESCE(SUM(CASE WHEN accept_phase.duration_sec &lt;= (sr.accept_minutes * 60) THEN 1 ELSE 0 END), 0) AS compliant_phase_count
+        FROM (
+            SELECT
+                f_assign.order_id,
+                f_assign.repair_round,
+                TIMESTAMPDIFF(SECOND, MAX(f_assign.occurred_at), MIN(f_accept.occurred_at)) AS duration_sec
+            FROM order_flow f_assign
+            INNER JOIN order_flow f_accept
+                ON f_accept.order_id = f_assign.order_id
+               AND f_accept.repair_round = f_assign.repair_round
+               AND f_accept.action = 'ACCEPT'
+            WHERE f_assign.action IN ('ASSIGN', 'CLAIM')
+              AND f_accept.occurred_at &gt;= f_assign.occurred_at
+            GROUP BY f_assign.order_id, f_assign.repair_round
+        ) accept_phase
+        INNER JOIN repair_order o ON o.id = accept_phase.order_id
+        INNER JOIN sla_rule sr ON sr.priority = o.priority AND sr.version = o.sla_rule_version
+        <include refid="CampusResolveJoin"/>
+        <where>
+            <include refid="OrderScopeConditions"/>
+        </where>
+    </select>
+
+    <!-- 5. 平均维修耗时与维修阶段 SLA 达标（基于 repair_record，不含 TO_ACCEPT 等待时间） -->
+    <select id="selectRepairDurationAndSla" resultType="com.dhu.fix.modules.analytics.vo.PhaseDurationSlaRawVO">
+        SELECT
+            COUNT(rr.id) AS finished_phase_count,
+            AVG(TIMESTAMPDIFF(SECOND, rr.started_at, rr.finished_at)) AS avg_duration_seconds,
+            COALESCE(SUM(CASE
+                    WHEN TIMESTAMPDIFF(SECOND, rr.started_at, rr.finished_at) &lt;= (sr.repair_minutes * 60) THEN 1
+                    ELSE 0
+                END), 0) AS compliant_phase_count
+        FROM repair_record rr
+        INNER JOIN repair_order o ON o.id = rr.order_id
+        INNER JOIN sla_rule sr ON sr.priority = o.priority AND sr.version = o.sla_rule_version
+        <include refid="CampusResolveJoin"/>
+        <where>
+            rr.finished_at IS NOT NULL
+            <include refid="OrderScopeConditions"/>
+        </where>
+    </select>
+
+    <!-- 6. 净材料成本（扣减退库，采用出库历史锁定单价） -->
+    <select id="selectNetMaterialCost" resultType="java.math.BigDecimal">
+        SELECT
+            COALESCE(SUM((mrd.quantity - mrd.returned_qty) * mrd.issue_unit_price), 0.00) AS net_cost
+        FROM material_request_detail mrd
+        INNER JOIN material_request mr ON mr.id = mrd.request_id
+        INNER JOIN repair_record rr ON rr.id = mr.repair_record_id
+        INNER JOIN repair_order o ON o.id = rr.order_id
+        <include refid="CampusResolveJoin"/>
+        <where>
+            mr.status = 'ISSUED'
+            AND mrd.issue_unit_price IS NOT NULL
+            <include refid="OrderScopeConditions"/>
+        </where>
+    </select>
+
+    <!-- 7. 动态粒度趋势查询（Asia/Shanghai +08:00 切片，兼容 MySQL 8 与 H2 MODE=MySQL） -->
+    <select id="selectOrderTrends" resultType="com.dhu.fix.modules.analytics.vo.TrendPointVO">
+        SELECT
+        <choose>
+            <when test="query.granularity == 'WEEK'">
+                CONCAT(YEAR(TIMESTAMPADD(HOUR, 8, o.created_at)), '-W', LPAD(CAST(WEEK(TIMESTAMPADD(HOUR, 8, o.created_at)) AS CHAR), 2, '0')) AS time_bucket,
+            </when>
+            <when test="query.granularity == 'MONTH'">
+                SUBSTRING(CAST(TIMESTAMPADD(HOUR, 8, o.created_at) AS CHAR), 1, 7) AS time_bucket,
+            </when>
+            <otherwise>
+                SUBSTRING(CAST(TIMESTAMPADD(HOUR, 8, o.created_at) AS CHAR), 1, 10) AS time_bucket,
+            </otherwise>
+        </choose>
+            COUNT(o.id) AS total_count,
+            COALESCE(SUM(CASE WHEN o.status = 'COMPLETED' THEN 1 ELSE 0 END), 0) AS completed_count,
+            CAST(NULL AS DECIMAL(5,2)) AS completion_rate
+        FROM repair_order o
+        <include refid="CampusResolveJoin"/>
+        <where>
+            <include refid="OrderScopeConditions"/>
+        </where>
+        GROUP BY time_bucket
+        ORDER BY time_bucket ASC
+    </select>
+
+    <!-- 8. 维修人员效率与满意度排行（按 worker_profile.id 独立子查询组装避免 JOIN 计数翻倍） -->
+    <select id="selectWorkerEfficiency" resultType="com.dhu.fix.modules.analytics.vo.WorkerEfficiencyVO">
+        SELECT
+            wp.id AS worker_id,
+            wp.user_id AS worker_user_id,
+            COALESCE(rep_agg.finished_round_count, 0) AS finished_round_count,
+            acc_agg.avg_accept_minutes,
+            rep_agg.avg_repair_minutes,
+            CASE
+                WHEN COALESCE(rwk_agg.accepted_orders, 0) = 0 THEN NULL
+                ELSE ROUND(rwk_agg.rework_orders * 100.0 / rwk_agg.accepted_orders, 2)
+            END AS rework_rate,
+            ev_agg.avg_satisfaction_star,
+            COALESCE(ev_agg.evaluation_count, 0) AS evaluation_count
+        FROM worker_profile wp
+        INNER JOIN (
+            SELECT
+                rr.worker_id,
+                COUNT(rr.id) AS finished_round_count,
+                ROUND(AVG(TIMESTAMPDIFF(SECOND, rr.started_at, rr.finished_at)) / 60.0, 2) AS avg_repair_minutes
+            FROM repair_record rr
+            INNER JOIN repair_order o ON o.id = rr.order_id
+            <include refid="CampusResolveJoin"/>
+            <where>
+                rr.finished_at IS NOT NULL
+                <include refid="OrderScopeConditions"/>
+            </where>
+            GROUP BY rr.worker_id
+        ) rep_agg ON rep_agg.worker_id = wp.id
+        LEFT JOIN (
+            SELECT
+                rr_acc.worker_id,
+                ROUND(AVG(ap.duration_sec) / 60.0, 2) AS avg_accept_minutes
+            FROM (
+                SELECT
+                    f_assign.order_id,
+                    f_assign.repair_round,
+                    TIMESTAMPDIFF(SECOND, MAX(f_assign.occurred_at), MIN(f_accept.occurred_at)) AS duration_sec
+                FROM order_flow f_assign
+                INNER JOIN order_flow f_accept
+                    ON f_accept.order_id = f_assign.order_id
+                   AND f_accept.repair_round = f_assign.repair_round
+                   AND f_accept.action = 'ACCEPT'
+                WHERE f_assign.action IN ('ASSIGN', 'CLAIM')
+                  AND f_accept.occurred_at &gt;= f_assign.occurred_at
+                GROUP BY f_assign.order_id, f_assign.repair_round
+            ) ap
+            INNER JOIN repair_record rr_acc ON rr_acc.order_id = ap.order_id AND rr_acc.repair_round = ap.repair_round
+            INNER JOIN repair_order o ON o.id = ap.order_id
+            <include refid="CampusResolveJoin"/>
+            <where>
+                <include refid="OrderScopeConditions"/>
+            </where>
+            GROUP BY rr_acc.worker_id
+        ) acc_agg ON acc_agg.worker_id = wp.id
+        LEFT JOIN (
+            SELECT
+                rr_rwk.worker_id,
+                COUNT(DISTINCT ra.order_id) AS accepted_orders,
+                COUNT(DISTINCT CASE WHEN ra.passed = 0 THEN ra.order_id END) AS rework_orders
+            FROM repair_acceptance ra
+            INNER JOIN repair_record rr_rwk
+                ON rr_rwk.order_id = ra.order_id
+               AND rr_rwk.repair_round = ra.repair_round
+            INNER JOIN repair_order o ON o.id = ra.order_id
+            <include refid="CampusResolveJoin"/>
+            <where>
+                <include refid="OrderScopeConditions"/>
+            </where>
+            GROUP BY rr_rwk.worker_id
+        ) rwk_agg ON rwk_agg.worker_id = wp.id
+        LEFT JOIN (
+            SELECT
+                re.worker_id,
+                ROUND(AVG((re.speed_score + re.attitude_score + re.quality_score) / 3.0), 2) AS avg_satisfaction_star,
+                COUNT(re.id) AS evaluation_count
+            FROM repair_evaluation re
+            INNER JOIN repair_order o ON o.id = re.order_id
+            <include refid="CampusResolveJoin"/>
+            <where>
+                <include refid="OrderScopeConditions"/>
+            </where>
+            GROUP BY re.worker_id
+        ) ev_agg ON ev_agg.worker_id = wp.id
+        ORDER BY rep_agg.finished_round_count DESC, wp.id ASC
+    </select>
+
+    <!-- 9. 物料净成本排行 -->
+    <select id="selectMaterialCostStats" resultType="com.dhu.fix.modules.analytics.vo.MaterialCostStatVO">
+        SELECT
+            m.id AS material_id,
+            m.sku AS sku,
+            m.name AS material_name,
+            m.unit AS unit,
+            COALESCE(SUM(mrd.quantity - mrd.returned_qty), 0.00) AS net_quantity,
+            COALESCE(SUM((mrd.quantity - mrd.returned_qty) * mrd.issue_unit_price), 0.00) AS net_cost
+        FROM material_request_detail mrd
+        INNER JOIN material m ON m.id = mrd.material_id
+        INNER JOIN material_request mr ON mr.id = mrd.request_id
+        INNER JOIN repair_record rr ON rr.id = mr.repair_record_id
+        INNER JOIN repair_order o ON o.id = rr.order_id
+        <include refid="CampusResolveJoin"/>
+        <where>
+            mr.status = 'ISSUED'
+            AND mrd.issue_unit_price IS NOT NULL
+            <include refid="OrderScopeConditions"/>
+        </where>
+        GROUP BY m.id, m.sku, m.name, m.unit
+        ORDER BY net_cost DESC, m.id ASC
+    </select>
+</mapper>

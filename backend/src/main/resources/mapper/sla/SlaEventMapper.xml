@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dhu.fix.modules.sla.mapper.SlaEventMapper">
+
+    <sql id="CampusScopeJoin">
+        LEFT JOIN repair_order o ON o.id = e.order_id
+        LEFT JOIN campus_location loc_self ON loc_self.id = o.location_id
+        LEFT JOIN campus_location loc_p1 ON loc_p1.id = loc_self.parent_id
+        LEFT JOIN campus_location loc_p2 ON loc_p2.id = loc_p1.parent_id
+    </sql>
+
+    <sql id="QueryConditions">
+        <if test="q.orderId != null">
+            AND e.order_id = #{q.orderId}
+        </if>
+        <if test="q.eventType != null and q.eventType != ''">
+            AND e.event_type = #{q.eventType}
+        </if>
+        <if test="q.status != null and q.status != ''">
+            AND e.status = #{q.status}
+        </if>
+        <if test="q.campusId != null">
+            AND COALESCE(loc_p2.id, loc_p1.id, loc_self.id) = #{q.campusId}
+        </if>
+        <if test="!allCampusAccess">
+            <choose>
+                <when test="allowedCampusIds != null and !allowedCampusIds.isEmpty()">
+                    AND COALESCE(loc_p2.id, loc_p1.id, loc_self.id) IN
+                    <foreach collection="allowedCampusIds" item="cid" open="(" separator="," close=")">
+                        #{cid}
+                    </foreach>
+                </when>
+                <otherwise>
+                    AND 1 = 0
+                </otherwise>
+            </choose>
+        </if>
+    </sql>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO sla_event
+            (order_id, repair_round, event_key, phase_version, event_type, status,
+             retry_count, next_retry_at, last_error, deadline, detected_at, created_at, updated_at)
+        VALUES
+            (#{orderId}, #{repairRound}, #{eventKey}, #{phaseVersion}, #{eventType}, #{status},
+             #{retryCount}, #{nextRetryAt}, #{lastError}, #{deadline}, #{detectedAt}, #{createdAt}, #{updatedAt})
+    </insert>
+
+    <select id="selectDueOrStuckEvents" resultType="com.dhu.fix.modules.sla.entity.SlaEvent">
+        SELECT id, order_id, repair_round, event_key, phase_version, event_type, status,
+               retry_count, next_retry_at, last_error, deadline, detected_at, created_at, updated_at
+        FROM sla_event
+        WHERE (status IN ('PENDING', 'RETRY_WAIT') AND next_retry_at &lt;= #{now})
+           OR (status = 'PROCESSING' AND updated_at &lt;= #{stuckBefore})
+        ORDER BY next_retry_at ASC, id ASC
+        LIMIT #{limit}
+    </select>
+
+    <update id="claimForProcessing">
+        UPDATE sla_event
+        SET status = 'PROCESSING',
+            updated_at = #{now}
+        WHERE id = #{id}
+          AND (
+                (status IN ('PENDING', 'RETRY_WAIT') AND (next_retry_at IS NULL OR next_retry_at &lt;= #{now}))
+                OR (status = 'PROCESSING' AND updated_at &lt;= #{stuckBefore})
+              )
+    </update>
+
+    <update id="markRetryWait">
+        UPDATE sla_event
+        SET status = 'RETRY_WAIT',
+            retry_count = #{retryCount},
+            next_retry_at = #{nextRetryAt},
+            last_error = #{lastError},
+            updated_at = #{now}
+        WHERE id = #{id}
+          AND status = 'PROCESSING'
+    </update>
+
+    <update id="markFailed">
+        UPDATE sla_event
+        SET status = 'FAILED',
+            retry_count = #{retryCount},
+            next_retry_at = NULL,
+            last_error = #{lastError},
+            updated_at = #{now}
+        WHERE id = #{id}
+          AND status = 'PROCESSING'
+    </update>
+
+    <update id="markTerminal">
+        UPDATE sla_event
+        SET status = #{status},
+            next_retry_at = NULL,
+            updated_at = #{now}
+        WHERE id = #{id}
+          AND status = 'PROCESSING'
+    </update>
+
+    <!-- 统计最近一次返修验收失败之后、当前交付周期跨轮次连续 ACCEPT_TIMEOUT + REASSIGNED 次数 -->
+    <select id="countConsecutiveAcceptReassignsSinceLastCycle" resultType="int">
+        SELECT COUNT(1)
+        FROM sla_event
+        WHERE order_id = #{orderId}
+          AND event_type = 'ACCEPT_TIMEOUT'
+          AND status = 'REASSIGNED'
+          AND repair_round &gt; COALESCE(
+              (SELECT MAX(ra.repair_round)
+               FROM repair_acceptance ra
+               WHERE ra.order_id = #{orderId}
+                 AND ra.passed = 0),
+              0
+          )
+    </select>
+
+    <select id="countByQuery" resultType="long">
+        SELECT COUNT(1)
+        FROM sla_event e
+        <include refid="CampusScopeJoin"/>
+        <where>
+            <include refid="QueryConditions"/>
+        </where>
+    </select>
+
+    <select id="selectByQuery" resultType="com.dhu.fix.modules.sla.entity.SlaEvent">
+        SELECT e.id, e.order_id, e.repair_round, e.event_key, e.phase_version, e.event_type, e.status,
+               e.retry_count, e.next_retry_at, e.last_error, e.deadline, e.detected_at, e.created_at, e.updated_at
+        FROM sla_event e
+        <include refid="CampusScopeJoin"/>
+        <where>
+            <include refid="QueryConditions"/>
+        </where>
+        ORDER BY e.detected_at DESC, e.id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+</mapper>
