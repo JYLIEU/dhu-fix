@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dhu.fix.modules.inventory.mapper.MaterialRequestMapper">
+
+    <resultMap id="MaterialRequestViewMap" type="com.dhu.fix.modules.inventory.vo.MaterialRequestView">
+        <id property="id" column="id"/>
+        <result property="repairRecordId" column="repair_record_id"/>
+        <result property="orderId" column="order_id"/>
+        <result property="repairRound" column="repair_round"/>
+        <result property="requesterId" column="requester_id"/>
+        <result property="status" column="status"/>
+        <result property="approverId" column="approver_id"/>
+        <result property="approvedAt" column="approved_at"/>
+        <result property="issuedAt" column="issued_at"/>
+        <result property="createdAt" column="created_at"/>
+        <collection property="details" column="id" ofType="com.dhu.fix.modules.inventory.vo.MaterialRequestDetailView"
+                    select="selectDetailsByRequestId"/>
+    </resultMap>
+
+    <sql id="RequestViewColumns">
+        r.id,
+        r.repair_record_id,
+        rr.order_id,
+        rr.repair_round,
+        r.requester_id,
+        r.status,
+        r.approver_id,
+        r.approved_at,
+        r.issued_at,
+        r.created_at
+    </sql>
+
+    <sql id="RequestViewCondition">
+        <where>
+            <if test="requesterId != null">
+                AND r.requester_id = #{requesterId}
+            </if>
+            <if test="status != null and status != ''">
+                AND r.status = #{status}
+            </if>
+            <if test="repairRecordId != null">
+                AND r.repair_record_id = #{repairRecordId}
+            </if>
+            <if test="orderId != null">
+                AND rr.order_id = #{orderId}
+            </if>
+        </where>
+    </sql>
+
+    <select id="selectDetailsByRequestId" resultType="com.dhu.fix.modules.inventory.vo.MaterialRequestDetailView">
+        SELECT d.id AS detail_id,
+               d.material_id,
+               m.sku,
+               m.name AS material_name,
+               m.specification,
+               m.unit,
+               d.quantity,
+               d.returned_qty,
+               d.consumed_qty,
+               d.issue_unit_price
+        FROM material_request_detail d
+        JOIN material m ON m.id = d.material_id
+        WHERE d.request_id = #{requestId}
+        ORDER BY d.id ASC
+    </select>
+
+    <select id="selectViewById" resultMap="MaterialRequestViewMap">
+        SELECT <include refid="RequestViewColumns"/>
+        FROM material_request r
+        JOIN repair_record rr ON rr.id = r.repair_record_id
+        WHERE r.id = #{id}
+    </select>
+
+    <select id="selectPageView" resultMap="MaterialRequestViewMap">
+        SELECT <include refid="RequestViewColumns"/>
+        FROM material_request r
+        JOIN repair_record rr ON rr.id = r.repair_record_id
+        <include refid="RequestViewCondition"/>
+        ORDER BY r.created_at DESC, r.id DESC
+        LIMIT #{size} OFFSET #{offset}
+    </select>
+
+    <select id="countView" resultType="long">
+        SELECT COUNT(1)
+        FROM material_request r
+        JOIN repair_record rr ON rr.id = r.repair_record_id
+        <include refid="RequestViewCondition"/>
+    </select>
+
+    <select id="selectByIdForUpdate" resultType="com.dhu.fix.modules.inventory.entity.MaterialRequest">
+        SELECT id, repair_record_id, requester_id, status, approver_id,
+               approved_at, issued_at, created_at, updated_at
+        FROM material_request
+        WHERE id = #{id}
+        FOR UPDATE
+    </select>
+
+    <update id="updateReview">
+        UPDATE material_request
+        SET status = #{status},
+            approver_id = #{approverId},
+            approved_at = #{approvedAt},
+            updated_at = CURRENT_TIMESTAMP(3)
+        WHERE id = #{id}
+          AND status = 'PENDING'
+    </update>
+
+    <update id="markIssued">
+        UPDATE material_request
+        SET status = 'ISSUED',
+            issued_at = #{issuedAt},
+            updated_at = CURRENT_TIMESTAMP(3)
+        WHERE id = #{id}
+          AND status = 'APPROVED'
+    </update>
+</mapper>

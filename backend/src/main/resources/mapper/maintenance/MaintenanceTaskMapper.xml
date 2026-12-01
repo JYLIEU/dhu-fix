@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dhu.fix.modules.maintenance.mapper.MaintenanceTaskMapper">
+
+    <resultMap id="MaintenanceTaskMap" type="com.dhu.fix.modules.maintenance.vo.MaintenanceTaskView">
+        <id property="orderId" column="order_id"/>
+        <result property="orderNo" column="order_no"/>
+        <result property="title" column="title"/>
+        <result property="priority" column="priority"/>
+        <result property="status" column="status"/>
+        <result property="version" column="version"/>
+        <result property="repairRound" column="repair_round"/>
+        <result property="categoryId" column="category_id"/>
+        <result property="locationId" column="location_id"/>
+        <result property="reporterId" column="reporter_id"/>
+        <result property="workerId" column="worker_id"/>
+        <result property="deadline" column="deadline"/>
+        <result property="phaseStartedAt" column="phase_started_at"/>
+        <result property="repairRecordId" column="repair_record_id"/>
+        <result property="progress" column="progress"/>
+        <result property="startedAt" column="started_at"/>
+    </resultMap>
+
+    <sql id="OrderColumns">
+        o.id AS order_id,
+        o.order_no,
+        o.title,
+        o.priority,
+        o.status,
+        o.version,
+        o.repair_round,
+        o.category_id,
+        o.location_id,
+        o.reporter_id,
+        o.worker_id,
+        o.deadline,
+        o.phase_started_at
+    </sql>
+
+    <select id="selectWorkerTasks" resultMap="MaintenanceTaskMap">
+        SELECT <include refid="OrderColumns"/>,
+               rr.id AS repair_record_id,
+               rr.progress,
+               rr.started_at
+        FROM repair_order o
+        JOIN worker_profile w ON w.id = o.worker_id
+        LEFT JOIN repair_record rr ON rr.order_id = o.id AND rr.repair_round = o.repair_round
+        WHERE w.user_id = #{userId}
+        <if test="status != null and status != ''">
+            AND o.status = #{status}
+        </if>
+        ORDER BY o.phase_started_at DESC, o.id DESC
+        LIMIT #{size} OFFSET #{offset}
+    </select>
+
+    <select id="countWorkerTasks" resultType="long">
+        SELECT COUNT(1)
+        FROM repair_order o
+        JOIN worker_profile w ON w.id = o.worker_id
+        WHERE w.user_id = #{userId}
+        <if test="status != null and status != ''">
+            AND o.status = #{status}
+        </if>
+    </select>
+
+    <select id="selectByOrderId" resultMap="MaintenanceTaskMap">
+        SELECT <include refid="OrderColumns"/>,
+               rr.id AS repair_record_id,
+               rr.progress,
+               rr.started_at
+        FROM repair_order o
+        LEFT JOIN repair_record rr ON rr.order_id = o.id AND rr.repair_round = o.repair_round
+        WHERE o.id = #{orderId}
+    </select>
+
+    <!-- 只锁工单行，不更新；状态写入仍由 M2 服务执行 -->
+    <select id="selectByOrderIdForUpdate" resultMap="MaintenanceTaskMap">
+        SELECT <include refid="OrderColumns"/>
+        FROM repair_order o
+        WHERE o.id = #{orderId}
+        FOR UPDATE
+    </select>
+
+    <select id="selectWorkerIdByUserId" resultType="java.lang.Long">
+        SELECT id
+        FROM worker_profile
+        WHERE user_id = #{userId}
+        LIMIT 1
+    </select>
+</mapper>

@@ -1,0 +1,29 @@
+server:
+  port: ${SERVER_PORT:8080}
+
+spring:
+  application:
+    name: dhu-fix
+  datasource:
+    url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:dhu_fix}?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC&useSSL=false&allowPublicKeyRetrieval=true
+    username: ${DB_USERNAME:}
+    password: ${DB_PASSWORD:}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  jackson:
+    time-zone: UTC
+
+mybatis-plus:
+  mapper-locations: classpath*:/mapper/**/*.xml
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    db-config:
+      id-type: auto
+
+# M1 认证服务未接入前的本地开发身份，生产必须保持关闭。
+# 由 common/actor/DevActorProvider 读取，不属于生产实现。
+dhu-fix:
+  dev-actor:
+    enabled: ${DEV_ACTOR_ENABLED:false}
+    user-id: ${DEV_ACTOR_USER_ID:0}
+    roles: ${DEV_ACTOR_ROLES:}

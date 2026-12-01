@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dhu.fix.modules.inventory.mapper.MaterialMapper">
+
+    <resultMap id="MaterialMap" type="com.dhu.fix.modules.inventory.entity.Material">
+        <id property="id" column="id"/>
+        <result property="sku" column="sku"/>
+        <result property="categoryId" column="category_id"/>
+        <result property="name" column="name"/>
+        <result property="specification" column="specification"/>
+        <result property="unit" column="unit"/>
+        <result property="unitPrice" column="unit_price"/>
+        <result property="stockQuantity" column="stock_quantity"/>
+        <result property="safeStock" column="safe_stock"/>
+        <result property="status" column="status"/>
+        <result property="createdAt" column="created_at"/>
+        <result property="updatedAt" column="updated_at"/>
+    </resultMap>
+
+    <sql id="MaterialColumns">
+        id, sku, category_id, name, specification, unit, unit_price,
+        stock_quantity, safe_stock, status, created_at, updated_at
+    </sql>
+
+    <sql id="MaterialCondition">
+        <where>
+            <if test="categoryId != null">
+                AND category_id = #{categoryId}
+            </if>
+            <if test="status != null">
+                AND status = #{status}
+            </if>
+            <if test="keyword != null and keyword != ''">
+                AND (name LIKE CONCAT('%', #{keyword}, '%')
+                     OR sku LIKE CONCAT('%', #{keyword}, '%')
+                     OR specification LIKE CONCAT('%', #{keyword}, '%'))
+            </if>
+            <if test="lowStockOnly">
+                AND stock_quantity &lt; safe_stock
+            </if>
+        </where>
+    </sql>
+
+    <select id="selectPageByCondition" resultMap="MaterialMap">
+        SELECT <include refid="MaterialColumns"/>
+        FROM material
+        <include refid="MaterialCondition"/>
+        ORDER BY id DESC
+        LIMIT #{size} OFFSET #{offset}
+    </select>
+
+    <select id="countByCondition" resultType="long">
+        SELECT COUNT(1)
+        FROM material
+        <include refid="MaterialCondition"/>
+    </select>
+
+    <!-- 只更新基础字段；stock_quantity 不允许通过编辑接口写入 -->
+    <update id="updateBasic">
+        UPDATE material
+        <set>
+            <if test="material.categoryId != null">category_id = #{material.categoryId},</if>
+            <if test="material.name != null">name = #{material.name},</if>
+            <if test="material.specification != null">specification = #{material.specification},</if>
+            <if test="material.unit != null">unit = #{material.unit},</if>
+            <if test="material.unitPrice != null">unit_price = #{material.unitPrice},</if>
+            <if test="material.safeStock != null">safe_stock = #{material.safeStock},</if>
+            <if test="material.status != null">status = #{material.status},</if>
+            updated_at = CURRENT_TIMESTAMP(3)
+        </set>
+        WHERE id = #{material.id}
+    </update>
+
+    <update id="addStock">
+        UPDATE material
+        SET stock_quantity = stock_quantity + #{delta},
+            updated_at = CURRENT_TIMESTAMP(3)
+        WHERE id = #{id}
+    </update>
+
+    <!-- 条件扣减：影响行数为 0 表示库存不足或物料不存在，由事务整体回滚 -->
+    <update id="deductStock">
+        UPDATE material
+        SET stock_quantity = stock_quantity - #{quantity},
+            updated_at = CURRENT_TIMESTAMP(3)
+        WHERE id = #{id}
+          AND stock_quantity &gt;= #{quantity}
+    </update>
+
+    <select id="selectByIdForUpdate" resultMap="MaterialMap">
+        SELECT <include refid="MaterialColumns"/>
+        FROM material
+        WHERE id = #{id}
+        FOR UPDATE
+    </select>
+
+    <select id="selectStockQuantity" resultType="java.math.BigDecimal">
+        SELECT stock_quantity
+        FROM material
+        WHERE id = #{id}
+    </select>
+
+    <select id="selectLowStock" resultMap="MaterialMap">
+        SELECT <include refid="MaterialColumns"/>
+        FROM material
+        WHERE status = 1
+          AND stock_quantity &lt; safe_stock
+        ORDER BY (safe_stock - stock_quantity) DESC, id ASC
+    </select>
+</mapper>

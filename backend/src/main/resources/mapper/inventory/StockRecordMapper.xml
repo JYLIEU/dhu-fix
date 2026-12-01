@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dhu.fix.modules.inventory.mapper.StockRecordMapper">
+
+    <resultMap id="StockRecordViewMap" type="com.dhu.fix.modules.inventory.vo.StockRecordView">
+        <id property="id" column="id"/>
+        <result property="materialId" column="material_id"/>
+        <result property="sku" column="sku"/>
+        <result property="materialName" column="material_name"/>
+        <result property="unit" column="unit"/>
+        <result property="movementType" column="movement_type"/>
+        <result property="quantityDelta" column="quantity_delta"/>
+        <result property="unitPrice" column="unit_price"/>
+        <result property="operationKey" column="operation_key"/>
+        <result property="operatorId" column="operator_id"/>
+        <result property="balanceAfter" column="balance_after"/>
+        <result property="createdAt" column="created_at"/>
+    </resultMap>
+
+    <insert id="insertRecord" parameterType="com.dhu.fix.modules.inventory.entity.StockRecord"
+            useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO stock_record (material_id, request_detail_id, movement_type, quantity_delta,
+                                  unit_price, operation_key, operator_id, balance_after)
+        VALUES (#{materialId}, #{requestDetailId}, #{movementType}, #{quantityDelta},
+                #{unitPrice}, #{operationKey}, #{operatorId}, #{balanceAfter})
+    </insert>
+
+    <select id="selectByOperationKey" resultType="com.dhu.fix.modules.inventory.entity.StockRecord">
+        SELECT id, material_id, request_detail_id, movement_type, quantity_delta,
+               unit_price, operation_key, operator_id, balance_after, created_at
+        FROM stock_record
+        WHERE operation_key = #{operationKey}
+        ORDER BY id ASC
+        LIMIT 1
+    </select>
+
+    <sql id="StockRecordCondition">
+        <where>
+            <if test="materialId != null">
+                AND r.material_id = #{materialId}
+            </if>
+            <if test="movementType != null and movementType != ''">
+                AND r.movement_type = #{movementType}
+            </if>
+            <if test="from != null">
+                AND r.created_at &gt;= #{from}
+            </if>
+            <if test="to != null">
+                AND r.created_at &lt;= #{to}
+            </if>
+        </where>
+    </sql>
+
+    <select id="countByCondition" resultType="long">
+        SELECT COUNT(1)
+        FROM stock_record r
+        <include refid="StockRecordCondition"/>
+    </select>
+
+    <select id="selectPageByCondition" resultMap="StockRecordViewMap">
+        SELECT r.id,
+               r.material_id,
+               m.sku,
+               m.name AS material_name,
+               m.unit,
+               r.movement_type,
+               r.quantity_delta,
+               r.unit_price,
+               r.operation_key,
+               r.operator_id,
+               r.balance_after,
+               r.created_at
+        FROM stock_record r
+        JOIN material m ON m.id = r.material_id
+        <include refid="StockRecordCondition"/>
+        ORDER BY r.created_at DESC, r.id DESC
+        LIMIT #{size} OFFSET #{offset}
+    </select>
+</mapper>

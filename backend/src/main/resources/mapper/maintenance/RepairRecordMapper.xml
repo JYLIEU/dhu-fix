@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dhu.fix.modules.maintenance.mapper.RepairRecordMapper">
+
+    <resultMap id="RepairRecordMap" type="com.dhu.fix.modules.maintenance.entity.RepairRecord">
+        <id property="id" column="id"/>
+        <result property="orderId" column="order_id"/>
+        <result property="repairRound" column="repair_round"/>
+        <result property="workerId" column="worker_id"/>
+        <result property="progress" column="progress"/>
+        <result property="diagnosis" column="diagnosis"/>
+        <result property="measures" column="measures"/>
+        <result property="startedAt" column="started_at"/>
+        <result property="finishedAt" column="finished_at"/>
+        <result property="createdAt" column="created_at"/>
+        <result property="updatedAt" column="updated_at"/>
+    </resultMap>
+
+    <sql id="RepairRecordColumns">
+        id, order_id, repair_round, worker_id, progress, diagnosis, measures,
+        started_at, finished_at, created_at, updated_at
+    </sql>
+
+    <select id="selectByOrderAndRound" resultMap="RepairRecordMap">
+        SELECT <include refid="RepairRecordColumns"/>
+        FROM repair_record
+        WHERE order_id = #{orderId}
+          AND repair_round = #{round}
+    </select>
+
+    <select id="selectByOrderAndRoundForUpdate" resultMap="RepairRecordMap">
+        SELECT <include refid="RepairRecordColumns"/>
+        FROM repair_record
+        WHERE order_id = #{orderId}
+          AND repair_round = #{round}
+        FOR UPDATE
+    </select>
+
+    <select id="selectByOrderId" resultMap="RepairRecordMap">
+        SELECT <include refid="RepairRecordColumns"/>
+        FROM repair_record
+        WHERE order_id = #{orderId}
+        ORDER BY repair_round ASC
+    </select>
+
+    <update id="updateProgress">
+        UPDATE repair_record
+        <set>
+            <if test="record.progress != null">progress = #{record.progress},</if>
+            <if test="record.diagnosis != null">diagnosis = #{record.diagnosis},</if>
+            <if test="record.measures != null">measures = #{record.measures},</if>
+            updated_at = CURRENT_TIMESTAMP(3)
+        </set>
+        WHERE id = #{record.id}
+          AND finished_at IS NULL
+    </update>
+
+    <update id="markFinished">
+        UPDATE repair_record
+        SET finished_at = #{finishedAt},
+            updated_at = CURRENT_TIMESTAMP(3)
+        WHERE id = #{id}
+          AND finished_at IS NULL
+    </update>
+</mapper>
