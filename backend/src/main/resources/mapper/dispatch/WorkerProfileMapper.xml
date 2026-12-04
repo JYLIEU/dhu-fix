@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dhu.fix.modules.dispatch.mapper.WorkerProfileMapper">
+
+    <resultMap id="WorkerProfileRowMap" type="com.dhu.fix.modules.dispatch.entity.WorkerProfileRow">
+        <id property="id" column="id"/>
+        <result property="userId" column="user_id"/>
+        <result property="categoryId" column="category_id"/>
+        <result property="locationId" column="location_id"/>
+        <result property="capacity" column="capacity"/>
+        <result property="activeCount" column="active_count"/>
+        <result property="proficiency" column="proficiency"/>
+        <result property="lastAssignedAt" column="last_assigned_at"/>
+        <result property="onDuty" column="on_duty"/>
+    </resultMap>
+
+    <sql id="WorkerProfileColumns">
+        w.id,
+        w.user_id,
+        w.category_id,
+        w.location_id,
+        w.capacity,
+        w.active_count,
+        w.proficiency,
+        w.last_assigned_at,
+        w.on_duty
+    </sql>
+
+    <select id="selectEligible" resultMap="WorkerProfileRowMap">
+        SELECT <include refid="WorkerProfileColumns"/>
+        FROM worker_profile w
+        WHERE w.on_duty = TRUE
+          AND w.category_id = #{categoryId}
+          AND w.location_id = #{locationId}
+          AND w.capacity &gt; 0
+          AND w.active_count &lt; w.capacity
+        ORDER BY w.id ASC
+    </select>
+
+    <select id="selectByWorkerId" resultMap="WorkerProfileRowMap">
+        SELECT <include refid="WorkerProfileColumns"/>
+        FROM worker_profile w
+        WHERE w.id = #{workerId}
+    </select>
+
+    <select id="selectByWorkerIdForUpdate" resultMap="WorkerProfileRowMap">
+        SELECT <include refid="WorkerProfileColumns"/>
+        FROM worker_profile w
+        WHERE w.id = #{workerId}
+        FOR UPDATE
+    </select>
+
+    <select id="selectWorkerIdByUserId" resultType="java.lang.Long">
+        SELECT w.id
+        FROM worker_profile w
+        WHERE w.user_id = #{userId}
+        LIMIT 1
+    </select>
+
+    <update id="incrementActiveCount">
+        UPDATE worker_profile
+        SET active_count = active_count + 1,
+            last_assigned_at = #{now}
+        WHERE id = #{workerId}
+          AND active_count &lt; capacity
+    </update>
+
+    <update id="decrementActiveCount">
+        UPDATE worker_profile
+        SET active_count = CASE WHEN active_count &gt; 0 THEN active_count - 1 ELSE 0 END
+        WHERE id = #{workerId}
+    </update>
+</mapper>

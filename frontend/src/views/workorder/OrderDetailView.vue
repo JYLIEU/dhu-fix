@@ -1,0 +1,258 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import {
+  cancelOrder,
+  getOrder,
+  listOrderFlows,
+  resubmitOrder,
+  type OrderFlowView,
+  type OrderView
+} from '@/api/orders'
+import { transferOrder } from '@/api/dispatch'
+import QualityActionPanel from '@/views/quality/QualityActionPanel.vue'
+import { devCurrentUser } from '@/utils/devActor'
+import { flowActionText, formatTime, priorityText, statusTag, statusText } from '@/utils/m2Formatters'
+
+const route = useRoute()
+const router = useRouter()
+const orderId = computed(() => Number(route.params.orderId))
+const order = ref<OrderView>()
+const flows = ref<OrderFlowView[]>([])
+const loading = ref(false)
+const flowsLoading = ref(false)
+const flowTotal = ref(0)
+const flowPage = ref(1)
+const flowSize = ref(20)
+const transferVisible = ref(false)
+const targetWorkerId = ref<number>()
+const transferReason = ref('')
+
+async function loadOrder() {
+  loading.value = true
+  try {
+    order.value = await getOrder(orderId.value)
+  } finally {
+    loading.value = false
+  }
+}
+
+async function loadFlows() {
+  flowsLoading.value = true
+  try {
+    const result = await listOrderFlows(orderId.value, { page: flowPage.value, size: flowSize.value })
+    flows.value = result.records
+    flowTotal.value = result.total
+  } finally {
+    flowsLoading.value = false
+  }
+}
+
+async function refresh() {
+  await Promise.all([loadOrder(), loadFlows()])
+}
+
+async function cancel() {
+  if (!order.value) return
+  const { value } = await ElMessageBox.prompt('请填写撤销原因', '撤销工单', {
+    inputPattern: /\S+/,
+    inputErrorMessage: '撤销原因不能为空',
+    inputType: 'textarea'
+  })
+  await cancelOrder(order.value.id, { expectedVersion: order.value.version, reason: value })
+  ElMessage.success('工单已撤销')
+  await refresh()
+}
+
+async function resubmit() {
+  if (!order.value) return
+  const { value } = await ElMessageBox.prompt('请说明本次补充或修改的内容', '重新提交审核', {
+    inputPattern: /\S+/,
+    inputErrorMessage: '补充说明不能为空',
+    inputType: 'textarea'
+  })
+  await resubmitOrder(order.value.id, { expectedVersion: order.value.version, reason: value })
+  ElMessage.success('已重新提交审核')
+  await refresh()
+}
+
+async function submitTransfer() {
+  if (!order.value || !targetWorkerId.value) return ElMessage.warning('请填写目标维修人员ID')
+  await transferOrder(order.value.id, order.value.version, targetWorkerId.value, transferReason.value || '管理员转派')
+  ElMessage.success('转派成功')
+  transferVisible.value = false
+  targetWorkerId.value = undefined
+  transferReason.value = ''
+  await refresh()
+}
+
+onMounted(refresh)
+</script>
+
+<template>
+  <div v-loading="loading" class="detail-page">
+    <el-card v-if="order" shadow="never">
+      <template #header>
+        <div class="header-row">
+          <div>
+            <span class="order-title">{{ order.title }}</span>
+            <el-tag class="status-tag" :type="statusTag(order.status)">{{ statusText(order.status) }}</el-tag>
+          </div>
+          <div>
+            <el-button @click="refresh">刷新</el-button>
+            <el-button @click="router.push('/m2/orders')">返回列表</el-button>
+          </div>
+        </div>
+      </template>
+
+      <el-descriptions :column="3" border>
+        <el-descriptions-item label="工单号">{{ order.orderNo }}</el-descriptions-item>
+        <el-descriptions-item label="优先级">{{ priorityText(order.priority) }}</el-descriptions-item>
+        <el-descriptions-item label="当前版本">v{{ order.version }}</el-descriptions-item>
+        <el-descriptions-item label="报修人ID">{{ order.reporterId }}</el-descriptions-item>
+        <el-descriptions-item label="维修人员ID">{{ order.workerId ?? '-' }}</el-descriptions-item>
+        <el-descriptions-item label="维修轮次">第 {{ order.repairRound }} 轮</el-descriptions-item>
+        <el-descriptions-item label="故障类别ID">{{ order.categoryId }}</el-descriptions-item>
+        <el-descriptions-item label="位置ID">{{ order.locationId }}</el-descriptions-item>
+        <el-descriptions-item label="校区ID">{{ order.campusId ?? '-' }}</el-descriptions-item>
+        <el-descriptions-item label="创建时间">{{ formatTime(order.createdAt) }}</el-descriptions-item>
+        <el-descriptions-item label="阶段开始">{{ formatTime(order.phaseStartedAt) }}</el-descriptions-item>
+        <el-descriptions-item label="SLA 截止">{{ formatTime(order.deadline) }}</el-descriptions-item>
+        <el-descriptions-item label="故障描述" :span="3">{{ order.description || '无' }}</el-descriptions-item>
+      </el-descriptions>
+
+      <div class="order-actions">
+        <el-button
+          v-if="['PENDING_REVIEW', 'NEED_INFO', 'TO_ASSIGN'].includes(order.status)"
+          type="danger"
+          plain
+          @click="cancel"
+        >撤销工单</el-button>
+        <el-button v-if="order.status === 'NEED_INFO'" type="primary" @click="resubmit">补充资料并重新提交</el-button>
+        <el-button v-if="order.status === 'PENDING_REVIEW'" type="warning" plain @click="router.push('/m2/review')">前往审核</el-button>
+        <el-button v-if="order.status === 'TO_ASSIGN'" type="primary" @click="router.push('/m2/dispatch')">前往派单</el-button>
+        <el-button v-if="order.status === 'PROCESSING'" type="warning" plain @click="transferVisible = true">管理员转派</el-button>
+      </div>
+    </el-card>
+
+    <QualityActionPanel
+      v-if="order"
+      :order-id="order.id"
+      :status="order.status"
+      :version="order.version"
+      :repair-round="order.repairRound"
+      :reporter-id="order.reporterId"
+      :current-user-id="devCurrentUser.userId"
+      :current-user-roles="devCurrentUser.roles"
+      @state-changed="refresh"
+    />
+
+    <el-card shadow="never">
+      <template #header><span>状态流转时间线</span></template>
+      <el-timeline v-loading="flowsLoading">
+        <el-timeline-item
+          v-for="flow in flows"
+          :key="flow.id"
+          :timestamp="formatTime(flow.occurredAt)"
+          placement="top"
+        >
+          <el-card shadow="never">
+            <div class="flow-title">
+              <strong>{{ flowActionText(flow.action) }}</strong>
+              <el-tag size="small" type="info">第 {{ flow.repairRound }} 轮 · v{{ flow.version }}</el-tag>
+            </div>
+            <div class="flow-line">
+              {{ statusText(flow.fromStatus) }} → {{ statusText(flow.toStatus) }}
+            </div>
+            <div class="flow-meta">
+              操作人：{{ flow.actorUserId ?? '系统' }}
+              <span v-if="flow.oldWorkerId || flow.newWorkerId">
+                · 维修人员：{{ flow.oldWorkerId ?? '-' }} → {{ flow.newWorkerId ?? '-' }}
+              </span>
+            </div>
+            <div v-if="flow.reason" class="flow-reason">{{ flow.reason }}</div>
+          </el-card>
+        </el-timeline-item>
+      </el-timeline>
+      <el-empty v-if="!flowsLoading && flows.length === 0" description="暂无流转记录" />
+      <el-pagination
+        v-model:current-page="flowPage"
+        v-model:page-size="flowSize"
+        class="pager"
+        layout="total, prev, pager, next"
+        :total="flowTotal"
+        @current-change="loadFlows"
+      />
+    </el-card>
+
+    <el-dialog v-model="transferVisible" title="管理员转派" width="480px">
+      <el-form label-width="120px">
+        <el-form-item label="目标维修人员ID" required>
+          <el-input-number v-model="targetWorkerId" :min="1" controls-position="right" />
+        </el-form-item>
+        <el-form-item label="转派原因">
+          <el-input v-model="transferReason" type="textarea" :rows="3" maxlength="500" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="transferVisible = false">取消</el-button>
+        <el-button type="primary" @click="submitTransfer">确认转派</el-button>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<style scoped>
+.detail-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.order-title {
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.status-tag {
+  margin-left: 12px;
+}
+
+.order-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.flow-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.flow-line {
+  margin-top: 8px;
+  color: #303133;
+}
+
+.flow-meta,
+.flow-reason {
+  margin-top: 6px;
+  color: #909399;
+  font-size: 13px;
+}
+
+.pager {
+  margin-top: 16px;
+  justify-content: flex-end;
+}
+</style>

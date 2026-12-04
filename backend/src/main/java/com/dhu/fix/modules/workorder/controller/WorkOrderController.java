@@ -1,0 +1,118 @@
+package com.dhu.fix.modules.workorder.controller;
+
+import com.dhu.fix.common.actor.ActorAccessor;
+import com.dhu.fix.common.contract.Actor;
+import com.dhu.fix.common.contract.OrderAction;
+import com.dhu.fix.common.contract.OrderSnapshot;
+import com.dhu.fix.common.contract.TransitionCommand;
+import com.dhu.fix.common.exception.BusinessException;
+import com.dhu.fix.common.result.ApiResponse;
+import com.dhu.fix.common.result.PageResult;
+import com.dhu.fix.modules.workorder.contracts.WorkOrderQueryService;
+import com.dhu.fix.modules.workorder.contracts.WorkOrderService;
+import com.dhu.fix.modules.workorder.dto.CreateOrderDTO;
+import com.dhu.fix.modules.workorder.dto.OrderActionDTO;
+import com.dhu.fix.modules.workorder.dto.OrderQuery;
+import com.dhu.fix.modules.workorder.dto.ReviewOrderDTO;
+import com.dhu.fix.modules.workorder.service.WorkOrderCommandService;
+import com.dhu.fix.modules.workorder.vo.OrderDuplicateView;
+import com.dhu.fix.modules.workorder.vo.OrderFlowView;
+import com.dhu.fix.modules.workorder.vo.OrderView;
+
+import java.util.List;
+import jakarta.validation.Valid;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.ModelAttribute;
+
+/**
+ * 报修工单接口（M2）。所有写操作要求 expectedVersion，状态写入统一走 WorkOrderService。
+ */
+@RestController
+@RequestMapping("/api")
+public class WorkOrderController {
+
+    private final WorkOrderCommandService commandService;
+    private final WorkOrderService workOrderService;
+    private final WorkOrderQueryService queryService;
+    private final ActorAccessor actorAccessor;
+
+    public WorkOrderController(WorkOrderCommandService commandService,
+                               WorkOrderService workOrderService,
+                               WorkOrderQueryService queryService,
+                               ActorAccessor actorAccessor) {
+        this.commandService = commandService;
+        this.workOrderService = workOrderService;
+        this.queryService = queryService;
+        this.actorAccessor = actorAccessor;
+    }
+
+    @PostMapping("/orders")
+    public ApiResponse<OrderSnapshot> create(@Valid @RequestBody CreateOrderDTO dto) {
+        return ApiResponse.success(commandService.create(dto, actorAccessor.requireActor()));
+    }
+
+    @GetMapping("/orders")
+    public ApiResponse<PageResult<OrderView>> list(@ModelAttribute OrderQuery query,
+                                                   @RequestParam(required = false) Integer page,
+                                                   @RequestParam(required = false) Integer size) {
+        return ApiResponse.success(queryService.listOrders(query, page, size, actorAccessor.requireActor()));
+    }
+
+    @GetMapping("/orders/duplicates")
+    public ApiResponse<List<OrderDuplicateView>> duplicates(@RequestParam String title,
+                                                             @RequestParam long categoryId,
+                                                             @RequestParam long locationId) {
+        return ApiResponse.success(queryService.findDuplicates(title, categoryId, locationId,
+                actorAccessor.requireActor()));
+    }
+
+    @GetMapping("/orders/{id}")
+    public ApiResponse<OrderView> detail(@PathVariable long id) {
+        return ApiResponse.success(queryService.getDetail(id, actorAccessor.requireActor()));
+    }
+
+    @GetMapping("/orders/{id}/flows")
+    public ApiResponse<PageResult<OrderFlowView>> flows(@PathVariable long id,
+                                                        @RequestParam(required = false) Integer page,
+                                                        @RequestParam(required = false) Integer size) {
+        return ApiResponse.success(queryService.listFlows(id, page, size, actorAccessor.requireActor()));
+    }
+
+    @PostMapping("/orders/{id}/review")
+    public ApiResponse<OrderSnapshot> review(@PathVariable long id,
+                                             @Valid @RequestBody ReviewOrderDTO dto) {
+        OrderAction action = switch (dto.getDecision().trim().toUpperCase()) {
+            case "APPROVE" -> OrderAction.REVIEW_APPROVE;
+            case "REJECT" -> OrderAction.REVIEW_REJECT;
+            case "REQUEST_INFO" -> OrderAction.REQUEST_INFO;
+            default -> throw new BusinessException(400, "审核结论必须为 APPROVE / REJECT / REQUEST_INFO");
+        };
+        Actor actor = actorAccessor.requireActor();
+        return ApiResponse.success(workOrderService.transition(
+                new TransitionCommand(id, dto.getExpectedVersion(), action, null, dto.getReason()), actor));
+    }
+
+    @PostMapping("/orders/{id}/resubmit")
+    public ApiResponse<OrderSnapshot> resubmit(@PathVariable long id,
+                                               @Valid @RequestBody OrderActionDTO dto) {
+        return ApiResponse.success(submit(id, OrderAction.RESUBMIT, dto));
+    }
+
+    @PostMapping("/orders/{id}/cancel")
+    public ApiResponse<OrderSnapshot> cancel(@PathVariable long id,
+                                             @Valid @RequestBody OrderActionDTO dto) {
+        return ApiResponse.success(submit(id, OrderAction.CANCEL, dto));
+    }
+
+    private OrderSnapshot submit(long id, OrderAction action, OrderActionDTO dto) {
+        Actor actor = actorAccessor.requireActor();
+        return workOrderService.transition(
+                new TransitionCommand(id, dto.getExpectedVersion(), action, null, dto.getReason()), actor);
+    }
+}

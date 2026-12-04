@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dhu.fix.modules.dispatch.mapper.DispatchConfigMapper">
+
+    <resultMap id="DispatchConfigMap" type="com.dhu.fix.modules.dispatch.entity.DispatchConfig">
+        <id property="id" column="id"/>
+        <result property="strategy" column="strategy"/>
+        <result property="weightDistance" column="weight_distance"/>
+        <result property="weightLoad" column="weight_load"/>
+        <result property="weightSkill" column="weight_skill"/>
+        <result property="weightQuality" column="weight_quality"/>
+        <result property="urgentWeightDistance" column="urgent_weight_distance"/>
+        <result property="urgentWeightLoad" column="urgent_weight_load"/>
+        <result property="urgentWeightSkill" column="urgent_weight_skill"/>
+        <result property="urgentWeightQuality" column="urgent_weight_quality"/>
+        <result property="version" column="version"/>
+        <result property="updatedAt" column="updated_at"/>
+    </resultMap>
+
+    <sql id="ConfigColumns">
+        id, strategy,
+        weight_distance, weight_load, weight_skill, weight_quality,
+        urgent_weight_distance, urgent_weight_load, urgent_weight_skill, urgent_weight_quality,
+        version, updated_at
+    </sql>
+
+    <select id="selectCurrent" resultMap="DispatchConfigMap">
+        SELECT <include refid="ConfigColumns"/>
+        FROM dispatch_config
+        ORDER BY id ASC
+        LIMIT 1
+    </select>
+
+    <select id="selectById" resultMap="DispatchConfigMap">
+        SELECT <include refid="ConfigColumns"/>
+        FROM dispatch_config
+        WHERE id = #{id}
+    </select>
+
+    <update id="updateStrategy">
+        UPDATE dispatch_config
+        SET strategy = #{strategy},
+            version = version + 1,
+            updated_at = UTC_TIMESTAMP(3)
+        WHERE id = #{id}
+    </update>
+
+    <update id="incrementVersion">
+        UPDATE dispatch_config
+        SET version = version + 1,
+            updated_at = UTC_TIMESTAMP(3)
+        WHERE id = #{id}
+    </update>
+</mapper>

@@ -1,0 +1,31 @@
+package com.dhu.fix.modules.dispatch.contracts;
+
+import com.dhu.fix.common.contract.Actor;
+
+import java.util.List;
+
+/**
+ * M2 对外提供的调度服务（总体方案 9.2 冻结签名）。
+ * 所有分配类动作必须经由本接口进入，普通状态转换接口拒绝绕过调度事务。
+ */
+public interface DispatchService {
+
+    List<WorkerCandidate> listCandidates(long categoryId, long locationId, Actor actor);
+
+    DispatchResult autoAssign(long orderId, long expectedVersion, Actor actor);
+
+    DispatchResult claim(long orderId, long expectedVersion, Actor actor);
+
+    DispatchResult manualAssign(long orderId, long expectedVersion, long targetWorkerId, Actor actor);
+
+    /**
+     * 维修中管理员转派：先清空当前维修人员并释放容量，再按目标人员分配。
+     */
+    DispatchResult transfer(long orderId, long expectedVersion, long targetWorkerId, Actor actor);
+
+    /**
+     * 超时重派（M4 SLA 定时任务调用）。
+     * commandId 为稳定命令标识，重复投递直接返回首次结果，避免重复重派（M2-C 契约）。
+     */
+    DispatchResult reassignExpired(long orderId, long expectedVersion, String commandId, Actor actor);
+}
