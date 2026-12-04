@@ -69,7 +69,8 @@ public class DispatchController {
         return ApiResponse.success(dispatchService.listRecords(orderId, actorAccessor.requireActor()));
     }
 
-    @PostMapping("/dispatch/batch")    public ApiResponse<List<BatchDispatchResultDTO>> batchAutoAssign(
+    @PostMapping("/dispatch/batch")
+    public ApiResponse<List<BatchDispatchResultDTO>> batchAutoAssign(
             @Valid @RequestBody BatchDispatchRequestDTO dto) {
         return ApiResponse.success(dispatchBatchService.batchAutoAssign(dto, actorAccessor.requireActor()));
     }
