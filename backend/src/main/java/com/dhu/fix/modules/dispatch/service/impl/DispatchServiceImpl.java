@@ -30,7 +30,9 @@ import com.dhu.fix.modules.workorder.service.OrderStateWriter;
 import com.dhu.fix.modules.workorder.spi.SlaDeadlinePort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionTemplate;
+import com.dhu.fix.modules.dispatch.service.DispatchTransactionService;
+import com.dhu.fix.modules.dispatch.vo.ClaimableOrderView;
+import com.dhu.fix.modules.dispatch.vo.DispatchRecordView;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -67,7 +69,7 @@ public class DispatchServiceImpl implements DispatchService {
     private final LeastLoadDispatchStrategy leastLoadStrategy;
     private final SlaDeadlinePort slaDeadlinePort;
     private final OrderLockService orderLockService;
-    private final TransactionTemplate transactionTemplate;
+    private final DispatchTransactionService dispatchTransactionService;
     private final Clock clock;
 
     public DispatchServiceImpl(RepairOrderMapper repairOrderMapper,
@@ -81,7 +83,7 @@ public class DispatchServiceImpl implements DispatchService {
                                LeastLoadDispatchStrategy leastLoadStrategy,
                                SlaDeadlinePort slaDeadlinePort,
                                OrderLockService orderLockService,
-                               TransactionTemplate transactionTemplate,
+                               DispatchTransactionService dispatchTransactionService,
                                Clock clock) {
         this.repairOrderMapper = repairOrderMapper;
         this.orderStateWriter = orderStateWriter;
@@ -94,7 +96,7 @@ public class DispatchServiceImpl implements DispatchService {
         this.leastLoadStrategy = leastLoadStrategy;
         this.slaDeadlinePort = slaDeadlinePort;
         this.orderLockService = orderLockService;
-        this.transactionTemplate = transactionTemplate;
+        this.dispatchTransactionService = dispatchTransactionService;
         this.clock = clock;
     }
 
@@ -109,7 +111,7 @@ public class DispatchServiceImpl implements DispatchService {
     @OperationLog(action = "ORDER_AUTO_DISPATCH", targetType = "REPAIR_ORDER", targetIdSpel = "#orderId")
     public DispatchResult autoAssign(long orderId, long expectedVersion, Actor actor) {
         return orderLockService.executeWithLock(orderId,
-                () -> transactionTemplate.execute(status -> doAutoAssign(orderId, expectedVersion, actor)));
+                () -> dispatchTransactionService.execute(() -> doAutoAssign(orderId, expectedVersion, actor)));
     }
 
     private DispatchResult doAutoAssign(long orderId, long expectedVersion, Actor actor) {
@@ -156,7 +158,7 @@ public class DispatchServiceImpl implements DispatchService {
     @OperationLog(action = "ORDER_CLAIM", targetType = "REPAIR_ORDER", targetIdSpel = "#orderId")
     public DispatchResult claim(long orderId, long expectedVersion, Actor actor) {
         return orderLockService.executeWithLock(orderId,
-                () -> transactionTemplate.execute(status -> doClaim(orderId, expectedVersion, actor)));
+                () -> dispatchTransactionService.execute(() -> doClaim(orderId, expectedVersion, actor)));
     }
 
     private DispatchResult doClaim(long orderId, long expectedVersion, Actor actor) {
@@ -180,7 +182,7 @@ public class DispatchServiceImpl implements DispatchService {
     @OperationLog(action = "ORDER_MANUAL_DISPATCH", targetType = "REPAIR_ORDER", targetIdSpel = "#orderId")
     public DispatchResult manualAssign(long orderId, long expectedVersion, long targetWorkerId, Actor actor) {
         return orderLockService.executeWithLock(orderId,
-                () -> transactionTemplate.execute(status -> doManualAssign(orderId, expectedVersion, targetWorkerId, actor)));
+                () -> dispatchTransactionService.execute(() -> doManualAssign(orderId, expectedVersion, targetWorkerId, actor)));
     }
 
     private DispatchResult doManualAssign(long orderId, long expectedVersion, long targetWorkerId, Actor actor) {
@@ -202,7 +204,7 @@ public class DispatchServiceImpl implements DispatchService {
     @OperationLog(action = "ORDER_TRANSFER", targetType = "REPAIR_ORDER", targetIdSpel = "#orderId")
     public DispatchResult transfer(long orderId, long expectedVersion, long targetWorkerId, Actor actor) {
         return orderLockService.executeWithLock(orderId,
-                () -> transactionTemplate.execute(status -> doTransfer(orderId, expectedVersion, targetWorkerId, actor)));
+                () -> dispatchTransactionService.execute(() -> doTransfer(orderId, expectedVersion, targetWorkerId, actor)));
     }
 
     private DispatchResult doTransfer(long orderId, long expectedVersion, long targetWorkerId, Actor actor) {
@@ -233,7 +235,7 @@ public class DispatchServiceImpl implements DispatchService {
     @OperationLog(action = "ORDER_REASSIGN_EXPIRED", targetType = "REPAIR_ORDER", targetIdSpel = "#orderId")
     public DispatchResult reassignExpired(long orderId, long expectedVersion, String commandId, Actor actor) {
         return orderLockService.executeWithLock(orderId,
-                () -> transactionTemplate.execute(status -> doReassignExpired(orderId, expectedVersion, commandId, actor)));
+                () -> dispatchTransactionService.execute(() -> doReassignExpired(orderId, expectedVersion, commandId, actor)));
     }
 
     private DispatchResult doReassignExpired(long orderId, long expectedVersion, String commandId, Actor actor) {
@@ -376,6 +378,52 @@ public class DispatchServiceImpl implements DispatchService {
                     .append(')');
         }
         return sb.toString();
+    }
+
+    @Override
+    public List<ClaimableOrderView> listClaimable(Actor actor) {
+        RoleGuard.requireWorker(actor);
+        return repairOrderMapper.selectClaimable(50).stream()
+                .map(this::toClaimable)
+                .toList();
+    }
+
+    @Override
+    public List<DispatchRecordView> listRecords(long orderId, Actor actor) {
+        RoleGuard.requireAdmin(actor);
+        return dispatchRecordMapper.selectByOrderId(orderId).stream()
+                .map(this::toRecordView)
+                .toList();
+    }
+
+    private ClaimableOrderView toClaimable(RepairOrder order) {
+        ClaimableOrderView view = new ClaimableOrderView();
+        view.setId(order.getId());
+        view.setOrderNo(order.getOrderNo());
+        view.setTitle(order.getTitle());
+        view.setPriority(order.getPriority());
+        view.setStatus(order.getStatus());
+        view.setVersion(order.getVersion());
+        view.setCategoryId(order.getCategoryId());
+        view.setLocationId(order.getLocationId());
+        view.setDeadline(order.getDeadline());
+        view.setCreatedAt(order.getCreatedAt());
+        return view;
+    }
+
+    private DispatchRecordView toRecordView(DispatchRecord record) {
+        DispatchRecordView view = new DispatchRecordView();
+        view.setId(record.getId());
+        view.setOrderId(record.getOrderId());
+        view.setDispatchMode(record.getDispatchMode());
+        view.setStrategy(record.getStrategy());
+        view.setWeightsVersion(record.getWeightsVersion());
+        view.setCandidateCount(record.getCandidateCount());
+        view.setWorkerId(record.getWorkerId());
+        view.setScoreDetail(record.getScoreDetail());
+        view.setOutcome(record.getOutcome());
+        view.setCreatedAt(record.getCreatedAt());
+        return view;
     }
 
     private void persistCommand(String commandId, long orderId, DispatchResult result) {

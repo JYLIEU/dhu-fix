@@ -192,6 +192,21 @@
         LIMIT #{size} OFFSET #{offset}
     </select>
 
+    <select id="selectClaimable" resultMap="RepairOrderMap">
+        SELECT <include refid="OrderColumns"/>
+        FROM repair_order o
+        WHERE o.status = 'TO_ASSIGN'
+        ORDER BY CASE o.priority
+                     WHEN 'URGENT' THEN 1
+                     WHEN 'HIGH' THEN 2
+                     WHEN 'NORMAL' THEN 3
+                     ELSE 4
+                 END,
+                 o.created_at ASC,
+                 o.id ASC
+        LIMIT #{limit}
+    </select>
+
     <select id="selectViewById" resultMap="OrderViewMap">
         SELECT <include refid="OrderViewColumns"/>
         FROM repair_order o

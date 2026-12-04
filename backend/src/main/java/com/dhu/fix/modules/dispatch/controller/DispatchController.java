@@ -15,6 +15,8 @@ import com.dhu.fix.modules.dispatch.dto.DispatchStrategyDTO;
 import com.dhu.fix.modules.dispatch.service.DispatchBatchService;
 import com.dhu.fix.modules.dispatch.entity.DispatchConfig;
 import com.dhu.fix.modules.dispatch.mapper.DispatchConfigMapper;
+import com.dhu.fix.modules.dispatch.vo.ClaimableOrderView;
+import com.dhu.fix.modules.dispatch.vo.DispatchRecordView;
 import com.dhu.fix.modules.workorder.dto.OrderActionDTO;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -57,8 +59,17 @@ public class DispatchController {
                 actorAccessor.requireActor()));
     }
 
-    @PostMapping("/dispatch/batch")
-    public ApiResponse<List<BatchDispatchResultDTO>> batchAutoAssign(
+    @GetMapping("/dispatch/claimable")
+    public ApiResponse<List<ClaimableOrderView>> claimable() {
+        return ApiResponse.success(dispatchService.listClaimable(actorAccessor.requireActor()));
+    }
+
+    @GetMapping("/dispatch/records/{orderId}")
+    public ApiResponse<List<DispatchRecordView>> records(@PathVariable long orderId) {
+        return ApiResponse.success(dispatchService.listRecords(orderId, actorAccessor.requireActor()));
+    }
+
+    @PostMapping("/dispatch/batch")    public ApiResponse<List<BatchDispatchResultDTO>> batchAutoAssign(
             @Valid @RequestBody BatchDispatchRequestDTO dto) {
         return ApiResponse.success(dispatchBatchService.batchAutoAssign(dto, actorAccessor.requireActor()));
     }

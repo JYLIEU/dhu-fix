@@ -38,6 +38,12 @@ const m2Routes: RouteRecordRaw[] = [
         name: 'm2-dispatch',
         component: () => import('@/views/dispatch/DispatchBoardView.vue'),
         meta: { title: '调度中心' }
+      },
+      {
+        path: 'claim',
+        name: 'm2-claim-hall',
+        component: () => import('@/views/dispatch/ClaimHallView.vue'),
+        meta: { title: '抢单大厅' }
       }
     ]
   }

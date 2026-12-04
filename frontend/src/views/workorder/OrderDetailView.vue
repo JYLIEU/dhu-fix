@@ -10,7 +10,7 @@ import {
   type OrderFlowView,
   type OrderView
 } from '@/api/orders'
-import { transferOrder } from '@/api/dispatch'
+import { listDispatchRecords, transferOrder, type DispatchRecordView } from '@/api/dispatch'
 import QualityActionPanel from '@/views/quality/QualityActionPanel.vue'
 import { devCurrentUser } from '@/utils/devActor'
 import { flowActionText, formatTime, priorityText, statusTag, statusText } from '@/utils/m2Formatters'
@@ -28,6 +28,23 @@ const flowSize = ref(20)
 const transferVisible = ref(false)
 const targetWorkerId = ref<number>()
 const transferReason = ref('')
+const records = ref<DispatchRecordView[]>([])
+const recordsLoading = ref(false)
+const isAdmin = computed(() =>
+  devCurrentUser.roles.some((role: string) => role === 'LOGISTICS_ADMIN' || role === 'SYS_ADMIN')
+)
+
+async function loadRecords() {
+  if (!isAdmin.value) return
+  recordsLoading.value = true
+  try {
+    records.value = await listDispatchRecords(orderId.value)
+  } catch {
+    records.value = []
+  } finally {
+    recordsLoading.value = false
+  }
+}
 
 async function loadOrder() {
   loading.value = true
@@ -50,7 +67,7 @@ async function loadFlows() {
 }
 
 async function refresh() {
-  await Promise.all([loadOrder(), loadFlows()])
+  await Promise.all([loadOrder(), loadFlows(), loadRecords()])
 }
 
 async function cancel() {
@@ -147,6 +164,31 @@ onMounted(refresh)
       :current-user-roles="devCurrentUser.roles"
       @state-changed="refresh"
     />
+
+    <el-card v-if="isAdmin" shadow="never">
+      <template #header><span>派单评分明细</span></template>
+      <el-table
+        v-loading="recordsLoading"
+        :data="records"
+        size="small"
+        empty-text="暂无派单记录"
+      >
+        <el-table-column label="时间" width="170">
+          <template #default="{ row }">{{ formatTime(row.createdAt) }}</template>
+        </el-table-column>
+        <el-table-column prop="dispatchMode" label="方式" width="110" />
+        <el-table-column prop="strategy" label="策略" width="120" />
+        <el-table-column prop="candidateCount" label="候选数" width="90" />
+        <el-table-column prop="workerId" label="派给" width="90" />
+        <el-table-column prop="outcome" label="结果" width="130" />
+        <el-table-column
+          prop="scoreDetail"
+          label="评分明细 · workerId=总分(距离/负载/技能/质量)"
+          min-width="320"
+          show-overflow-tooltip
+        />
+      </el-table>
+    </el-card>
 
     <el-card shadow="never">
       <template #header><span>状态流转时间线</span></template>

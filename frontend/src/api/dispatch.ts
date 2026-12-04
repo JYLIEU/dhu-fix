@@ -78,8 +78,7 @@ export function transferOrder(orderId: number, expectedVersion: number, targetWo
   })
 }
 
-export function listCandidates(categoryId: number, locationId: number) {
-  return request<WorkerCandidate[]>({
+export function listCandidates(categoryId: number, locationId: number) {  return request<WorkerCandidate[]>({
     url: '/dispatch/candidates',
     method: 'get',
     params: { categoryId, locationId }
@@ -92,4 +91,40 @@ export function getDispatchConfig() {
 
 export function updateDispatchStrategy(strategy: DispatchConfig['strategy']) {
   return request<DispatchConfig>({ url: '/admin/dispatch-config', method: 'put', data: { strategy } })
+}
+
+/** 抢单大厅展示项，不含报修人身份信息 */
+export interface ClaimableOrder {
+  id: number
+  orderNo: string
+  title: string
+  priority: string
+  status: string
+  version: number
+  categoryId: number
+  locationId: number
+  deadline?: string
+  createdAt: string
+}
+
+/** 派单评分明细 */
+export interface DispatchRecordView {
+  id: number
+  orderId: number
+  dispatchMode: string
+  strategy: string
+  weightsVersion?: string
+  candidateCount?: number
+  workerId?: number
+  scoreDetail?: string
+  outcome: string
+  createdAt: string
+}
+
+export function listClaimableOrders() {
+  return request<ClaimableOrder[]>({ url: '/dispatch/claimable', method: 'get' })
+}
+
+export function listDispatchRecords(orderId: number) {
+  return request<DispatchRecordView[]>({ url: `/dispatch/records/${orderId}`, method: 'get' })
 }

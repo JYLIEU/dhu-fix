@@ -1,6 +1,8 @@
 package com.dhu.fix.modules.dispatch.contracts;
 
 import com.dhu.fix.common.contract.Actor;
+import com.dhu.fix.modules.dispatch.vo.ClaimableOrderView;
+import com.dhu.fix.modules.dispatch.vo.DispatchRecordView;
 
 import java.util.List;
 
@@ -28,4 +30,14 @@ public interface DispatchService {
      * commandId 为稳定命令标识，重复投递直接返回首次结果，避免重复重派（M2-C 契约）。
      */
     DispatchResult reassignExpired(long orderId, long expectedVersion, String commandId, Actor actor);
+
+    /**
+     * 抢单大厅：返回当前待派单工单，仅维修人员可见，不含报修人身份信息。
+     */
+    List<ClaimableOrderView> listClaimable(Actor actor);
+
+    /**
+     * 工单的派单评分明细，供详情页展示策略、候选规模与逐人得分。
+     */
+    List<DispatchRecordView> listRecords(long orderId, Actor actor);
 }

@@ -15,6 +15,7 @@ const title = computed(() => (route.meta.title as string | undefined) ?? '报修
         <el-menu-item index="/m2/orders/create">在线报修</el-menu-item>
         <el-menu-item index="/m2/review">工单审核</el-menu-item>
         <el-menu-item index="/m2/dispatch">调度中心</el-menu-item>
+        <el-menu-item index="/m2/claim">抢单大厅</el-menu-item>
       </el-menu>
     </el-aside>
     <el-container>

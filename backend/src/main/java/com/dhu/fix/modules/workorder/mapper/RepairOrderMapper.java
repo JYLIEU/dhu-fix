@@ -70,4 +70,7 @@ public interface RepairOrderMapper {
 
     long countSlaCandidates(@Param("status") String status,
                             @Param("deadlineBefore") Instant deadlineBefore);
+
+    /** 抢单大厅：待派单工单，按优先级从高到低、同优先级按创建时间升序。 */
+    List<RepairOrder> selectClaimable(@Param("limit") int limit);
 }
