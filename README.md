@@ -20,6 +20,8 @@ Vue3 + TypeScript + Vite + Element Plus + Pinia + Axios + ECharts
 - **M3：维修执行与物料库存**：维修记录、物料领用出库退库、库存事务与流水
 - **M4：验收评价与自动化运维**：验收返修、AOP审计、SLA超时任务、站内通知、统计看板
 
-> 详细设计文档见 [docs/design/DHU‑Fix‑系统设计与四人开发分工.md](./docs/design/DHU‑Fix‑系统设计与四人开发分工.md)
+> 详细设计文档见 [系统设计与四人开发分工](./DHU-Fix-系统设计与四人开发分工.md)
 
 ## 目录说明
+
+开发、部署配置、健康检查及OpenAPI访问方式见[运行说明](docs/development-and-deployment.md)。当前实现与测试边界见[M1交付记录](docs/m1-delivery-record.md)。

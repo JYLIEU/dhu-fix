@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dhu.fix.modules.files.mapper.FileMetadataMapper">
+    <resultMap id="metadata" type="com.dhu.fix.modules.files.entity.FileMetadata">
+        <id property="id" column="id"/>
+        <result property="ownerId" column="owner_id"/>
+        <result property="objectKey" column="object_key"/>
+        <result property="mediaType" column="media_type"/>
+        <result property="bindingState" column="binding_state"/>
+        <result property="expiresAt" column="expires_at"/>
+        <result property="createdAt" column="created_at"/>
+        <result property="updatedAt" column="updated_at"/>
+    </resultMap>
+    <select id="findById" resultMap="metadata">
+        SELECT id,owner_id,object_key,media_type,size,binding_state,expires_at,created_at,updated_at
+        FROM file_metadata WHERE id=#{id}
+    </select>
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO file_metadata
+            (owner_id, object_key, media_type, size, binding_state, expires_at, created_at, updated_at)
+        VALUES
+            (#{ownerId}, #{objectKey}, #{mediaType}, #{size}, #{bindingState},
+             #{expiresAt}, #{createdAt}, #{updatedAt})
+    </insert>
+</mapper>

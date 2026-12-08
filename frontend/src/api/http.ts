@@ -1,11 +1,101 @@
-import axios, { type AxiosRequestConfig } from 'axios'
+import axios, { AxiosError, type AxiosRequestConfig, type InternalAxiosRequestConfig } from 'axios'
 import { ElMessage } from 'element-plus'
 
-// 临时的 Axios 封装：M1 公共前端壳接入后应替换为统一实例，避免重复维护错误处理。
 const http = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL ?? '/api',
   timeout: 15000
 })
+
+export interface AuthRequestConfig extends AxiosRequestConfig {
+  authPolicy?: 'public' | 'login'
+  authSessionVersion?: number
+  errorMessageByStatus?: Partial<Record<number, string>>
+}
+
+interface AuthCallbacks {
+  getAccessToken(): string
+  getSessionVersion(): number
+  onUnauthorized(version: number): void
+}
+
+let auth: AuthCallbacks | undefined
+let handledUnauthorizedVersion: number | undefined
+
+// 由 main.ts 在路由初始导航前接入，http 不依赖 store 或 router。
+export function configureHttpAuth(callbacks: AuthCallbacks) {
+  auth = callbacks
+  handledUnauthorizedVersion = undefined
+}
+
+function isLoginRequest(config: AxiosRequestConfig): boolean {
+  return config.url?.split('?')[0].replace(/\/$/, '').endsWith('/auth/login') ?? false
+}
+
+http.interceptors.request.use((config) => {
+  const requestConfig = config as InternalAxiosRequestConfig & AuthRequestConfig
+  requestConfig.authSessionVersion = auth?.getSessionVersion()
+  if (requestConfig.authPolicy === 'public' || isLoginRequest(config)) {
+    config.headers.delete('Authorization')
+  } else {
+    const token = auth?.getAccessToken()
+    if (token) config.headers.set('Authorization', `Bearer ${token}`)
+    else config.headers.delete('Authorization')
+  }
+  return config
+})
+
+interface ErrorDetails {
+  code?: number
+  message?: string
+  traceId?: string
+}
+
+type HttpError = AxiosError & { traceId?: string; parsedResponseData?: ErrorDetails }
+
+async function errorDetails(error: HttpError): Promise<ErrorDetails | undefined> {
+  const data = error.response?.data
+  if (error.config?.responseType !== 'blob' || !(data instanceof Blob)) return data as ErrorDetails | undefined
+  const mediaType = (data.type || String(error.response?.headers['content-type'] ?? '')).split(';')[0].trim()
+  // 仅读取小型JSON错误体；原始Blob和Axios响应上下文保持不变。
+  if (data.size > 64 * 1024 || !/^application\/(?:json|[\w.+-]+\+json)$/i.test(mediaType)) return undefined
+  try {
+    const parsed: unknown = JSON.parse(await data.text())
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined
+    const body = parsed as Record<string, unknown>
+    const details: ErrorDetails = {
+      code: typeof body.code === 'number' ? body.code : undefined,
+      message: typeof body.message === 'string' ? body.message : undefined,
+      traceId: typeof body.traceId === 'string' ? body.traceId : undefined
+    }
+    error.parsedResponseData = details
+    return details
+  } catch {
+    return undefined
+  }
+}
+
+async function rejectRequest(error: HttpError): Promise<never> {
+  const config = error.config as AuthRequestConfig | undefined
+  const body = await errorDetails(error)
+  if (body?.traceId) error.traceId = body.traceId
+  if (error.response?.status === 401 && auth && config) {
+    const version = config.authSessionVersion
+    if (version !== auth.getSessionVersion()) return Promise.reject(error)
+    if (config.authPolicy !== 'public' && config.authPolicy !== 'login' && !isLoginRequest(config)) {
+      if (version !== handledUnauthorizedVersion) {
+        handledUnauthorizedVersion = version
+        auth.onUnauthorized(version)
+      }
+      return Promise.reject(error)
+    }
+  }
+  const contextualMessage = error.response?.status === undefined ? undefined : config?.errorMessageByStatus?.[error.response.status]
+  const message = contextualMessage ?? (error.response?.status === 403
+    ? body?.message || '无权限执行此操作'
+    : body?.message || error.message || '网络异常')
+  ElMessage.error(message)
+  return Promise.reject(error)
+}
 
 http.interceptors.response.use(
   (response) => {
@@ -14,16 +104,12 @@ http.interceptors.response.use(
       if (body.code === 200) {
         return body.data
       }
-      ElMessage.error(body.message || '请求失败')
-      return Promise.reject(new Error(body.message || '请求失败'))
+      return rejectRequest(new AxiosError(body.message || '请求失败', AxiosError.ERR_BAD_RESPONSE,
+        response.config, response.request, response))
     }
     return body
   },
-  (error) => {
-    const message = error?.response?.data?.message || error?.message || '网络异常'
-    ElMessage.error(message)
-    return Promise.reject(error)
-  }
+  (error: AxiosError) => rejectRequest(error)
 )
 
 export default http
@@ -31,6 +117,6 @@ export default http
 /**
  * 响应拦截器已经把统一响应体解包为 data，这里用泛型还原调用方期望的类型。
  */
-export function request<T>(config: AxiosRequestConfig): Promise<T> {
+export function request<T>(config: AuthRequestConfig): Promise<T> {
   return http.request(config) as unknown as Promise<T>
 }

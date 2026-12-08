@@ -15,6 +15,7 @@ const title = computed(() => (route.meta.title as string | undefined) ?? '维修
         <el-menu-item index="/inventory/materials">物料目录</el-menu-item>
         <el-menu-item index="/inventory/requests">领用与库存</el-menu-item>
         <el-menu-item index="/inventory/stock">入库与流水</el-menu-item>
+        <el-menu-item :index="'/m1?returnTo=' + encodeURIComponent(route.fullPath)">基础服务</el-menu-item>
       </el-menu>
     </el-aside>
     <el-container>

@@ -1,0 +1,67 @@
+<script setup lang="ts">
+import { onBeforeUnmount, ref } from 'vue'
+import { ElMessage } from 'element-plus'
+import { imageSelectionError, uploadImage, UPLOAD_UNAVAILABLE_MESSAGE, type FileInfo } from '../../api/files'
+const selected = ref<File | null>(null)
+const preview = ref('')
+const input = ref<HTMLInputElement>()
+const busy = ref(false)
+const result = ref<FileInfo | null>(null)
+const failure = ref('')
+function releasePreview() { if (preview.value) URL.revokeObjectURL(preview.value); preview.value = '' }
+function clear() {
+  if (busy.value) return
+  releasePreview(); selected.value = null; result.value = null; failure.value = ''
+  if (input.value) input.value.value = ''
+}
+function choose(event: Event) {
+  const file = (event.target as HTMLInputElement).files?.[0]
+  clear()
+  if (!file) return
+  const error = imageSelectionError(file)
+  if (error) { failure.value = error; return }
+  selected.value = file
+  preview.value = URL.createObjectURL(file)
+}
+async function upload() {
+  if (!selected.value || busy.value || result.value) return
+  busy.value = true; failure.value = ''
+  try { result.value = await uploadImage(selected.value); ElMessage.success('图片已上传') }
+  catch (error) {
+    const status = (error as { response?: { status?: number } }).response?.status
+    failure.value = status === 404 ? UPLOAD_UNAVAILABLE_MESSAGE
+      : '上传失败，已保留所选图片；请按错误提示处理后重试。'
+  } finally { busy.value = false }
+}
+onBeforeUnmount(releasePreview)
+</script>
+<template>
+  <el-card shadow="never">
+    <template #header>文件服务测试（管理员）</template>
+    <el-alert title="仅支持JPEG/PNG，单张不超过5 MiB。上传后为私有、未绑定文件；本页不提供工单绑定或授权读取。" type="info" :closable="false" />
+    <div class="upload-form">
+      <label for="m1-image-input">选择图片</label>
+      <input id="m1-image-input" ref="input" type="file" accept="image/jpeg,image/png" :disabled="busy" @change="choose" />
+      <el-alert v-if="failure" :title="failure" type="error" :closable="false" />
+      <template v-if="selected">
+        <p class="filename">{{ selected.name }} · 原始大小 {{ selected.size }} 字节</p>
+        <img :src="preview" alt="所选图片的本地预览" class="preview" @error="failure = '本地预览失败，文件内容是否有效以服务端校验为准。'" />
+        <p class="hint">此处仅预览本机选择的原图，不代表服务器处理结果或授权读取。</p>
+      </template>
+      <el-empty v-else description="尚未选择图片" :image-size="72" />
+      <div class="actions"><el-button type="primary" :loading="busy" :disabled="!selected || !!result" @click="upload">上传图片</el-button><el-button :disabled="busy || !selected" @click="clear">重新选择</el-button></div>
+    </div>
+    <el-descriptions v-if="result" title="上传结果" :column="1" border>
+      <el-descriptions-item label="文件ID">{{ result.fileId }}</el-descriptions-item>
+      <el-descriptions-item label="媒体类型">{{ result.mediaType }}</el-descriptions-item>
+      <el-descriptions-item label="实际存储大小">{{ result.size }} 字节（服务端重新编码后）</el-descriptions-item>
+    </el-descriptions>
+  </el-card>
+</template>
+<style scoped>
+.upload-form { display: grid; gap: 16px; margin: 20px 0; }.upload-form input { max-width: 100%; }
+.upload-form input::file-selector-button { padding: 8px 15px; margin-right: 12px; background: #fff; color: var(--el-text-color-regular); border: 1px solid var(--el-border-color); border-radius: var(--el-border-radius-base); cursor: pointer; }
+.preview { max-width: 100%; max-height: 320px; object-fit: contain; justify-self: start; border: 1px solid var(--el-border-color-light); border-radius: var(--el-border-radius-base); }
+.filename { overflow-wrap: anywhere; margin: 0; }.hint { color: var(--el-text-color-secondary); font-size: 13px; margin: 0; }
+.actions { display: flex; flex-wrap: wrap; gap: 12px; }.actions :deep(.el-button) { margin-left: 0; }
+</style>
