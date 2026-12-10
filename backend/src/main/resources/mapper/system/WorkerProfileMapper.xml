@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dhu.fix.modules.system.mapper.WorkerProfileMapper">
+    <resultMap id="profile" type="com.dhu.fix.modules.system.entity.WorkerProfile">
+        <constructor>
+            <idArg column="id" javaType="_long"/>
+            <arg column="user_id" javaType="_long"/>
+            <arg column="base_location_id" javaType="java.lang.Long"/>
+            <arg column="on_duty" javaType="_boolean"/>
+            <arg column="capacity" javaType="_int"/>
+            <arg column="active_count" javaType="_int"/>
+            <arg column="last_assigned_at" javaType="java.time.Instant"/>
+            <arg column="created_at" javaType="java.time.Instant"/>
+            <arg column="updated_at" javaType="java.time.Instant"/>
+        </constructor>
+    </resultMap>
+    <resultMap id="candidate" type="com.dhu.fix.modules.system.contracts.WorkerCandidate">
+        <constructor>
+            <idArg column="worker_id" javaType="_long"/>
+            <arg column="user_id" javaType="_long"/>
+            <arg column="capacity" javaType="_int"/>
+            <arg column="active_count" javaType="_int"/>
+            <arg column="distance_meters" javaType="java.lang.Integer"/>
+            <arg column="proficiency" javaType="_int"/>
+            <arg column="quality_score" javaType="_int"/>
+            <arg column="last_assigned_at" javaType="java.time.Instant"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="EligibilityJoins">
+        FROM worker_profile worker
+        INNER JOIN sys_user account ON account.id = worker.user_id
+        INNER JOIN sys_user_role user_role ON user_role.user_id = account.id
+        INNER JOIN sys_role role ON role.id = user_role.role_id AND role.role_code = #{roleCode}
+        INNER JOIN worker_skill skill ON skill.worker_id = worker.id AND skill.category_id = #{categoryId}
+        INNER JOIN fault_category category ON category.id = skill.category_id
+        INNER JOIN campus_location target ON target.id = #{locationId}
+        INNER JOIN campus_location building ON building.id = target.parent_id
+        INNER JOIN campus_location campus ON campus.id = building.parent_id
+        LEFT JOIN campus_location base ON base.id = worker.base_location_id
+        LEFT JOIN campus_location base_campus ON base_campus.id = base.parent_id
+    </sql>
+    <sql id="EligibilityConditions">
+        account.status = 'ENABLED'
+        AND worker.on_duty = TRUE
+        AND worker.capacity > 0
+        AND worker.active_count >= 0 AND worker.active_count &lt; worker.capacity
+        AND skill.proficiency BETWEEN 0 AND 100
+        AND category.status = 'ENABLED'
+        AND target.level = 3 AND target.status = 'ENABLED'
+        AND building.level = 2 AND building.status = 'ENABLED'
+        AND campus.level = 1 AND campus.status = 'ENABLED' AND campus.parent_id IS NULL
+        AND (worker.base_location_id IS NULL OR (
+            base.level = 2 AND base.status = 'ENABLED'
+            AND base_campus.level = 1 AND base_campus.status = 'ENABLED'
+            AND base_campus.parent_id IS NULL
+        ))
+    </sql>
+
+    <select id="selectEligible" resultMap="candidate">
+        SELECT worker.id AS worker_id, worker.user_id, worker.capacity, worker.active_count,
+               NULL AS distance_meters, skill.proficiency,
+               #{qualityScore} AS quality_score, worker.last_assigned_at
+        <include refid="EligibilityJoins"/>
+        WHERE <include refid="EligibilityConditions"/>
+          AND EXISTS (
+              SELECT 1 FROM worker_area area
+              WHERE area.worker_id = worker.id
+                AND area.location_id IN (target.id, building.id, campus.id)
+          )
+        ORDER BY worker.id
+    </select>
+
+    <select id="selectForUpdate" resultMap="profile">
+        SELECT id, user_id, base_location_id, on_duty, capacity, active_count,
+               last_assigned_at, created_at, updated_at
+        FROM worker_profile
+        WHERE id = #{workerId}
+        FOR UPDATE
+    </select>
+
+    <select id="selectEligibleIdForUpdate" resultType="java.lang.Long">
+        SELECT worker.id
+        <include refid="EligibilityJoins"/>
+        INNER JOIN worker_area area ON area.worker_id = worker.id
+            AND area.location_id IN (target.id, building.id, campus.id)
+        WHERE worker.id = #{workerId}
+          AND <include refid="EligibilityConditions"/>
+        LIMIT 1
+        FOR UPDATE
+    </select>
+
+    <update id="incrementActiveCount">
+        UPDATE worker_profile
+        SET active_count = active_count + 1, last_assigned_at = #{assignedAt}, updated_at = #{assignedAt}
+        WHERE id = #{workerId} AND on_duty = TRUE
+          AND capacity > 0 AND active_count >= 0 AND active_count &lt; capacity
+    </update>
+
+    <update id="decrementActiveCount">
+        UPDATE worker_profile
+        SET active_count = active_count - 1, updated_at = #{updatedAt}
+        WHERE id = #{workerId} AND active_count > 0
+    </update>
+</mapper>

@@ -1,0 +1,140 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dhu.fix.modules.system.mapper.CatalogMapper">
+  <sql id="ItemTable"><choose><when test="type == 'locations'">campus_location</when><otherwise>fault_category</otherwise></choose></sql>
+  <!-- 创建、改名必须在 SERIALIZABLE 同一事务中首先锁完整范围，包括空表的间隙。 -->
+  <select id="lockDictionary" resultType="long">SELECT id FROM <include refid="ItemTable"/> ORDER BY id FOR UPDATE</select>
+  <select id="countName" resultType="long">
+    SELECT COUNT(*) FROM <include refid="ItemTable"/> WHERE name=#{name}
+    <if test="type == 'locations'"><choose><when test="parentId == null">AND parent_id IS NULL</when><otherwise>AND parent_id=#{parentId}</otherwise></choose></if>
+    <if test="excludeId != null">AND id&lt;&gt;#{excludeId}</if>
+  </select>
+  <insert id="insertItem" useGeneratedKeys="true" keyProperty="id">
+    INSERT INTO <include refid="ItemTable"/>(name,status,created_at,updated_at<if test="type == 'locations'">,parent_id,level</if>)
+    VALUES(#{name},'ENABLED',#{now},#{now}<if test="type == 'locations'">,#{parentId},#{level}</if>)
+  </insert>
+  <update id="renameItem">UPDATE <include refid="ItemTable"/> SET name=#{name},updated_at=#{now} WHERE id=#{id}</update>
+  <sql id="ItemWhere">
+    <where>
+      <if test="id != null">AND id=#{id}</if>
+      <if test="parentId != null">AND parent_id=#{parentId}</if>
+      <if test="status != null">AND status=#{status}</if>
+      <if test="type == 'locations' and status == 'ENABLED'">
+        AND ((level=1 AND parent_id IS NULL)
+          OR (level=2 AND EXISTS(SELECT 1 FROM campus_location p WHERE p.id=campus_location.parent_id AND p.level=1 AND p.parent_id IS NULL AND p.status='ENABLED'))
+          OR (level=3 AND EXISTS(SELECT 1 FROM campus_location b JOIN campus_location c ON c.id=b.parent_id
+            WHERE b.id=campus_location.parent_id AND b.level=2 AND b.status='ENABLED' AND c.level=1 AND c.parent_id IS NULL AND c.status='ENABLED')))
+      </if>
+      <if test="keyword != null">AND LOCATE(#{keyword},name)&gt;0</if>
+    </where>
+  </sql>
+  <select id="items" resultType="com.dhu.fix.modules.system.dto.CatalogModels$Item">
+    SELECT id,<choose><when test="type == 'locations'">parent_id,level</when><otherwise>NULL AS parent_id,NULL AS level</otherwise></choose>,name,status
+    FROM <include refid="ItemTable"/><include refid="ItemWhere"/> ORDER BY name,id LIMIT #{size} OFFSET #{offset}
+  </select>
+  <select id="countItems" resultType="long">SELECT COUNT(*) FROM <include refid="ItemTable"/><include refid="ItemWhere"/></select>
+  <update id="setStatus">UPDATE <include refid="ItemTable"/> SET status=#{status},updated_at=#{now} WHERE id=#{id}</update>
+  <sql id="WorkerFrom">
+    FROM worker_profile w JOIN sys_user u ON u.id=w.user_id
+    LEFT JOIN campus_location b ON b.id=w.base_location_id AND b.level=2
+    LEFT JOIN campus_location c ON c.id=b.parent_id AND c.level=1 AND c.parent_id IS NULL
+  </sql>
+  <sql id="WorkerWhere"><where>
+    <if test="id != null">AND w.id=#{id}</if>
+    <if test="keyword != null">AND (LOCATE(#{keyword},u.display_name)&gt;0 OR LOCATE(#{keyword},u.username)&gt;0)</if>
+    <if test="status != null">AND u.status=#{status}</if>
+    <if test="onDuty != null">AND w.on_duty=#{onDuty}</if>
+    <if test="baseLocationId != null">AND w.base_location_id=#{baseLocationId}</if>
+  </where></sql>
+  <select id="workers" resultType="com.dhu.fix.modules.system.dto.CatalogModels$Worker">
+    SELECT w.id AS worker_id,w.user_id,u.username,u.display_name,u.status,
+      EXISTS(SELECT 1 FROM sys_user_role ur JOIN sys_role r ON r.id=ur.role_id WHERE ur.user_id=u.id AND r.role_code='WORKER') AS worker_role,
+      w.base_location_id,b.name AS base_location_name,c.id AS campus_id,w.on_duty,w.capacity,w.active_count
+    <include refid="WorkerFrom"/><include refid="WorkerWhere"/> ORDER BY w.id LIMIT #{size} OFFSET #{offset}
+  </select>
+  <select id="countWorkers" resultType="long">SELECT COUNT(*) <include refid="WorkerFrom"/><include refid="WorkerWhere"/></select>
+  <update id="updateWorker">UPDATE worker_profile SET on_duty=#{onDuty},capacity=#{capacity},updated_at=#{now}
+    WHERE id=#{id} AND active_count&lt;=#{capacity}</update>
+  <sql id="ValidBaseLocationFrom">
+    FROM campus_location b JOIN campus_location c ON c.id=b.parent_id
+    WHERE b.level=2 AND b.status='ENABLED' AND c.level=1 AND c.status='ENABLED' AND c.parent_id IS NULL
+  </sql>
+  <select id="baseLocations" resultType="com.dhu.fix.modules.system.dto.CatalogModels$BaseLocation">
+    SELECT b.id,b.name,c.id AS campus_id,c.name AS campus_name <include refid="ValidBaseLocationFrom"/>
+    <if test="keyword != null">AND (LOCATE(#{keyword},b.name)&gt;0 OR LOCATE(#{keyword},c.name)&gt;0)</if>
+    ORDER BY c.id,b.id LIMIT #{size} OFFSET #{offset}
+  </select>
+  <select id="countBaseLocations" resultType="long">
+    SELECT COUNT(*) <include refid="ValidBaseLocationFrom"/>
+    <if test="keyword != null">AND (LOCATE(#{keyword},b.name)&gt;0 OR LOCATE(#{keyword},c.name)&gt;0)</if>
+  </select>
+  <select id="lockValidBaseLocation" resultType="java.lang.Long">
+    SELECT b.id <include refid="ValidBaseLocationFrom"/> AND b.id=#{id} FOR UPDATE
+  </select>
+  <update id="updateBaseLocation">
+    UPDATE worker_profile SET base_location_id=#{baseLocationId,jdbcType=BIGINT},updated_at=#{now} WHERE id=#{id}
+  </update>
+  <select id="findWorkerId" resultType="java.lang.Long">SELECT id FROM worker_profile WHERE id=#{workerId}</select>
+  <select id="workerSkills" resultType="com.dhu.fix.modules.system.dto.CatalogModels$Skill">
+    SELECT s.category_id,c.name AS category_name,c.status AS category_status,s.proficiency
+    FROM worker_skill s LEFT JOIN fault_category c ON c.id=s.category_id
+    WHERE s.worker_id=#{workerId} ORDER BY s.category_id
+  </select>
+  <select id="lockActiveSkillCategory" resultType="java.lang.Long">
+    SELECT id FROM fault_category WHERE id=#{categoryId} AND status='ENABLED' FOR UPDATE
+  </select>
+  <select id="lockSkill" resultType="java.lang.Integer">
+    SELECT proficiency FROM worker_skill WHERE worker_id=#{workerId} AND category_id=#{categoryId} FOR UPDATE
+  </select>
+  <insert id="insertSkill">INSERT INTO worker_skill(worker_id,category_id,proficiency) VALUES(#{workerId},#{categoryId},#{proficiency})</insert>
+  <update id="changeSkill">UPDATE worker_skill SET proficiency=#{proficiency} WHERE worker_id=#{workerId} AND category_id=#{categoryId}</update>
+  <delete id="deleteSkill">DELETE FROM worker_skill WHERE worker_id=#{workerId} AND category_id=#{categoryId}</delete>
+  <sql id="AreaLocationJoins">
+    LEFT JOIN campus_location p ON p.id=l.parent_id
+    LEFT JOIN campus_location c ON c.id=p.parent_id
+  </sql>
+  <sql id="ValidAreaLocation">
+    l.status='ENABLED' AND (
+      (l.level=1 AND l.parent_id IS NULL)
+      OR (l.level=2 AND p.level=1 AND p.status='ENABLED' AND p.parent_id IS NULL)
+      OR (l.level=3 AND p.level=2 AND p.status='ENABLED' AND c.level=1 AND c.status='ENABLED' AND c.parent_id IS NULL)
+    )
+  </sql>
+  <select id="workerAreas" resultType="com.dhu.fix.modules.system.dto.CatalogModels$Area">
+    SELECT a.location_id,l.name,l.level,l.parent_id,l.status,
+      CASE WHEN <include refid="ValidAreaLocation"/> THEN TRUE ELSE FALSE END AS valid
+    FROM worker_area a LEFT JOIN campus_location l ON l.id=a.location_id <include refid="AreaLocationJoins"/>
+    WHERE a.worker_id=#{workerId} ORDER BY a.location_id
+  </select>
+  <select id="lockValidAreaLocation" resultType="java.lang.Long">
+    SELECT l.id FROM campus_location l <include refid="AreaLocationJoins"/>
+    WHERE l.id=#{locationId} AND <include refid="ValidAreaLocation"/> FOR UPDATE
+  </select>
+  <select id="lockArea" resultType="java.lang.Long">
+    SELECT location_id FROM worker_area WHERE worker_id=#{workerId} AND location_id=#{locationId} FOR UPDATE
+  </select>
+  <insert id="insertArea">INSERT INTO worker_area(worker_id,location_id) VALUES(#{workerId},#{locationId})</insert>
+  <delete id="deleteArea">DELETE FROM worker_area WHERE worker_id=#{workerId} AND location_id=#{locationId}</delete>
+  <sql id="AvailableWorkerAccounts">
+    FROM sys_user u WHERE u.status='ENABLED'
+    AND EXISTS(SELECT 1 FROM sys_user_role ur JOIN sys_role r ON r.id=ur.role_id WHERE ur.user_id=u.id AND r.role_code=#{role})
+    AND NOT EXISTS(SELECT 1 FROM worker_profile w WHERE w.user_id=u.id)
+    <if test="keyword != null">AND (LOCATE(#{keyword},u.username)&gt;0 OR LOCATE(#{keyword},u.display_name)&gt;0)</if>
+  </sql>
+  <select id="workerAccounts" resultType="com.dhu.fix.modules.system.dto.CatalogModels$WorkerAccount">
+    SELECT u.id AS user_id,u.username,u.display_name,u.status <include refid="AvailableWorkerAccounts"/>
+    ORDER BY u.id LIMIT #{size} OFFSET #{offset}
+  </select>
+  <select id="countWorkerAccounts" resultType="long">SELECT COUNT(*) <include refid="AvailableWorkerAccounts"/></select>
+  <select id="lockWorkerAccount" resultType="com.dhu.fix.modules.system.dto.CatalogModels$WorkerAccount">
+    SELECT id AS user_id,username,display_name,status FROM sys_user WHERE id=#{userId} FOR UPDATE
+  </select>
+  <select id="lockWorkerRole" resultType="java.lang.Long">
+    SELECT ur.role_id FROM sys_user_role ur JOIN sys_role r ON r.id=ur.role_id WHERE ur.user_id=#{userId} AND r.role_code=#{role} FOR UPDATE
+  </select>
+  <select id="currentProfileByUser" resultType="java.lang.Long">SELECT id FROM worker_profile WHERE user_id=#{userId} FOR UPDATE</select>
+  <insert id="insertProfile" useGeneratedKeys="true" keyProperty="id">
+    INSERT INTO worker_profile(user_id,base_location_id,on_duty,capacity,active_count,last_assigned_at,created_at,updated_at)
+    VALUES(#{userId},#{baseLocationId,jdbcType=BIGINT},FALSE,#{capacity},0,NULL,#{now},#{now})
+  </insert>
+</mapper>

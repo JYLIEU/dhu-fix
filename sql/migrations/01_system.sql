@@ -1,0 +1,19 @@
+CREATE TABLE IF NOT EXISTS sys_user (
+ id BIGINT PRIMARY KEY AUTO_INCREMENT, username VARCHAR(64) NOT NULL UNIQUE, password_hash VARCHAR(100) NOT NULL,
+ display_name VARCHAR(100) NOT NULL, status VARCHAR(16) NOT NULL, auth_version BIGINT NOT NULL DEFAULT 0,
+ created_at DATETIME(3) NOT NULL, updated_at DATETIME(3) NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS sys_role (
+ id BIGINT PRIMARY KEY AUTO_INCREMENT, role_code VARCHAR(32) NOT NULL UNIQUE, role_name VARCHAR(64) NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS sys_user_role (
+ user_id BIGINT NOT NULL, role_id BIGINT NOT NULL, UNIQUE KEY uk_user_role(user_id, role_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+INSERT INTO sys_role(role_code,role_name) VALUES ('REPORTER','报修用户'),('WORKER','维修人员'),('LOGISTICS_ADMIN','后勤管理员'),('SYS_ADMIN','系统管理员') ON DUPLICATE KEY UPDATE role_name=VALUES(role_name);
+
+
+SHOW TABLES;
+
+SELECT role_code, role_name
+FROM sys_role
+ORDER BY role_code;

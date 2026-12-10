@@ -1,0 +1,5 @@
+CREATE TABLE campus_location(id BIGINT PRIMARY KEY AUTO_INCREMENT,parent_id BIGINT,level INT,name VARCHAR(64),x_meter DECIMAL(12,2),y_meter DECIMAL(12,2),status VARCHAR(16),created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TIMESTAMP);
+CREATE TABLE fault_category(id BIGINT PRIMARY KEY AUTO_INCREMENT,name VARCHAR(64),status VARCHAR(16),created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TIMESTAMP);
+CREATE TABLE worker_profile(id BIGINT PRIMARY KEY,user_id BIGINT NOT NULL UNIQUE,base_location_id BIGINT,on_duty BOOLEAN NOT NULL,capacity INT NOT NULL,active_count INT NOT NULL,last_assigned_at TIMESTAMP,created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,CHECK(capacity>=0 AND active_count>=0 AND active_count<=capacity));
+CREATE TABLE worker_skill(worker_id BIGINT,category_id BIGINT,proficiency INT,UNIQUE(worker_id,category_id));
+CREATE TABLE worker_area(worker_id BIGINT,location_id BIGINT,UNIQUE(worker_id,location_id));

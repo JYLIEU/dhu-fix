@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dhu.fix.modules.system.mapper.DictionaryMapper">
+    <resultMap id="location" type="com.dhu.fix.modules.system.entity.CampusLocation">
+        <constructor>
+            <idArg column="id" javaType="java.lang.Long"/>
+            <arg column="parent_id" javaType="java.lang.Long"/>
+            <arg column="level" javaType="_int"/>
+            <arg column="name" javaType="java.lang.String"/>
+            <arg column="x_meter" javaType="java.math.BigDecimal"/>
+            <arg column="y_meter" javaType="java.math.BigDecimal"/>
+            <arg column="status" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+    <resultMap id="category" type="com.dhu.fix.modules.system.entity.FaultCategory">
+        <constructor>
+            <idArg column="id" javaType="java.lang.Long"/>
+            <arg column="name" javaType="java.lang.String"/>
+            <arg column="status" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <select id="findValidLocation" resultMap="location">
+        SELECT target.id, target.parent_id, target.level, target.name,
+               target.x_meter, target.y_meter, target.status
+        FROM campus_location target
+        INNER JOIN campus_location building ON building.id = target.parent_id
+        INNER JOIN campus_location campus ON campus.id = building.parent_id
+        WHERE target.id = #{id}
+          AND target.level = 3 AND target.status = 'ENABLED'
+          AND building.level = 2 AND building.status = 'ENABLED'
+          AND campus.level = 1 AND campus.status = 'ENABLED'
+          AND campus.parent_id IS NULL
+    </select>
+
+    <select id="findActiveCategory" resultMap="category">
+        SELECT id, name, status
+        FROM fault_category
+        WHERE id = #{id} AND status = 'ENABLED'
+    </select>
+</mapper>
