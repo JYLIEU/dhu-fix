@@ -20,6 +20,7 @@ const emit = defineEmits<{
 const formRef = ref<FormInstance>()
 const submitting = ref(false)
 const conflictError = ref(false)
+const lastTraceId = ref<string | null>(null)
 
 const form = reactive({
   passed: true,
@@ -33,6 +34,7 @@ watch(
       form.passed = true
       form.reason = ''
       conflictError.value = false
+      lastTraceId.value = null
       formRef.value?.clearValidate('reason')
     }
   }
@@ -73,13 +75,14 @@ async function handleSubmit() {
 
   submitting.value = true
   conflictError.value = false
+  lastTraceId.value = null
   try {
     await submitInspection(props.orderId, {
       expectedVersion: props.expectedVersion,
       passed: form.passed,
       reason: form.reason.trim() || undefined
     })
-    ElMessage.success(form.passed ? '验收通过，工单已完成' : '已提交返修申请')
+    ElMessage.success(form.passed ? '验收已确认通过，工单已完成' : '返修申请已提交，将重新安排处理')
     emit('update:visible', false)
     emit('submitted', form.passed)
   } catch (err: unknown) {
@@ -87,10 +90,8 @@ async function handleSubmit() {
     if (status === 409) {
       conflictError.value = true
     } else {
-      const traceId = extractErrorTraceId(err)
-      if (traceId) {
-        ElMessage.error(`操作失败（追踪号：${traceId}）`)
-      }
+      lastTraceId.value = extractErrorTraceId(err)
+      ElMessage.error('提交失败，请稍后重试')
     }
   } finally {
     submitting.value = false
@@ -106,7 +107,7 @@ function handleRefresh() {
 <template>
   <el-dialog
     :model-value="visible"
-    :title="`工单 #${orderId} 验收（第 ${repairRound} 轮）`"
+    :title="`确认验收结果（工单 #${orderId} · 第 ${repairRound} 轮）`"
     width="520px"
     @update:model-value="emit('update:visible', $event)"
   >
@@ -115,8 +116,8 @@ function handleRefresh() {
       type="warning"
       show-icon
       :closable="false"
-      title="工单版本已变更或本轮已验收"
-      description="请先刷新工单最新状态后再试。"
+      title="工单状态已更新，请先刷新"
+      description="该工单可能已被其他人处理或本轮已完成验收，请刷新最新状态后再操作。"
       style="margin-bottom: 16px"
     >
       <template #default>
@@ -141,12 +142,16 @@ function handleRefresh() {
           show-word-limit
           :placeholder="
             form.passed
-              ? '可选填写验收备注，不影响工单立即关闭'
-              : '请详细描述未解决的问题或返修要求（必填）'
+              ? '可选填写对本次维修的补充说明'
+              : '请描述仍存在的问题或需要返修的具体部位（必填）'
           "
         />
       </el-form-item>
     </el-form>
+
+    <div v-if="lastTraceId" class="trace-hint">
+      异常排查编号：{{ lastTraceId }}（如持续异常请提供给管理员）
+    </div>
 
     <template #footer>
       <el-button @click="emit('update:visible', false)">取消</el-button>
@@ -160,3 +165,11 @@ function handleRefresh() {
     </template>
   </el-dialog>
 </template>
+
+<style scoped>
+.trace-hint {
+  margin-top: 8px;
+  font-size: 12px;
+  color: #909399;
+}
+</style>

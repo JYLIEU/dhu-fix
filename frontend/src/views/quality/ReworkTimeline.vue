@@ -12,8 +12,8 @@ defineProps<{
   <el-card shadow="never" class="rework-timeline-card">
     <template #header>
       <div class="header-row">
-        <span>多轮验收与返修历史</span>
-        <el-tag size="small" type="info">共 {{ records.length }} 轮</el-tag>
+        <span>验收与返修记录</span>
+        <el-tag size="small" type="info">共 {{ records.length }} 条记录</el-tag>
       </div>
     </template>
 
@@ -29,11 +29,11 @@ defineProps<{
         <div class="round-title">
           <strong>第 {{ item.repairRound }} 轮</strong>
           <el-tag :type="item.passed ? 'success' : 'danger'" size="small">
-            {{ item.passed ? '验收通过' : '未通过（触发返修）' }}
+            {{ item.passed ? '验收通过' : '不通过，已申请返修' }}
           </el-tag>
         </div>
         <div class="reason-text">
-          {{ item.reason ? item.reason : item.passed ? '报修人已确认验收通过' : '未填写说明' }}
+          {{ item.reason ? item.reason : item.passed ? '报修人已确认验收通过' : '未填写返修说明' }}
         </div>
       </el-timeline-item>
     </el-timeline>

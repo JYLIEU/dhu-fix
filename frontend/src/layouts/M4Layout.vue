@@ -2,24 +2,40 @@
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import NotificationBell from '@/views/notification/NotificationBell.vue'
+import { formatUserRole } from '@/utils/m4Formatters'
 
 const route = useRoute()
-const title = computed(() => (route.meta.title as string | undefined) ?? '验收评价与自动化运维')
+const title = computed(() => (route.meta.title as string | undefined) ?? '服务质量与运维管理')
+
+const audienceHint = computed(() => {
+  const roles = (route.meta.roles as string[] | undefined) ?? []
+  if (roles.length === 0) return '面向：全体角色'
+  if (roles.includes('REPORTER') && roles.includes('WORKER')) return '面向：全体角色'
+  if (roles.length === 1 && roles[0] === 'SYS_ADMIN') return '面向：仅系统管理员'
+  if (roles.includes('LOGISTICS_ADMIN') && roles.includes('SYS_ADMIN')) return '面向：后勤及系统管理员'
+  return `面向：${roles.map(formatUserRole).join('、')}`
+})
 </script>
 
 <template>
   <el-container class="m4-layout">
     <el-aside width="230px" class="m4-aside">
-      <div class="brand">DHU Fix · M4</div>
+      <div class="brand">东华报修 · 服务与运维</div>
       <el-menu :default-active="route.path" router class="m4-menu">
-        <el-menu-item index="/quality/workbench">验收与评价工作台</el-menu-item>
-        <el-menu-item index="/notifications">站内消息中心</el-menu-item>
-        <el-menu-item index="/statistics/overview">数据统计看板</el-menu-item>
-        <el-menu-item index="/statistics/workers">人员效率排行</el-menu-item>
-        <el-menu-item index="/statistics/materials">物料净成本分析</el-menu-item>
-        <el-menu-item index="/admin/sla-rules">SLA 规则配置</el-menu-item>
-        <el-menu-item index="/admin/sla-events">SLA 超时事件</el-menu-item>
-        <el-menu-item index="/admin/operation-logs">AOP 操作审计日志</el-menu-item>
+        <el-menu-item-group title="日常服务">
+          <el-menu-item index="/quality/workbench">验收与评价工作台</el-menu-item>
+          <el-menu-item index="/notifications">我的消息中心</el-menu-item>
+        </el-menu-item-group>
+        <el-menu-item-group title="运营与监控">
+          <el-menu-item index="/statistics/overview">报修服务总览</el-menu-item>
+          <el-menu-item index="/statistics/workers">维修人员效率排行</el-menu-item>
+          <el-menu-item index="/statistics/materials">物料成本分析</el-menu-item>
+          <el-menu-item index="/admin/sla-rules">服务时限标准</el-menu-item>
+          <el-menu-item index="/admin/sla-events">超时预警与处置</el-menu-item>
+        </el-menu-item-group>
+        <el-menu-item-group title="系统管理">
+          <el-menu-item index="/admin/operation-logs">系统操作日志</el-menu-item>
+        </el-menu-item-group>
       </el-menu>
     </el-aside>
 
@@ -28,7 +44,7 @@ const title = computed(() => (route.meta.title as string | undefined) ?? '验收
         <span class="title">{{ title }}</span>
         <div class="header-right">
           <NotificationBell />
-          <span class="hint">验收评价与自动化运维（M4）</span>
+          <el-tag size="small" type="info" effect="plain">{{ audienceHint }}</el-tag>
         </div>
       </el-header>
       <el-main class="m4-main">
@@ -60,6 +76,11 @@ const title = computed(() => (route.meta.title as string | undefined) ?? '验收
 .m4-menu {
   border-right: none;
   background: transparent;
+}
+.m4-menu :deep(.el-menu-item-group__title) {
+  color: #8c9bae;
+  font-size: 12px;
+  padding-top: 12px;
 }
 .m4-menu :deep(.el-menu-item) {
   color: #c0c4cc;

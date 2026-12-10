@@ -29,12 +29,12 @@ function renderChart() {
   if (!chart) chart = echarts.init(chartEl.value)
   chart.setOption({
     tooltip: { trigger: 'axis' },
-    legend: { data: ['平均接单(分)', '平均维修(分)'] },
-    xAxis: { type: 'category', data: rows.value.map((r) => `档案#${r.workerId}`) },
-    yAxis: { type: 'value' },
+    legend: { data: ['平均接单耗时（分钟）', '平均维修耗时（分钟）'] },
+    xAxis: { type: 'category', data: rows.value.map((r) => `维修人员 #${r.workerId}`) },
+    yAxis: { type: 'value', name: '分钟' },
     series: [
-      { name: '平均接单(分)', type: 'bar', data: rows.value.map((r) => r.avgAcceptMinutes ?? 0) },
-      { name: '平均维修(分)', type: 'bar', data: rows.value.map((r) => r.avgRepairMinutes ?? 0) }
+      { name: '平均接单耗时（分钟）', type: 'bar', data: rows.value.map((r) => r.avgAcceptMinutes ?? 0) },
+      { name: '平均维修耗时（分钟）', type: 'bar', data: rows.value.map((r) => r.avgRepairMinutes ?? 0) }
     ]
   })
 }
@@ -71,7 +71,12 @@ onBeforeUnmount(() => {
 
 <template>
   <el-card shadow="never">
-    <template #header>维修人员效率与质量排行</template>
+    <template #header>
+      <div class="header-row">
+        <span>维修人员效率排行</span>
+        <el-tag type="info" effect="plain">供后勤管理员评估接单速度与维修质量</el-tag>
+      </div>
+    </template>
     <div class="filters">
       <el-date-picker
         v-model="filters.dateRange"
@@ -79,17 +84,23 @@ onBeforeUnmount(() => {
         value-format="YYYY-MM-DD"
         :clearable="false"
         range-separator="至"
+        start-placeholder="开始日期"
+        end-placeholder="结束日期"
       />
-      <el-input-number v-model="filters.campusId" :min="1" placeholder="校区ID(可选)" controls-position="right" />
+      <el-input-number v-model="filters.campusId" :min="1" placeholder="校区编号（可选）" controls-position="right" />
       <el-button type="primary" :loading="loading" @click="loadData">查询</el-button>
     </div>
+
+    <div class="directory-hint">提示：联调人员目录后将自动显示维修人员姓名，当前暂以档案编号标识。</div>
 
     <el-empty v-if="!loading && rows.length === 0" description="暂无维修人员效率数据" />
     <template v-else>
       <div ref="chartEl" style="width: 100%; height: 280px; margin-bottom: 16px" />
       <el-table :data="rows" stripe>
-        <el-table-column prop="workerId" label="维修档案ID" width="120" />
-        <el-table-column prop="finishedRoundCount" label="完工轮次" width="110" />
+        <el-table-column label="维修人员" width="140">
+          <template #default="{ row }">维修人员 #{{ row.workerId }}</template>
+        </el-table-column>
+        <el-table-column prop="finishedRoundCount" label="累计完工次数" width="120" />
         <el-table-column label="平均接单耗时" width="140">
           <template #default="{ row }">{{ formatMinutes(row.avgAcceptMinutes) }}</template>
         </el-table-column>
@@ -99,12 +110,12 @@ onBeforeUnmount(() => {
         <el-table-column label="返修率" width="110">
           <template #default="{ row }">{{ formatMetricRatio(row.reworkRate) }}</template>
         </el-table-column>
-        <el-table-column label="满意度（样本）" min-width="160">
+        <el-table-column label="服务满意度" min-width="170">
           <template #default="{ row }">
             {{
               row.avgSatisfactionStar != null
-                ? `${row.avgSatisfactionStar.toFixed(2)} ★ (n=${row.evaluationCount})`
-                : '暂无评价 (n=0)'
+                ? `${row.avgSatisfactionStar.toFixed(2)} 分（${row.evaluationCount} 条评价）`
+                : '暂无评价'
             }}
           </template>
         </el-table-column>
@@ -114,10 +125,20 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.header-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
 .filters {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
-  margin-bottom: 16px;
+  margin-bottom: 12px;
+}
+.directory-hint {
+  margin-bottom: 14px;
+  font-size: 12px;
+  color: #909399;
 }
 </style>

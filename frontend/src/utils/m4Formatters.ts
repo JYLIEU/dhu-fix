@@ -1,3 +1,16 @@
+export type TagType = 'info' | 'warning' | 'danger' | 'primary' | 'success'
+
+export interface DisplayMeta {
+  label: string
+  tagType: TagType
+  description?: string
+}
+
+export interface SelectOptionItem {
+  label: string
+  value: string
+}
+
 export type OrderStatus =
   | 'PENDING_REVIEW'
   | 'NEED_INFO'
@@ -18,10 +31,7 @@ export const URGEABLE_STATUSES: ReadonlySet<OrderStatus> = new Set([
   'REWORK'
 ])
 
-export const ORDER_STATUS_META: Record<
-  OrderStatus,
-  { label: string; tagType: 'info' | 'warning' | 'danger' | 'primary' | 'success' }
-> = {
+export const ORDER_STATUS_META: Record<OrderStatus, DisplayMeta> = {
   PENDING_REVIEW: { label: '待审核', tagType: 'info' },
   NEED_INFO: { label: '待补充资料', tagType: 'warning' },
   REJECTED: { label: '已驳回', tagType: 'danger' },
@@ -32,6 +42,182 @@ export const ORDER_STATUS_META: Record<
   TO_ACCEPT: { label: '待验收', tagType: 'warning' },
   REWORK: { label: '待返修协调', tagType: 'danger' },
   COMPLETED: { label: '已完成', tagType: 'success' }
+}
+
+export function formatOrderStatus(status: string): DisplayMeta {
+  return ORDER_STATUS_META[status as OrderStatus] ?? { label: status || '未知状态', tagType: 'info' }
+}
+
+export const USER_ROLE_LABELS: Record<string, string> = {
+  REPORTER: '普通报修用户',
+  WORKER: '维修人员',
+  LOGISTICS_ADMIN: '后勤管理员',
+  SYS_ADMIN: '系统管理员'
+}
+
+export function formatUserRole(role: string): string {
+  return USER_ROLE_LABELS[role] ?? (role || '未知角色')
+}
+
+export const NOTIFICATION_TYPE_META: Record<string, DisplayMeta> = {
+  ORDER_PROGRESS: { label: '工单进度', tagType: 'primary' },
+  URGE: { label: '报修催办', tagType: 'warning' },
+  SLA_ALERT: { label: '超时预警', tagType: 'danger' },
+  SYSTEM: { label: '系统通知', tagType: 'info' }
+}
+
+export const NOTIFICATION_TYPE_OPTIONS: SelectOptionItem[] = [
+  { label: '工单进度', value: 'ORDER_PROGRESS' },
+  { label: '报修催办', value: 'URGE' },
+  { label: '超时预警', value: 'SLA_ALERT' },
+  { label: '系统通知', value: 'SYSTEM' }
+]
+
+export function formatNotificationType(type: string): DisplayMeta {
+  return NOTIFICATION_TYPE_META[type] ?? { label: type || '系统消息', tagType: 'info' }
+}
+
+export const SLA_PRIORITY_META: Record<string, DisplayMeta> = {
+  URGENT: { label: '紧急', tagType: 'danger' },
+  HIGH: { label: '高优先级', tagType: 'warning' },
+  NORMAL: { label: '普通', tagType: 'info' }
+}
+
+export function formatSlaPriority(priority: string): DisplayMeta {
+  return SLA_PRIORITY_META[priority] ?? { label: priority || '未知优先级', tagType: 'info' }
+}
+
+export const SLA_EVENT_TYPE_META: Record<string, DisplayMeta> = {
+  ACCEPT_TIMEOUT: {
+    label: '接单超时',
+    tagType: 'warning',
+    description: '维修人员超过规定时限未确认接单'
+  },
+  REPAIR_TIMEOUT: {
+    label: '维修超时',
+    tagType: 'danger',
+    description: '工单超过规定维修时限尚未完工'
+  },
+  TO_ASSIGN_REMIND: {
+    label: '待派单提醒',
+    tagType: 'info',
+    description: '工单长时间处于待派单状态'
+  },
+  TO_ACCEPT_REMIND: {
+    label: '待验收提醒',
+    tagType: 'primary',
+    description: '维修已完成，提醒报修人尽快验收'
+  }
+}
+
+export const SLA_EVENT_TYPE_OPTIONS: SelectOptionItem[] = [
+  { label: '接单超时', value: 'ACCEPT_TIMEOUT' },
+  { label: '维修超时', value: 'REPAIR_TIMEOUT' },
+  { label: '待派单提醒', value: 'TO_ASSIGN_REMIND' },
+  { label: '待验收提醒', value: 'TO_ACCEPT_REMIND' }
+]
+
+export function formatSlaEventType(eventType: string): DisplayMeta {
+  return SLA_EVENT_TYPE_META[eventType] ?? { label: eventType || '未知事件', tagType: 'info' }
+}
+
+export const SLA_EVENT_STATUS_META: Record<string, DisplayMeta> = {
+  PENDING: { label: '待处理', tagType: 'warning' },
+  PROCESSING: { label: '处理中', tagType: 'primary' },
+  RETRY_WAIT: { label: '等待重试', tagType: 'warning' },
+  NOTIFIED: { label: '已发送提醒', tagType: 'info' },
+  REASSIGNED: { label: '已自动改派', tagType: 'success' },
+  SKIPPED_CONFLICT: { label: '状态变更已跳过', tagType: 'info' },
+  ESCALATED: { label: '需人工介入', tagType: 'danger' },
+  FAILED: { label: '处理失败', tagType: 'danger' }
+}
+
+export const SLA_EVENT_STATUS_OPTIONS: SelectOptionItem[] = [
+  { label: '已自动改派', value: 'REASSIGNED' },
+  { label: '需人工介入', value: 'ESCALATED' },
+  { label: '等待重试', value: 'RETRY_WAIT' },
+  { label: '处理失败', value: 'FAILED' },
+  { label: '状态变更已跳过', value: 'SKIPPED_CONFLICT' },
+  { label: '已发送提醒', value: 'NOTIFIED' },
+  { label: '待处理', value: 'PENDING' },
+  { label: '处理中', value: 'PROCESSING' }
+]
+
+export function formatSlaEventStatus(status: string): DisplayMeta {
+  return SLA_EVENT_STATUS_META[status] ?? { label: status || '未知状态', tagType: 'info' }
+}
+
+export const AUDIT_ACTION_LABELS: Record<string, string> = {
+  ORDER_INSPECTION: '工单验收',
+  ORDER_EVALUATE: '服务评价',
+  ORDER_URGE: '工单催办',
+  SLA_RULE_PUBLISH: '调整服务时限标准',
+  ORDER_CREATE: '提交报修工单',
+  ORDER_REVIEW: '审核报修工单',
+  ORDER_DISPATCH: '派发维修工单',
+  ORDER_ACCEPT: '确认接单',
+  ORDER_COMPLETE: '提交维修完工',
+  MATERIAL_ISSUE: '物料出库',
+  MATERIAL_RETURN: '物料退库',
+  USER_LOGIN: '用户登录',
+  USER_ROLE_UPDATE: '变更用户角色'
+}
+
+export const AUDIT_ACTION_OPTIONS: SelectOptionItem[] = Object.entries(AUDIT_ACTION_LABELS).map(
+  ([value, label]) => ({ value, label })
+)
+
+export function formatAuditAction(action: string): string {
+  return AUDIT_ACTION_LABELS[action] ?? (action || '未知操作')
+}
+
+export const AUDIT_TARGET_TYPE_LABELS: Record<string, string> = {
+  REPAIR_ORDER: '报修工单',
+  SLA_RULE: '服务时限标准',
+  SLA_EVENT: '超时预警事件',
+  NOTIFICATION: '站内消息',
+  MATERIAL: '维修物料',
+  MATERIAL_REQUEST: '领料申请',
+  SYS_USER: '系统账号'
+}
+
+export function formatAuditTarget(targetType: string, targetId?: string | null): string {
+  const typeLabel = AUDIT_TARGET_TYPE_LABELS[targetType] ?? (targetType || '业务对象')
+  if (!targetId) {
+    return typeLabel
+  }
+  if (targetType === 'SLA_RULE' && SLA_PRIORITY_META[targetId]) {
+    return `${typeLabel}（${SLA_PRIORITY_META[targetId].label}）`
+  }
+  return `${typeLabel} #${targetId}`
+}
+
+export const AUDIT_OUTCOME_META: Record<string, DisplayMeta> = {
+  SUCCESS: { label: '执行成功', tagType: 'success' },
+  ROLLED_BACK: { label: '操作已回滚', tagType: 'warning' },
+  FAILED: { label: '执行失败', tagType: 'danger' }
+}
+
+export const AUDIT_OUTCOME_OPTIONS: SelectOptionItem[] = [
+  { label: '执行成功', value: 'SUCCESS' },
+  { label: '操作已回滚', value: 'ROLLED_BACK' },
+  { label: '执行失败', value: 'FAILED' }
+]
+
+export function formatAuditOutcome(outcome: string): DisplayMeta {
+  return AUDIT_OUTCOME_META[outcome] ?? { label: outcome || '未知结果', tagType: 'danger' }
+}
+
+export function formatRuleDuration(minutes: number | null | undefined): string {
+  if (minutes === null || minutes === undefined || Number.isNaN(minutes)) {
+    return '暂无数据'
+  }
+  const value = Math.round(Number(minutes))
+  if (value < 60) {
+    return `${value} 分钟`
+  }
+  const hours = Number((value / 60).toFixed(1))
+  return `${value} 分钟（${hours} 小时）`
 }
 
 /**

@@ -197,9 +197,9 @@
 ### 8.3 MySQL 8 实验环境一键复现脚本
 
 - 脚本路径：[docs/experiments/M4/mysql8/run_mysql8_experiments.ps1](file:///d:/Donghua%20documents/企业Java技术/DHU-Fix/DHU-Fix/docs/experiments/M4/mysql8/run_mysql8_experiments.ps1)
-- 本机 `MySQL80` 复现命令：
+- 上节数据和旧快照来自历史实验。新版脚本固定使用 `127.0.0.1:3306/dhu_fix_m4_test`，凭证通过 `M4_MYSQL_USERNAME` 和 `M4_MYSQL_PASSWORD` 提供。配置和五项入口见 [M4 实验手册](experiments/M4/README.md)。
   ```powershell
-  .\docs\experiments\M4\mysql8\run_mysql8_experiments.ps1 -DbUser root -DbPassword "<您的MySQL80密码>"
+  .\docs\experiments\M4\mysql8\run_mysql8_experiments.ps1
   ```
 - 注：前端真实运行截图（`docs/experiments/M4/screenshots/`）需待 M1 登录壳与 M2 工单宿主页接入、关闭 `VITE_USE_MOCK` 全链路联调时采集归档，本阶段未伪造截图。
 

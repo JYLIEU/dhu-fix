@@ -2,7 +2,14 @@
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { listOperationLogs, type OperationLogItem } from '@/api/audit'
-import { formatShanghaiTime } from '@/utils/m4Formatters'
+import {
+  AUDIT_ACTION_OPTIONS,
+  AUDIT_OUTCOME_OPTIONS,
+  formatAuditAction,
+  formatAuditOutcome,
+  formatAuditTarget,
+  formatShanghaiTime
+} from '@/utils/m4Formatters'
 
 const loading = ref(false)
 const total = ref(0)
@@ -19,12 +26,6 @@ const query = reactive({
   page: 1,
   size: 20
 })
-
-const OUTCOME_TAG: Record<string, 'success' | 'danger' | 'warning'> = {
-  SUCCESS: 'success',
-  ROLLED_BACK: 'warning',
-  FAILED: 'danger'
-}
 
 async function fetchLogs() {
   loading.value = true
@@ -59,8 +60,16 @@ function openDetail(row: OperationLogItem) {
 }
 
 async function copyTraceId(traceId: string) {
-  await navigator.clipboard?.writeText(traceId).catch(() => undefined)
-  ElMessage.success(`已复制 traceId：${traceId}`)
+  try {
+    if (!navigator.clipboard) {
+      ElMessage.warning('当前浏览器环境不支持自动复制，请手动复制')
+      return
+    }
+    await navigator.clipboard.writeText(traceId)
+    ElMessage.success('已复制请求追踪号')
+  } catch {
+    ElMessage.warning('复制失败，请手动复制')
+  }
 }
 
 onMounted(fetchLogs)
@@ -70,20 +79,46 @@ onMounted(fetchLogs)
   <el-card shadow="never">
     <template #header>
       <div class="header-row">
-        <span>Spring AOP 操作审计与性能监控日志（仅 SYS_ADMIN 可见）</span>
-        <el-tag type="warning" effect="plain">Append-Only · 脱敏白名单优先</el-tag>
+        <div class="header-title">
+          <span>系统操作日志</span>
+          <el-tooltip
+            content="自动记录关键业务操作与接口耗时，日志仅追加不可篡改，敏感参数已自动脱敏（基于后端 AOP 审计切面）"
+            placement="top"
+          >
+            <span class="tech-note">（审计与脱敏说明）</span>
+          </el-tooltip>
+        </div>
+        <el-tag type="warning" effect="plain">仅系统管理员可见</el-tag>
       </div>
     </template>
 
     <div class="filters">
-      <el-input-number v-model="query.actorUserId" :min="1" placeholder="操作人ID" controls-position="right" />
-      <el-input v-model="query.action" placeholder="操作动作 (如 ORDER_INSPECTION)" clearable style="width: 220px" />
-      <el-select v-model="query.outcome" placeholder="执行结果" clearable style="width: 150px">
-        <el-option label="SUCCESS" value="SUCCESS" />
-        <el-option label="ROLLED_BACK" value="ROLLED_BACK" />
-        <el-option label="FAILED" value="FAILED" />
+      <el-input-number v-model="query.actorUserId" :min="1" placeholder="操作人编号" controls-position="right" />
+      <el-select
+        v-model="query.action"
+        filterable
+        allow-create
+        default-first-option
+        clearable
+        placeholder="操作类型"
+        style="width: 210px"
+      >
+        <el-option
+          v-for="opt in AUDIT_ACTION_OPTIONS"
+          :key="opt.value"
+          :label="opt.label"
+          :value="opt.value"
+        />
       </el-select>
-      <el-input v-model="query.traceId" placeholder="追踪号 traceId" clearable style="width: 200px" />
+      <el-select v-model="query.outcome" placeholder="执行结果" clearable style="width: 150px">
+        <el-option
+          v-for="opt in AUDIT_OUTCOME_OPTIONS"
+          :key="opt.value"
+          :label="opt.label"
+          :value="opt.value"
+        />
+      </el-select>
+      <el-input v-model="query.traceId" placeholder="请求追踪号" clearable style="width: 200px" />
       <el-date-picker
         v-model="query.timeRange"
         type="datetimerange"
@@ -92,39 +127,40 @@ onMounted(fetchLogs)
         start-placeholder="开始时间"
         end-placeholder="结束时间"
       />
-      <el-button type="primary" :loading="loading" @click="search">检索</el-button>
+      <el-button type="primary" :loading="loading" @click="search">查询</el-button>
     </div>
 
-    <el-empty v-if="!loading && records.length === 0" description="暂无审计日志" />
+    <el-empty v-if="!loading && records.length === 0" description="暂无系统操作日志" />
     <el-table v-else v-loading="loading" :data="records" stripe>
-      <el-table-column prop="action" label="动作" width="160" />
-      <el-table-column label="目标资源" width="160">
-        <template #default="{ row }">{{ row.targetType }} #{{ row.targetId ?? '--' }}</template>
+      <el-table-column label="操作类型" width="160">
+        <template #default="{ row }">{{ formatAuditAction(row.action) }}</template>
       </el-table-column>
-      <el-table-column prop="actorUserId" label="操作人ID" width="100" />
-      <el-table-column label="事务结果" width="130">
+      <el-table-column label="操作对象" width="180">
+        <template #default="{ row }">{{ formatAuditTarget(row.targetType, row.targetId) }}</template>
+      </el-table-column>
+      <el-table-column label="操作人" width="120">
         <template #default="{ row }">
-          <el-tag :type="OUTCOME_TAG[row.outcome] ?? 'danger'" size="small">{{ row.outcome }}</el-tag>
+          {{ row.actorUserId != null ? `用户 #${row.actorUserId}` : '系统自动' }}
         </template>
       </el-table-column>
-      <el-table-column label="耗时(ms)" width="100">
+      <el-table-column label="执行结果" width="130">
         <template #default="{ row }">
-          <span :class="{ 'slow-ms': row.durationMs >= 500 }">{{ row.durationMs }}</span>
+          <el-tag :type="formatAuditOutcome(row.outcome).tagType" size="small">
+            {{ formatAuditOutcome(row.outcome).label }}
+          </el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="traceId" width="180">
+      <el-table-column label="响应耗时" width="120">
         <template #default="{ row }">
-          <el-button type="primary" link size="small" @click="copyTraceId(row.traceId)">
-            {{ row.traceId }}
-          </el-button>
+          <span :class="{ 'slow-ms': row.durationMs >= 500 }">{{ row.durationMs }} 毫秒</span>
         </template>
       </el-table-column>
-      <el-table-column label="发生时间" width="180">
+      <el-table-column label="操作时间" width="180">
         <template #default="{ row }">{{ formatShanghaiTime(row.occurredAt) }}</template>
       </el-table-column>
-      <el-table-column label="详情" width="90" fixed="right">
+      <el-table-column label="操作" width="100" fixed="right">
         <template #default="{ row }">
-          <el-button type="primary" link @click="openDetail(row)">查看</el-button>
+          <el-button type="primary" link @click="openDetail(row)">查看详情</el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -139,15 +175,50 @@ onMounted(fetchLogs)
       />
     </div>
 
-    <el-drawer v-model="drawerVisible" title="脱敏审计日志详情" size="420px">
-      <el-descriptions v-if="activeItem" :column="1" border>
-        <el-descriptions-item label="动作">{{ activeItem.action }}</el-descriptions-item>
-        <el-descriptions-item label="结果">{{ activeItem.outcome }}</el-descriptions-item>
-        <el-descriptions-item label="耗时">{{ activeItem.durationMs }} ms</el-descriptions-item>
-        <el-descriptions-item label="traceId">{{ activeItem.traceId }}</el-descriptions-item>
-        <el-descriptions-item label="异常类型">{{ activeItem.errorType ?? '--' }}</el-descriptions-item>
-        <el-descriptions-item label="脱敏参数摘要">{{ activeItem.summary ?? '--' }}</el-descriptions-item>
-      </el-descriptions>
+    <el-drawer v-model="drawerVisible" title="操作日志详情" size="460px">
+      <template v-if="activeItem">
+        <el-descriptions title="业务信息" :column="1" border>
+          <el-descriptions-item label="操作类型">
+            {{ formatAuditAction(activeItem.action) }}
+          </el-descriptions-item>
+          <el-descriptions-item label="操作对象">
+            {{ formatAuditTarget(activeItem.targetType, activeItem.targetId) }}
+          </el-descriptions-item>
+          <el-descriptions-item label="操作人">
+            {{ activeItem.actorUserId != null ? `用户 #${activeItem.actorUserId}` : '系统自动' }}
+          </el-descriptions-item>
+          <el-descriptions-item label="执行结果">
+            <el-tag :type="formatAuditOutcome(activeItem.outcome).tagType" size="small">
+              {{ formatAuditOutcome(activeItem.outcome).label }}
+            </el-tag>
+          </el-descriptions-item>
+          <el-descriptions-item label="响应耗时">
+            <span :class="{ 'slow-ms': activeItem.durationMs >= 500 }">
+              {{ activeItem.durationMs }} 毫秒
+            </span>
+            <el-tag v-if="activeItem.durationMs >= 500" type="danger" size="small" style="margin-left: 8px">
+              慢请求
+            </el-tag>
+          </el-descriptions-item>
+          <el-descriptions-item label="操作时间">
+            {{ formatShanghaiTime(activeItem.occurredAt) }}
+          </el-descriptions-item>
+        </el-descriptions>
+
+        <el-descriptions title="技术与排障信息" :column="1" border style="margin-top: 20px">
+          <el-descriptions-item label="请求追踪号 (traceId)">
+            <div class="trace-row">
+              <span>{{ activeItem.traceId }}</span>
+              <el-button type="primary" link size="small" @click="copyTraceId(activeItem.traceId)">
+                复制
+              </el-button>
+            </div>
+          </el-descriptions-item>
+          <el-descriptions-item label="原始动作编码">{{ activeItem.action }}</el-descriptions-item>
+          <el-descriptions-item label="异常类型">{{ activeItem.errorType ?? '--' }}</el-descriptions-item>
+          <el-descriptions-item label="脱敏参数摘要">{{ activeItem.summary ?? '--' }}</el-descriptions-item>
+        </el-descriptions>
+      </template>
     </el-drawer>
   </el-card>
 </template>
@@ -158,6 +229,16 @@ onMounted(fetchLogs)
   justify-content: space-between;
   align-items: center;
 }
+.header-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tech-note {
+  font-size: 12px;
+  color: #909399;
+  cursor: help;
+}
 .filters {
   display: flex;
   flex-wrap: wrap;
@@ -167,6 +248,12 @@ onMounted(fetchLogs)
 .slow-ms {
   color: #f56c6c;
   font-weight: 700;
+}
+.trace-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
 }
 .pager {
   margin-top: 16px;

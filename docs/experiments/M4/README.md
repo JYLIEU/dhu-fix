@@ -6,7 +6,37 @@
 > - M4 完整开发指南：[m4-development-guide.md](file:///d:/Donghua%20documents/企业Java技术/DHU-Fix/DHU-Fix/docs/m4-development-guide.md)
 > - M4 数据库迁移脚本：[04_quality.sql](file:///d:/Donghua%20documents/企业Java技术/DHU-Fix/DHU-Fix/sql/migrations/04_quality.sql)
 >
-> **学术诚信与真实性声明**：本手册中标记为“已实测”的数值均来自 **MySQL 8.0.44（隔离实例）+ `src/test/java/com/dhu/fix/modules/stub/` 测试替身 + H2 内存库** 的真实执行日志与 SQL 快照（归档于 `docs/experiments/M4/logs/` 与 `sql-snapshots/`）。跨模块真实 Bean 联调（M1/M2）待对方代码落仓后复测。
+> 表中的实测数值沿用旧版实验记录。新版脚本使用 `dhu_fix_m4_test`，本次运行以新生成的日志和 SQL 快照为准。M1/M2 真实实现的联调结果单独记录。
+
+## 在本机运行 MySQL 8 实验
+
+在 DHU-Fix 根目录打开 PowerShell 7。将 `M4_MYSQL_USERNAME` 和 `M4_MYSQL_PASSWORD` 设置到当前会话。可使用下面的交互输入，密码不会回显或出现在命令历史里。账号需能创建并读写 `dhu_fix_m4_test` 中的表，建议仅授予该库权限。测试会清理和重建该库中的实验数据。
+
+```powershell
+$env:M4_MYSQL_USERNAME = Read-Host 'MySQL test username'
+$env:M4_MYSQL_PASSWORD = Read-Host 'MySQL test password' -MaskInput
+
+# 仅创建独立测试库并初始化表
+.\docs\experiments\M4\mysql8\run_mysql8_experiments.ps1 -InitializeOnly
+
+# 串行运行五项实验（会自动初始化，可直接执行）
+.\docs\experiments\M4\mysql8\run_mysql8_experiments.ps1
+
+# 也可以单独运行，例如验证通知补扫
+.\docs\experiments\M4\mysql8\exp-m4-05.ps1
+```
+
+密码遮罩输入示例需要 PowerShell 7.2 或更新版本。脚本默认使用本机 `mysql.exe` 的安装路径，从 Maven Wrapper 或 PATH 查找 Maven。也可以传入 `-MvnExe` 指定现有 `mvn.cmd`。脚本使用 Maven 离线模式，依赖需已缓存。H2 仍可在 `backend` 下用 `mvn -o test` 运行。
+
+| 实验入口 | 独立实验验证范围 | 跨模块联调复测范围 |
+|---|---|---|
+| `exp-m4-01.ps1` | MySQL 持久化、固定时钟扫描幂等、退避和告警；派单使用 M2 替身 | M2 真实派单失败及恢复、M1 校区管理员解析 |
+| `exp-m4-02.ps1` | MySQL SLA 事件与重派计数；接单和重派竞态由 M2 替身驱动 | M2 真实工单版本更新、事务与锁竞争 |
+| `exp-m4-03.ps1` | MySQL 事务审计落库，使用故障注入验证隔离和脱敏 | 在真实业务入口复测审计记录和调用者解析 |
+| `exp-m4-04.ps1` | 黄金数据 SQL、MySQL 上的 Mapper 和校区越权断言；身份范围由 M1 替身提供 | 真实校区权限、M2 工单及 M3 物料数据口径 |
+| `exp-m4-05.ps1` | MySQL 通知持久化、去重与补扫；通过 M2 替身模拟迟提交可见顺序，M1 限流使用替身 | M2 真实 `order_flow` 事务提交可见性，M1 真实身份和限流 |
+
+每次运行在 `logs/mysql8/<run-id>/` 生成日志。实验 04 的黄金数据导入和 SQL 查询共用一个事务，查询结束后回滚，SQL 快照保存在本次日志目录。
 
 ---
 
@@ -33,7 +63,7 @@
 | Redis | `[待 M1 真实 @RateLimit 联调时填写]` | 当前测试使用 `InMemoryUrgeRateLimitStub` |
 | 可推进测试时钟 | `MutableTestClock`（位于 `src/test/java/com/dhu/fix/modules/stub/`） | `@Primary @Bean Clock`，支持 `setInstant` / `advance(Duration)` |
 | H2 复现命令 | `mvn -o test` | 默认同时运行 M3 + M4 全部 `*Test` 与 `*IT` |
-| MySQL 8 复现命令 | `docs/experiments/M4/mysql8/run_mysql8_experiments.ps1` | 初始化 `dhu_fix_m4_exp`、导数、输出 SQL 快照并跑 5 个 `*IT` |
+| MySQL 8 复现命令 | `docs/experiments/M4/mysql8/run_mysql8_experiments.ps1` | 初始化 `dhu_fix_m4_test`，串行运行 5 项独立实验 |
 
 ---
 
@@ -257,11 +287,11 @@ LIMIT 20;
    - 紧接着手动触发 `OrderFlowNotificationCompensator.compensateMissedNotifications()` 扫描包含该 `order_flow(orderId=301, version=6, action=ACCEPT_RESULT)` 的批次。
    - 断言 `notification` 表中 `(event_key='order:301:v6:ACCEPT_RESULT', receiver_id=W1)` **仅有 1 条记录**。
 2. **场景 B（模拟停机 2 小时重启恢复）**：
-   - 在补偿器停止运行状态（不启动定时任务），在测试库连续制造横跨 `T0 - 2h` 到 `T0` 的 10 条 `order_flow` 记录（模拟停机期间实时通知曾失败丢失）。
+   - 在补偿器停止运行状态（不启动定时任务），用 M2 替身提供 10 条带历史时间戳的流转（模拟停机期间实时通知曾失败丢失）。
    - 重启 `OrderFlowNotificationCompensator`（首次初始化回溯 7 天水位线，按批大小推进 `stableFlowWatermark`）。
    - 再连续触发 2 次补偿扫库。
 3. **场景 C（MVCC 迟提交事务空洞恢复）**：
-   - 在 `T0` 时刻模拟并发事务：`flow_id = 1002` 先提交可见，而 `flow_id = 1001` 仍未提交。
+   - 在 `T0` 时刻用 M2 替身模拟并发事务的可见顺序：先提供 `flow_id = 1002`，暂缓提供 `flow_id = 1001`。
    - 执行 `compensateMissedNotifications()`：因处于 30s 安全滞后窗口内，仅补发 `1002`，**`stableFlowWatermark` 不越过安全滞后门限**。
    - 提交 `flow_id = 1001`，通过 `MutableTestClock.advance(Duration.ofSeconds(35))` 后再次执行补偿器。
    - 断言 `1001` 与 `1002` 均已生成通知，且各自仅有 1 条（0 漏发、0 重复）。
@@ -283,11 +313,13 @@ LIMIT 20;
 docs/experiments/M4/
 ├── README.md                                  # 本实验手册（含 MySQL 8.0.44 实测结果）
 ├── mysql8/
-│   ├── 00_init_m4_mysql8_env.sql              # 隔离实验库 dhu_fix_m4_exp 与前置表初始化
+│   ├── 00_init_m4_mysql8_env.sql              # 隔离实验库 dhu_fix_m4_test 与前置表初始化
 │   ├── 01_seed_m4_golden_data.sql             # EXP-M4-04 黄金种子数据集
 │   ├── 02_verify_m4_mysql8_queries.sql        # MySQL 8 直接 SQL 核对脚本
-│   └── run_mysql8_experiments.ps1             # 一键建库、导数、核对与 MySQL 8 集成测试脚本
+│   ├── exp-m4-01.ps1 … exp-m4-05.ps1         # 五项独立实验入口
+│   └── run_mysql8_experiments.ps1             # 初始化或串行运行五项实验
 ├── logs/
+│   ├── mysql8/<run-id>/                       # 新版脚本的独立运行日志与 SQL 快照
 │   ├── exp-m4-00-acceptance-transaction.log   # AcceptanceTransactionIT (MySQL 8.0.44)
 │   ├── exp-m4-01-02-sla-idempotency-race.log  # SlaIdempotencyIT (MySQL 8.0.44)
 │   ├── exp-m4-03-audit-order-masking.log      # AuditTransactionIT (MySQL 8.0.44)

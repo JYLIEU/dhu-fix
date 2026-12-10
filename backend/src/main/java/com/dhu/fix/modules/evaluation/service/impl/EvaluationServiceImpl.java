@@ -77,6 +77,9 @@ public class EvaluationServiceImpl implements EvaluationService {
 
     @Override
     public EvaluationVO getEvaluation(long orderId, Actor actor) {
+        if (actor == null || actor.userId() == null) {
+            throw new BusinessException(401, "未登录");
+        }
         WorkOrderLifecycleGateway lifecycle = lifecycleGatewayProvider.getIfAvailable();
         if (lifecycle == null) {
             throw new BusinessException(503, "M2 工单查询服务尚未接入");
