@@ -9,7 +9,7 @@ export function useAccountMenu() {
     if (value === 'profile' || value === 'security') {
       const path = value === 'profile' ? '/account/profile' : '/account/security'
       const current = router.currentRoute?.value.fullPath
-      if (current && /^\/(maintenance|inventory|quality|statistics|notifications)(\/|\?|#|$)/.test(current)) await router.push({ path, query: { returnTo: current } })
+      if (current && /^\/(maintenance|inventory|quality|statistics|notifications|admin\/(sla-rules|sla-events|operation-logs))(\/|\?|#|$)/.test(current)) await router.push({ path, query: { returnTo: current } })
       else await router.push(path)
       return
     }

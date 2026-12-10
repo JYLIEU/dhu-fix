@@ -18,6 +18,16 @@ describe('公共用户菜单交互', () => {
     await useAccountMenu().command('profile')
     expect(router.push).toHaveBeenCalledWith({ path: '/account/profile', query: { returnTo: '/quality/workbench?orderId=7' } })
   })
+  it.each(['/admin/sla-rules', '/admin/sla-events?status=OPEN', '/admin/operation-logs#latest'])('从M4管理路由 %s 进入账号页时保留 returnTo', async (fullPath) => {
+    router.currentRoute.value.fullPath = fullPath
+    await useAccountMenu().command('security')
+    expect(router.push).toHaveBeenCalledWith({ path: '/account/security', query: { returnTo: fullPath } })
+  })
+  it.each(['/admin/system/directory', 'https://evil.example/admin/sla-rules', '//evil.example/quality'])('从非业务返回路由 %s 进入账号页时拒绝携带 returnTo', async (fullPath) => {
+    router.currentRoute.value.fullPath = fullPath
+    await useAccountMenu().command('profile')
+    expect(router.push).toHaveBeenCalledWith('/account/profile')
+  })
   it.each([['profile', '/account/profile'], ['security', '/account/security']])('导航%s保持登录态', async (command, path) => {
     await useAccountMenu().command(command); expect(router.push).toHaveBeenCalledWith(path); expect(useAuthStore().isAuthenticated).toBe(true)
   })

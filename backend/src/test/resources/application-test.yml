@@ -15,6 +15,9 @@ mybatis-plus:
     map-underscore-to-camel-case: true
 
 dhu-fix:
+  m4:
+    scheduling:
+      enabled: false
   security:
     jwt:
       secret: test-only-jwt-secret-with-at-least-32-characters

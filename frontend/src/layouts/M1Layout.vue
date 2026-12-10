@@ -8,7 +8,7 @@ const router = useRouter()
 const auth = useAuthStore()
 const isAdmin = computed(() => auth.currentUser?.roles.includes('SYS_ADMIN') ?? false)
 const requestedReturn = safeRedirect(router, route.query.returnTo, auth.currentUser?.roles ?? [])
-const returnPath = requestedReturn && /^\/(maintenance|inventory|quality|statistics|notifications)(\/|\?|#|$)/.test(requestedReturn) ? requestedReturn : '/maintenance/tasks'
+const returnPath = requestedReturn && /^\/(maintenance|inventory|quality|statistics|notifications|admin\/(sla-rules|sla-events|operation-logs))(\/|\?|#|$)/.test(requestedReturn) ? requestedReturn : '/maintenance/tasks'
 </script>
 
 <template>

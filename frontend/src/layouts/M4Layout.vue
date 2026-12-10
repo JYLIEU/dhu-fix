@@ -25,6 +25,7 @@ const audienceHint = computed(() => {
         <el-menu-item-group title="日常服务">
           <el-menu-item index="/quality/workbench">验收与评价工作台</el-menu-item>
           <el-menu-item index="/notifications">我的消息中心</el-menu-item>
+          <el-menu-item index="/maintenance/tasks">维修任务</el-menu-item>
         </el-menu-item-group>
         <el-menu-item-group title="运营与监控">
           <el-menu-item index="/statistics/overview">报修服务总览</el-menu-item>
@@ -35,6 +36,7 @@ const audienceHint = computed(() => {
         </el-menu-item-group>
         <el-menu-item-group title="系统管理">
           <el-menu-item index="/admin/operation-logs">系统操作日志</el-menu-item>
+          <el-menu-item :index="'/m1?returnTo=' + encodeURIComponent(route.fullPath)">基础服务</el-menu-item>
         </el-menu-item-group>
       </el-menu>
     </el-aside>
@@ -56,7 +58,7 @@ const audienceHint = computed(() => {
 
 <style scoped>
 .m4-layout {
-  min-height: 100vh;
+  min-height: calc(100vh - 56px);
   background: #f5f7fa;
 }
 .m4-aside {
