@@ -1,0 +1,13 @@
+# Local developer profile. Secrets and database credentials remain external.
+# Activate with: -Dspring-boot.run.profiles=local
+spring:
+  config:
+    activate:
+      on-profile: local
+
+# Keep the same MySQL configuration as application.yml. The profile is an
+# explicit activation marker; DB/JWT/storage values still come from env vars.
+dhu-fix:
+  files:
+    enabled: ${FILE_STORAGE_ENABLED:false}
+    root-directory: ${FILE_STORAGE_ROOT:./var/private-files}

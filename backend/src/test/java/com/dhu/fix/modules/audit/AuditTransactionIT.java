@@ -138,7 +138,7 @@ class AuditTransactionIT {
                 "{\"password\":\"p@ss\",\"authorization\":\"Bearer eyJhbGciOiJIUzI1NiJ9.eyJhIjoxfQ.sig\"} "
                         + "eyJhbGciOiJIUzI1NiJ9.eyJiIjoyfQ.baresig "
                         + "test@dhu.edu.cn 310101199901011234 "
-                        + "https://minio/obj?X-Amz-Signature=abcdef",
+                        + "https://storage.local/obj?X-Amz-Signature=abcdef",
                 file
         );
 

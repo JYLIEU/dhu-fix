@@ -31,7 +31,7 @@ public class AuthController {
     public ApiResponse<LoginTokenVO> login(@Valid @RequestBody LoginRequest request) {
         SysUser user = users.findByUsername(request.username());
         if (user == null || !passwords.matches(request.password(), user.getPasswordHash()) || !"ENABLED".equals(user.getStatus())) throw new BusinessException(401, "用户名或密码错误");
-        return ApiResponse.success(new LoginTokenVO(tokens.issue(user.getId(), user.getAuthVersion()), 900));
+        return ApiResponse.success(new LoginTokenVO(tokens.issue(user.getId(), user.getAuthVersion()), tokens.getAccessTtlSeconds()));
     }
     @GetMapping("/me")
     public ApiResponse<CurrentUserVO> me() { Actor actor = identity.requireActor(); SysUser user = users.findById(actor.userId()); return ApiResponse.success(new CurrentUserVO(actor.userId(), user.getUsername(), user.getDisplayName(), actor.roles())); }

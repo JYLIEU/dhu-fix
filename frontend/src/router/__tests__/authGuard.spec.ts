@@ -8,6 +8,7 @@ import m3Routes from '../inventory.routes'
 import m4Routes from '../modules/m4-quality'
 import m1Routes from '../modules/m1-auth'
 import systemRoutes from '../modules/m1-system'
+import notFoundRoutes from '../modules/not-found'
 
 vi.mock('element-plus', () => ({ ElMessage: { error: vi.fn() } }))
 
@@ -20,17 +21,24 @@ function routeStubs(routes: RouteRecordRaw[]): RouteRecordRaw[] {
   }) as RouteRecordRaw)
 }
 
-describe('统一认证守卫与站内回跳', () => {
+describe('统一认证守卫、404兜底与站内回跳', () => {
   let router: Router
   let auth: ReturnType<typeof useAuthStore>
 
   beforeEach(() => {
     vi.clearAllMocks()
     auth = useAuthStore(createPinia())
-    router = createRouter({ history: createMemoryHistory(), routes: [
-      ...routeStubs(m1Routes), ...routeStubs(systemRoutes), ...routeStubs(m3Routes), ...routeStubs(m4Routes),
-      { path: '/public-info', component: { render: () => null }, meta: { public: true } }
-    ] })
+    router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        ...routeStubs(m1Routes),
+        ...routeStubs(systemRoutes),
+        ...routeStubs(m3Routes),
+        ...routeStubs(m4Routes),
+        ...routeStubs(notFoundRoutes),
+        { path: '/public-info', component: { render: () => null }, meta: { public: true } }
+      ]
+    })
     installAuthGuard(router, auth)
   })
 
@@ -39,25 +47,46 @@ describe('统一认证守卫与站内回跳', () => {
     auth.currentUser = { userId: 2001, username: 'user', displayName: '用户', roles }
   }
 
-  it('匿名可访问登录页及显式公开路由', async () => {
+  it('匿名可访问登录页、显式公开路由及未知地址404', async () => {
     await router.push('/login')
     expect(router.currentRoute.value.name).toBe('login')
+
     await router.push('/public-info')
     expect(router.currentRoute.value.path).toBe('/public-info')
+
+    await router.push('/unknown-anonymous-page?from=direct')
+    expect(router.currentRoute.value.name).toBe('not-found')
+    expect(router.currentRoute.value.fullPath).toBe('/unknown-anonymous-page?from=direct')
+  })
+
+  it('已登录用户访问未知地址仍显示404，不触发登录重定向', async () => {
+    signIn()
+    await router.push('/unknown-authenticated-page')
+    expect(router.currentRoute.value.name).toBe('not-found')
+    expect(router.currentRoute.value.path).toBe('/unknown-authenticated-page')
   })
 
   it('注册公开，个人信息和图片上传要求完整登录态', async () => {
-    await router.push('/register'); expect(router.currentRoute.value.name).toBe('register')
+    await router.push('/register')
+    expect(router.currentRoute.value.name).toBe('register')
+
     for (const path of ['/account/profile', '/account/security', '/files/upload']) {
-      await router.push(path); expect(router.currentRoute.value.path).toBe('/login')
+      await router.push(path)
+      expect(router.currentRoute.value.path).toBe('/login')
       expect(router.currentRoute.value.query.redirect).toBe(path)
     }
   })
+
   it('普通用户可用个人页，但不能访问文件测试及管理员目录', async () => {
     signIn()
-    await router.push('/account/profile'); expect(router.currentRoute.value.path).toBe('/account/profile')
-    await router.push('/files/upload'); expect(router.currentRoute.value.path).not.toBe('/files/upload')
-    await router.push('/admin/system/directory'); expect(router.currentRoute.value.path).not.toBe('/admin/system/directory')
+    await router.push('/account/profile')
+    expect(router.currentRoute.value.path).toBe('/account/profile')
+
+    await router.push('/files/upload')
+    expect(router.currentRoute.value.path).not.toBe('/files/upload')
+
+    await router.push('/admin/system/directory')
+    expect(router.currentRoute.value.path).not.toBe('/admin/system/directory')
   })
 
   it('未登录业务访问保存完整站内回跳', async () => {
@@ -76,7 +105,7 @@ describe('统一认证守卫与站内回跳', () => {
     await router.push('/login?redirect=' + encodeURIComponent('/maintenance/workspace/42?tab=records'))
     signIn()
     await router.replace('/login?redirect=' + encodeURIComponent('/maintenance/workspace/42?tab=records'))
-    // 对当前相同地址 replace 不会再次运行守卫，使用页面提交同一目标解析方法。
+    // 对当前相同地址replace不会再次运行守卫，使用页面提交同一目标解析方法。
     await router.replace(authenticatedDestination(router, router.currentRoute.value.query.redirect, auth.currentUser!.roles))
     expect(router.currentRoute.value.fullPath).toBe('/maintenance/workspace/42?tab=records')
   })
@@ -86,8 +115,11 @@ describe('统一认证守卫与站内回跳', () => {
     await router.push('/login')
     expect(router.currentRoute.value.path).toBe('/maintenance/tasks')
   })
+
   it('基础服务入口进入首页，合法业务回跳优先于默认首页', async () => {
-    signIn(); await router.push('/m1?returnTo=/inventory/materials'); expect(router.currentRoute.value.path).toBe('/account/profile')
+    signIn()
+    await router.push('/m1?returnTo=/inventory/materials')
+    expect(router.currentRoute.value.path).toBe('/account/profile')
     expect(router.currentRoute.value.query.returnTo).toBe('/inventory/materials')
     expect(authenticatedDestination(router, '/quality/workbench', ['REPORTER'])).toBe('/quality/workbench')
     expect(authenticatedDestination(router, '/maintenance/tasks', ['WORKER'])).toBe('/maintenance/tasks')
@@ -103,8 +135,14 @@ describe('统一认证守卫与站内回跳', () => {
     'https://evil.example', '//evil.example', 'javascript:alert(1)', 'data:text/html,example',
     '/\\evil.example', '/%5cevil.example', '/%2f%2fevil.example', '/quality/workbench%0a',
     '/login', '/login/', '/login?redirect=//evil.example', '/unknown-path', '/%ZZ'
-  ])('拒绝不安全或不存在的回跳 %s', (value) => {
+  ])('拒绝不安全、未知或不存在的回跳 %s', (value) => {
     expect(safeRedirect(router, value, ['REPORTER'])).toBeNull()
+  })
+
+  it('未知路径不会被当作合法登录回跳，仍使用安全默认页面', async () => {
+    signIn()
+    expect(safeRedirect(router, '/not-a-real-route', ['REPORTER'])).toBeNull()
+    expect(authenticatedDestination(router, '/not-a-real-route', ['REPORTER'])).toBe('/maintenance/tasks')
   })
 
   it('拒绝多值query参数并保留合法站内路径', () => {
@@ -159,17 +197,28 @@ describe('统一认证守卫与站内回跳', () => {
   })
 
   it('文件测试仅管理员可达，旧基础服务首页兼容跳个人信息', async () => {
-    signIn(['SYS_ADMIN']); await router.push('/files/upload'); expect(router.currentRoute.value.path).toBe('/files/upload')
-    await router.push('/m1/home'); expect(router.currentRoute.value.path).toBe('/account/profile')
+    signIn(['SYS_ADMIN'])
+    await router.push('/files/upload')
+    expect(router.currentRoute.value.path).toBe('/files/upload')
+
+    await router.push('/m1/home')
+    expect(router.currentRoute.value.path).toBe('/account/profile')
   })
 
   it('刷新后新的空store会重新要求登录', async () => {
     signIn()
     await router.push('/maintenance/tasks')
     const fresh = useAuthStore(createPinia())
-    const refreshedRouter = createRouter({ history: createMemoryHistory(), routes: [
-      ...routeStubs(m1Routes), ...routeStubs(m3Routes), ...routeStubs(m4Routes)
-    ] })
+    const refreshedRouter = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        ...routeStubs(m1Routes),
+        ...routeStubs(systemRoutes),
+        ...routeStubs(m3Routes),
+        ...routeStubs(m4Routes),
+        ...routeStubs(notFoundRoutes)
+      ]
+    })
     installAuthGuard(refreshedRouter, fresh)
     await refreshedRouter.push('/maintenance/tasks')
     expect(refreshedRouter.currentRoute.value.path).toBe('/login')

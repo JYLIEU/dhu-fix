@@ -1,6 +1,6 @@
 package com.dhu.fix.modules.files.storage;
 
-/** 04A 仅提供写入和补偿删除，不暴露公开读取或签名 URL 能力。 */
+/** 私有对象存储端口；不暴露公开URL，具体文件授权由上层业务服务负责。 */
 public interface ObjectStorageClient {
     void put(String objectKey, byte[] content, String mediaType);
 

@@ -6,10 +6,14 @@ CREATE TABLE campus_location (
     name VARCHAR(64),
     x_meter DECIMAL(12, 2),
     y_meter DECIMAL(12, 2),
-    status VARCHAR(16)
+    status VARCHAR(16),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP
 );
 CREATE TABLE fault_category (
     id BIGINT PRIMARY KEY,
     name VARCHAR(64),
-    status VARCHAR(16)
+    status VARCHAR(16),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP
 );

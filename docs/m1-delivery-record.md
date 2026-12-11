@@ -1,5 +1,29 @@
 # M1 交付记录
 
+## B1 文件存储替换：MinIO → 本地私有磁盘（2026-12-10，待本机测试验收）
+
+- 基线来自用户上传的 `DHU-FIX.zip`：分支 `feature/m1-stage-delivery`，HEAD `c44f4727d47de554afed973f6e0f2239190f8dfb`。本次在独立副本修改，不覆盖用户本地工作区；保留 ZIP 中已有 A1/A2/A4 未提交差异和 `frontend/package.json` 本地差异，不暂存、提交或推送。
+- 删除 MinIO Java SDK 依赖、`MinioStorageConfig`、`MinioObjectStorageClient` 和 MinIO 专用测试；新增 `LocalDiskStorageConfig`、`LocalDiskObjectStorageClient`，作为当前唯一生产存储适配器。`.env.example`、`application.yml` 改用 `FILE_STORAGE_ROOT`，默认 `./var/private-files`；移除 `MINIO_*` 变量。
+- 保留 `ObjectStorageClient` / `ReadableObjectStorageClient` 内部端口、`FileInfo`、`FileStorageService` 声明、`POST /api/files/upload` 路径、`ApiResponse` 结构、`file_metadata` 表及 Mapper；没有修改 SQL/DDL，也没有修改 M2/M3/M4 业务实现。
+- 本地适配器仅接受 `uploads/{64位小写十六进制}.{jpg|png}` 随机对象键；写入先落同目录临时文件再原子移动，不支持原子移动则失败关闭；读取不跟随符号链接；删除幂等。POSIX目录/文件权限分别限制为0700/0600；Windows等不支持POSIX权限的环境需要部署者将 ACL 限制为后端运行账户。目录默认位于Web静态资源之外，`.gitignore` 排除本地私有文件目录。
+- 保留原JPEG/PNG真实内容校验、5MiB原始大小、像素上限、重新编码去元数据、1600px最长边、可信Actor owner、独立上传事务、MySQL元数据和失败补偿。multipart仍为单文件5MiB/请求6MiB。
+- 新增/更新测试：新增 `LocalDiskObjectStorageClientTest`（写入/读取/删除/路径穿越/媒体类型/缺失对象/符号链接/权限），更新 `FileModuleConfigurationTest`（默认关闭、配置缺失失败关闭、启用后注册本地适配器）。原 `FileStorageServiceTest` 的H2事务与补偿替身测试保留。**当前执行环境没有 Maven，尚未运行本次 Java 编译/JUnit；不得将 ZIP 中旧 `target/surefire-reports` 记为本次通过。**
+- 仍未实现完整 `FileStorageService` 生产 Bean 的 `bind/accessUrl`、M2附件归属查询/绑定事务、授权读取HTTP、解绑、过期清理和缩略图持久化；这些依赖M2/G1协议，不能用本地文件读取接口冒充业务授权。当前本地存储面向单实例，不提供多节点共享保证。
+- 已更新文件服务集成指南、运行说明、总体设计、README及M1阶段文档；对M2/M3的通知要点是：不再安装/配置MinIO，不直接依赖存储适配器，继续只面向冻结的 `FileStorageService` 契约；完整生产Bean交付前不要直接注入使用。
+
+
+## A类第一批：A1注册边界与A2登录TTL一致性（2026-12-08）
+
+- 工作分支feature/m1-stage-delivery，开发基线为已推送c44f4727d47de554afed973f6e0f2239190f8dfb。本轮未暂存、提交、推送或切换分支；原package.json本地修改和三份历史归档保留。项目中未找到实体CLAUDE.md/AGENTS.md，遵循用户提供的开发规范。
+- 生产变更仅RegisterRequest.java、AuthController.java、JwtTokenService.java。DTO对username/displayName设64/100的Bean Validation长度上限，三字段拒绝null及仅Unicode空白的内容，密码保留最小8的既有字符长度校验，并按getBytes(StandardCharsets.UTF_8).length限制72字节。派生校验方法用JsonIgnore排除，测试确认JSON仍仅三个原字段；不新增HTTP请求字段。未裁剪、修改密码或改变BCrypt；校验发生在Controller写库/编码前，400错误不包含原密码。
+- JwtTokenService增加getAccessTtlSeconds()直接返回现有配置字段，AuthController不再独立返回固定900；JWT签发和expiresInSeconds同源。未新增配置绑定类或改application.yml；VO字段、/api/auth/register/login/me路径、REPORTER角色、auth_version和Token内存方案保持兼容。
+- 测试修改AuthIntegrationTest.java、JwtTokenServiceTest.java；新增AuthConfiguredTtlIntegrationTest.java。真实Boot/MockMvc/BCrypt/MyBatis/JWT链路仅连接独立H2，配置TTL=1234验证响应与exp-iat一致并继续调用/me；缺省TTL由独立Spring上下文验证900，默认900登录链路也断言实际有效期。
+- AuthIntegrationTest由20增至50项，新增正常/64/65用户名、100/101显示名、72/73字节ASCII和多字节密码、空值/ASCII及Unicode空白、缺字段/非法JSON、密码不泄露、注册后REPORTER登录/me。原越权注册测试同时提交SYS_ADMIN和WORKER，数据库仍仅REPORTER；原改密/退出/身份隔离/RBAC回归保留。
+- 本轮首轮4类75项运行中74通过、1失败：当前NotBlank实现未拒绝全角空格用户名。保留400断言，改用NotNull+Unicode非空白Pattern，并新增NBSP/显示名/密码空白边界；未降低断言。之后AuthIntegrationTest 50项及自定义TTL 1项分别通过；补齐JsonIgnore保持DTO字段后，最终合跑两类51项全部通过。JwtAuthenticationFilterTest 26、JwtTokenServiceTest 2在本轮首轮已通过，相关生产代码之后未再改，不重复运行。最终去重79个用例通过，失败/错误/跳过0；其中新增32项，不是同一命令跑出的79项，也不是历史结果。
+- 命令均使用指定JDK17、IDEA Maven3.9.11、-Dmaven.repo.local=D:\maven-repository及离线-o：先-Dtest=AuthIntegrationTest,AuthConfiguredTtlIntegrationTest,JwtTokenServiceTest,JwtAuthenticationFilterTest test；再定向重跑受影响的AuthIntegrationTest及AuthConfiguredTtlIntegrationTest。日志位于忽略的backend/target/m1-a1-a2-tests.log、m1-a1-tests-recheck.log、m1-a2-tests-recheck.log；最终-Dtest=AuthIntegrationTest,AuthConfiguredTtlIntegrationTest test在m1-a1-a2-final.log记录51项通过，BUILD SUCCESS（20:49:24），初次失败日志保留。
+- Maven test生命周期实际执行compile与test-compile：211个生产源文件、45个测试源文件编译成功。没有运行全项目测试、安装依赖或前端构建；本轮不修改前端。
+- 验收限制：未重启实际后端、未做浏览器或真实MySQL验证。建议在隔离环境重启后烟测注册边界及登录响应；TTL异常配置的正数/溢出校验仍属后续A3，不在本批实施。没有SQL迁移/真实数据库操作，不修改M2/M3/M4、文件、Redis、DDL、依赖或锁文件。最终范围和空白检查在交付前核对。
+
 ## 提交前最后文档同步与迁移只读检查（2026-12-08，最新状态）
 
 本节覆盖下文历史阶段的“package待确认、未暂存”等过程状态，不删除旧记录或改写原测试结果。
@@ -45,7 +69,7 @@
 | M1-01 | 工程与健康已实现，真实部署/编排部分完成 | Boot3.3.4/JDK17、MyBatis/XML、Hikari与事务、启动检查、匿名Liveness/Readiness；已有健康9+启动失败4+启动集成1通过及真实运行200 |
 | M1-02 | 核心认证、安全账号操作已实现，整体部分完成 | 数据库BCrypt/JWT/角色/版本、注册REPORTER、/me、改密与账号级退出；已有20+26+1测试；用户/角色管理、注册后端边界与TTL响应一致性未收尾，不等于Refresh完成 |
 | M1-03 | 已完成独立交付范围，消费者/G1联调待确认 | 本地独立验收原件保留，不上传；正式阶段说明§5.4保留198项H2、19项隔离MySQL及最终CRUD/删除/重复删除404摘要；最新Catalog新增3项后27项通过，相关H2现有201项；不抹去原198证据 |
-| M1-04 | 上传/私有Adapter/元数据补偿/底层读取已实现，整体部分完成 | 既有48项文件测试；默认文件模块关闭，404符合条件路由缺失，预览不是上传成功；无真实MinIO、完整生产FileStorageService Bean、绑定授权/清理验收 |
+| M1-04 | 已切换本地私有磁盘适配器，图片验证/元数据/补偿保留，整体部分完成 | 历史MinIO方案48项不作为本次本地适配器测试证据；本次专项测试待本机Maven运行 | 尚未完成Windows目录ACL、真实本地上传、文件MySQL事务和完整FileStorageService Bean/绑定授权/清理验收 |
 | M1-05 | 公共响应/异常/HTTP与M1前端已实现，整体部分完成 | ApiResponse/PageResult、MVC与Security异常、唯一Axios/Blob/并发401会话隔离；全局异常43、最近前端129项既有证据；traceId全链路及共享壳待确认 |
 | M1-06 | 未实现 | Redis缓存/失效、Refresh及轮换/单Token撤销、Lua/AOP限流未提供；M1-02版本撤销和M4测试SPI不能算此模块完成 |
 | M1-07 | 内存图片处理及文档已实现，整体部分完成 | 图片18、缩略图24、OpenAPI开关各1既有测试，历史Swagger真实开启/恢复默认关闭；缩略图持久化、清理、Compose及真实部署未完成 |
@@ -55,7 +79,7 @@
 ### A/B/C后续任务与对外交付
 
 - A类（独立）：注册服务端长度/BCrypt字节边界、登录VO有效期与实际JWT TTL一致性、TTL配置边界、前端未知路由兜底、用户角色管理范围评估。multipart已存在5MiB/6MiB配置，不重复列为缺失。
-- B类（环境）：真实MinIO、文件MySQL事务、Redis、部署编排运行环境、授权WORKER隔离数据及最新页面/多尺寸浏览器复验。
+- B类（环境）：本地私有目录Windows ACL与真实上传验收、文件MySQL事务、Redis替代方案、部署运行环境、授权WORKER隔离数据及最新页面/多尺寸浏览器复验；MinIO已从当前实现移除。
 - C类（成员/G1）：M1-A真实workerId→userId映射、M1-B校区授权、M1-C校区管理员查询、M1-D限流/Clock事务/追踪/前端壳；M2附件归属、绑定/解绑、可见性及清理并发协议。M4 IdentityDirectoryGateway只是生产SPI声明，真实实现未提供，测试Stub不能替代。
 - M2可注入DictionaryService两个校验及WorkerDirectoryService候选/预留/释放；容量方法MANDATORY、先工单锁再档案锁、同单释放幂等归M2。M3/M4已有ActorAccessor→CurrentActorProvider真实身份消费链；SYS_ADMIN可使用管理目录DTO中的独立workerId/userId，但不能当成M1-A历史映射或LOGISTICS_ADMIN范围服务。全员复用响应/异常/PageResult及唯一Axios。精确签名、路径和待消费者联调标记见正式说明第4节。
 - Access Token仍仅Pinia内存。第2B安全刷新、轮换、撤销完成后，持久化登录体验重新评估与实现及完整浏览器生命周期测试仍为明确待办，不提前决定Cookie技术。

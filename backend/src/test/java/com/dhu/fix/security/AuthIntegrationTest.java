@@ -13,6 +13,13 @@ import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionEvaluationReport;
 import org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration;
@@ -153,6 +160,7 @@ public class AuthIntegrationTest {
         assertTrue(users.findByUsername("admin-test").getPasswordHash().startsWith("$2"));
         String token = login("admin-test");
         var claims = tokens.parse(token);
+        assertEquals(900, (claims.getExpiration().getTime() - claims.getIssuedAt().getTime()) / 1000);
         assertEquals("101", claims.getSubject());
         assertEquals(3, ((Number) claims.get("auth_version")).longValue());
         assertFalse(claims.containsKey("roles"));
@@ -243,13 +251,105 @@ public class AuthIntegrationTest {
     @Test void registrationCannotAcceptClientSuppliedIdentityOrRoles() throws Exception {
         mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"username\":\"new-reporter\",\"password\":\"test-only-register-password\","
-                                + "\"displayName\":\"新报修用户\",\"userId\":101,\"roles\":[\"SYS_ADMIN\"],\"system\":true}"))
+                                + "\"displayName\":\"新报修用户\",\"userId\":101,\"roles\":[\"SYS_ADMIN\",\"WORKER\"],\"system\":true}"))
                 .andExpect(status().isOk());
         SysUser registered = users.findByUsername("new-reporter");
         assertNotNull(registered);
         assertNotEquals(101L, registered.getId());
         assertEquals(java.util.List.of(RoleCodes.REPORTER), users.findRoleCodes(registered.getId()));
         assertTrue(passwords.matches("test-only-register-password", registered.getPasswordHash()));
+    }
+
+    static java.util.stream.Stream<Arguments> validRegistrationBoundaries() {
+        return java.util.stream.Stream.of(
+                Arguments.of("normal", "boundary-user", PASSWORD, "报修用户"),
+                Arguments.of("username-64", "u".repeat(64), PASSWORD, "报修用户"),
+                Arguments.of("unicode-username-64", "用".repeat(64), PASSWORD, "报修用户"),
+                Arguments.of("display-name-100", "boundary-user", PASSWORD, "名".repeat(100)),
+                Arguments.of("ascii-password-72-bytes", "boundary-user", "p".repeat(72), "报修用户"),
+                Arguments.of("utf8-password-72-bytes", "boundary-user", "汉".repeat(24), "报修用户"));
+    }
+
+    @ParameterizedTest(name="{index}: {0}")
+    @MethodSource("validRegistrationBoundaries")
+    void registrationAcceptsValidBoundaries(String label, String username, String password, String displayName) throws Exception {
+        mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("username",username,"password",password,"displayName",displayName))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data").isEmpty());
+        var user = users.findByUsername(username);
+        assertNotNull(user);
+        assertEquals(displayName, user.getDisplayName());
+        assertTrue(passwords.matches(password, user.getPasswordHash()));
+        assertNotEquals(password, user.getPasswordHash());
+        assertEquals(java.util.List.of(RoleCodes.REPORTER), users.findRoleCodes(user.getId()));
+        String body = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("username",username,"password",password))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String token = json.readTree(body).path("data").path("accessToken").asText();
+        mvc.perform(get("/api/auth/me").header("Authorization","Bearer " + token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.roles", contains(RoleCodes.REPORTER)));
+    }
+
+    static java.util.stream.Stream<Arguments> invalidRegistrationBoundaries() {
+        return java.util.stream.Stream.of(
+                Arguments.of("empty-username", "", PASSWORD, "报修用户"),
+                Arguments.of("blank-username", " \t\n", PASSWORD, "报修用户"),
+                Arguments.of("unicode-blank-username", "　", PASSWORD, "报修用户"),
+                Arguments.of("nbsp-username", "\u00a0", PASSWORD, "报修用户"),
+                Arguments.of("null-username", null, PASSWORD, "报修用户"),
+                Arguments.of("username-65", "u".repeat(65), PASSWORD, "报修用户"),
+                Arguments.of("empty-display-name", "boundary-user", PASSWORD, ""),
+                Arguments.of("blank-display-name", "boundary-user", PASSWORD, " \t\n"),
+                Arguments.of("unicode-blank-display-name", "boundary-user", PASSWORD, "　\u00a0"),
+                Arguments.of("null-display-name", "boundary-user", PASSWORD, null),
+                Arguments.of("display-name-101", "boundary-user", PASSWORD, "名".repeat(101)),
+                Arguments.of("empty-password", "boundary-user", "", "报修用户"),
+                Arguments.of("blank-password", "boundary-user", " ".repeat(8), "报修用户"),
+                Arguments.of("unicode-blank-password", "boundary-user", "　".repeat(8), "报修用户"),
+                Arguments.of("nbsp-password", "boundary-user", "\u00a0".repeat(8), "报修用户"),
+                Arguments.of("null-password", "boundary-user", null, "报修用户"),
+                Arguments.of("short-password", "boundary-user", "short", "报修用户"),
+                Arguments.of("utf8-password-73-bytes", "boundary-user", "汉".repeat(24) + "a", "报修用户"),
+                Arguments.of("ascii-password-73-bytes", "boundary-user", "p".repeat(73), "报修用户"));
+    }
+
+    @ParameterizedTest(name="{index}: {0}")
+    @MethodSource("invalidRegistrationBoundaries")
+    void registrationRejectsInvalidBoundariesWithoutWriting(String label, String username, String password, String displayName) throws Exception {
+        var request = new java.util.HashMap<String,Object>();
+        request.put("username",username); request.put("password",password); request.put("displayName",displayName);
+        int before = jdbc.queryForObject("SELECT COUNT(*) FROM sys_user", Integer.class);
+        mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(request)))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value(400))
+                .andExpect(jsonPath("$.data").isEmpty());
+        assertEquals(before, jdbc.queryForObject("SELECT COUNT(*) FROM sys_user", Integer.class));
+    }
+
+    @ParameterizedTest(name="invalid-json-{index}")
+    @ValueSource(strings={"{}", "[]", "{", "{\"username\":{},\"password\":\"test-only-password\",\"displayName\":\"name\"}"})
+    void registrationRejectsMissingFieldsAndInvalidJson(String body) throws Exception {
+        int before = jdbc.queryForObject("SELECT COUNT(*) FROM sys_user", Integer.class);
+        mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value(400));
+        assertEquals(before, jdbc.queryForObject("SELECT COUNT(*) FROM sys_user", Integer.class));
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void invalidRegistrationDoesNotExposePassword(CapturedOutput output) throws Exception {
+        String password = "test-only-do-not-log-" + "汉".repeat(25);
+        String request = json.writeValueAsString(new com.dhu.fix.modules.system.dto.RegisterRequest(
+                "private-boundary", password, "name"));
+        assertEquals(3, json.readTree(request).size());
+        assertFalse(json.readTree(request).has("passwordWithinUtf8Limit"));
+        String body = mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
+                        .content(request))
+                .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
+        assertFalse(body.contains(password));
+        assertFalse(output.getAll().contains(password));
+        assertNull(users.findByUsername("private-boundary"));
     }
 
     private void assertMeUnauthorized(String token) throws Exception {

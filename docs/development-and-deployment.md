@@ -1,6 +1,6 @@
 # DHU-FIX 开发与部署运行说明
 
-本文按当前仓库代码核对，不表示全部业务模块已经联调完成。本文命令供操作者核对后执行；编写本文件期间没有执行数据库迁移、正式数据写入或真实MinIO联调。
+本文按当前仓库代码核对，不表示全部业务模块已经联调完成。本文命令供操作者核对后执行；编写本文件期间没有执行数据库迁移、正式数据写入或真实本地文件存储联调。
 
 ## 环境与版本
 
@@ -116,7 +116,7 @@ VITE_变量会进入浏览器构建，不可放密钥。M4 API存在VITE_USE_MOC
 
 JSON成功体为`{code:200,message:"操作成功",data:...}`；分页data为`{records,total,page,size}`。当前错误为`{code,message,data:null}`，使用真实HTTP状态（400/401/403/404/406/409/413/415/429/500/503等）；traceId全链路尚待G1确认，不能宣称错误必有traceId。CSV下载保留二进制响应。
 
-本批H2启动环境文件模块关闭时，扫描53个HTTP操作、46条路径，并与运行时映射逐项比对。文件模块关闭时不会虚构上传接口；正确启用后才会扫描真实FileController。M2只有契约而没有Controller的方法不会被列为可调用HTTP接口。无需为了文档启动Redis或MinIO。
+本批H2启动环境文件模块关闭时，扫描53个HTTP操作、46条路径，并与运行时映射逐项比对。文件模块关闭时不会虚构上传接口；正确启用后才会扫描真实FileController。M2只有契约而没有Controller的方法不会被列为可调用HTTP接口。无需为了文档启动Redis或其他文件存储服务。
 
 ## 健康检查与启动验证
 
@@ -141,19 +141,20 @@ Access Token只在Pinia内存，不写localStorage、sessionStorage或Cookie；�
 
 ## 私有文件存储
 
-默认FILE_STORAGE_ENABLED=false，不依赖MinIO启动。启用前由部署方准备私有桶；程序验证桶，不自动创建基础设施或修改策略：
+默认 `FILE_STORAGE_ENABLED=false`，文件模块关闭时不会注册上传路由，也不影响后端其他业务启动。当前文件存储使用 Java NIO 本地私有目录，不需要安装或启动 MinIO。启用时配置：
 
 | 变量 | 要求 |
 |---|---|
-| FILE_STORAGE_ENABLED | 显式true才启用 |
-| MINIO_ENDPOINT / MINIO_BUCKET | 有效地址、已存在的私有桶 |
-| MINIO_ACCESS_KEY / MINIO_SECRET_KEY | 只从进程环境变量读取，无默认值，不进日志 |
-| FILE_MAX_PIXELS | 显式正整数像素上限，无冻结默认值 |
-| FILE_UNBOUND_TTL | 显式正数ISO-8601 Duration，如PT24H仅为格式示例，不是冻结期限 |
+| `FILE_STORAGE_ENABLED` | 显式 `true` 才启用 |
+| `FILE_STORAGE_ROOT` | 私有文件根目录，默认 `./var/private-files`；必须位于 Web 静态资源目录之外 |
+| `FILE_MAX_PIXELS` | 显式正整数像素上限，无隐含默认值 |
+| `FILE_UNBOUND_TTL` | 显式正数 ISO-8601 Duration，例如 `PT24H` 仅为格式示例 |
 
-POST /api/files/upload为单文件multipart，字段名file，须真实登录；有效JPEG/PNG、原始不超过5MiB、先读尺寸后解码、重新编码去EXIF、最长边1600px。所有者来自可信身份，初始UNBOUND，返回重编码后实际字节数，不返回公开URL。工单最多6张由M2负责。元数据失败尝试删除对象补偿，删除也失败记录可追踪事件。
+启用前确认后端运行账户能访问目录。POSIX 文件系统会限制目录为 owner-only（0700）、文件为 owner-only（0600）；Windows 等不支持 POSIX 权限的文件系统须由部署人员设置仅后端运行账户可访问的 ACL。禁止将 `var/private-files/` 放入 Git、前端静态目录或 Web 服务器静态映射。当前方案面向单实例本地部署，不提供多实例共享文件保证。
 
-当前完整FileStorageService没有生产Bean，绑定及授权读取仍依赖M2/G1；不能把私有上传等同于文件授权访问闭环。未绑定清理依赖绑定并发协议，不能自行定时删除。本批未做真实MinIO联调，已有适配器Mock测试不等于生产桶验收。
+`POST /api/files/upload` 为单文件 multipart，字段名 `file`，须真实登录；仅接受有效 JPEG/PNG，原始文件不超过 5 MiB，先读尺寸再完整解码，重新编码去除来源元数据，最长边不超过 1600px。所有者来自可信身份，初始状态为 `UNBOUND`，返回重编码后实际字节数，不返回公开 URL。工单最多 6 张由 M2 负责。文件先写入同目录临时文件再原子移动；元数据失败时尝试删除对象补偿，补偿失败记录可追踪日志。
+
+当前完整 `FileStorageService` 仍没有生产 Bean，绑定及授权读取依赖 M2/G1；不能把私有上传等同于文件授权访问闭环。未绑定清理依赖绑定并发协议，不能自行定时删除。数据库表结构不因本次存储替换而变化。
 
 ## 常见问题
 
@@ -163,7 +164,7 @@ POST /api/files/upload为单文件multipart，字段名file，须真实登录；
 | JWT Secret错误 | 空或少于32字符会拒绝启动；测试专用密钥不用于正式运行，不降低校验 |
 | 后端端口占用 | 检查8080所属进程，明确后再处理；可设置SERVER_PORT，同步前端代理，不能盲目结束进程 |
 | 前端跨域/404 | 优先使用/api同源代理；生产需反向代理，不能假定当前后端已放开任意跨域 |
-| 文件模块启动失败 | 检查全部文件变量、MinIO网络、私有桶及权限；不要改成公开桶；可保持模块关闭 |
+| 文件模块启动失败 | 检查 `FILE_STORAGE_ROOT` 路径、后端账户目录权限、`FILE_MAX_PIXELS`、`FILE_UNBOUND_TTL`；可先保持模块关闭 |
 | Swagger 401或不可见 | 默认关闭是预期；仅受控开发显式开启并重启，核对实际端口。关闭文档不会关闭业务API |
 | 下载失败只显示通用消息 | 非JSON、超过64KiB或无法读取的错误Blob按原Axios错误降级；不表示登录必然失效 |
 | 503 | 区分认证依赖、对象存储、未接入业务依赖和readiness；不是全部503都要重新登录 |

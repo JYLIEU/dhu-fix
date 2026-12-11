@@ -176,7 +176,7 @@ ORDER BY order_id, id;
 | **C2** | `@Transactional` + `@OperationLog` 写入后抛出 `RuntimeException` | 业务表完全回滚（0 新增） | `ROLLED_BACK`（**严禁为 `SUCCESS`**） | `error_type = 'RuntimeException'` |
 | **C3** | 无 `@Transactional` + `@OperationLog` 正常返回 | 正常返回 | `SUCCESS` | 直接同步落库 |
 | **C4** | 模拟 `OperationLogMapper.insert` 抛出 `DataAccessException` | 主业务**照常正常返回**（或不覆盖原异常） | 打出 error 日志 | 内部故障隔离生效 |
-| **C5** | 入参含**未列入白名单的复杂 DTO 字段**（如 `homeAddress="秘密宿舍"`）、实现 `AuditSummaryProvider` 的白名单 DTO、JSON `"password"`/`"cookie"`、`"authorization": "Bearer eyJ..."`、裸 JWT、邮箱、手机、身份证、MinIO 签名 URL、`MultipartFile` | 正常返回 | `SUCCESS` | `homeAddress` **绝不出现**于 `summary`（非白名单对象仅记类名）；白名单字段完整保留；其余敏感凭证/PII 全替换为 `***`/`[MASKED_*]` |
+| **C5** | 入参含**未列入白名单的复杂 DTO 字段**（如 `homeAddress="秘密宿舍"`）、实现 `AuditSummaryProvider` 的白名单 DTO、JSON `"password"`/`"cookie"`、`"authorization": "Bearer eyJ..."`、裸 JWT、邮箱、手机、身份证、对象存储签名 URL、`MultipartFile` | 正常返回 | `SUCCESS` | `homeAddress` **绝不出现**于 `summary`（非白名单对象仅记类名）；白名单字段完整保留；其余敏感凭证/PII 全替换为 `***`/`[MASKED_*]` |
 | **C6** | **外层事务回滚 & 提交期延迟异常**：<br>1) 外层 `@Transactional` 调内层 `@OperationLog` 正常返回后外层抛异常回滚；<br>2) 单方法提交阶段触发 `TransactionSystemException` 回滚 | 业务表完全回滚 | `ROLLED_BACK` | 外层回滚 `error_type = 'OUTER_TX_ROLLED_BACK'`；提交期回滚捕获真实异常类名 |
 | **C7** | **独立审计事务建连 & 提交双故障隔离**：<br>1) Mock `OperationLogWriter` 代理开启 `REQUIRES_NEW` 前抛 `CannotCreateTransactionException`；<br>2) `REQUIRES_NEW` 提交期抛 `TransactionSystemException` | 原业务成功返回或完整保留原业务异常 | 切面外层打 `Audit log writer failed` 日志 | `persistSafely` 外层 `try-catch` 彻底隔离两类审计事务故障 |
 

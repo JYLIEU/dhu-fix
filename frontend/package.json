@@ -25,5 +25,9 @@
     "vite": "5.4.8",
     "vitest": "2.1.4",
     "vue-tsc": "2.1.6"
+  },
+  "allowScripts": {
+    "vue-demi@0.14.10": true,
+    "esbuild@0.21.5": true
   }
 }

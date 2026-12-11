@@ -2,6 +2,7 @@ package com.dhu.fix.modules.system;
 
 import com.dhu.fix.modules.system.contracts.DictionaryService;
 import com.dhu.fix.modules.system.mapper.DictionaryMapper;
+import com.dhu.fix.modules.system.mapper.CatalogMapper;
 import com.dhu.fix.modules.system.service.impl.DictionaryServiceImpl;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.junit.jupiter.api.AfterAll;
@@ -22,6 +23,7 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 
 import javax.sql.DataSource;
+import java.time.Instant;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -30,6 +32,8 @@ class DictionaryServiceTest {
     private static AnnotationConfigApplicationContext context;
     private static DictionaryService service;
     private static JdbcTemplate jdbc;
+    private static CatalogMapper catalogMapper;
+    private static SqlSessionFactory sessionFactory;
 
     @Configuration
     @Import(DictionaryServiceImpl.class)
@@ -47,8 +51,17 @@ class DictionaryServiceTest {
                     .execute(dataSource);
             SqlSessionFactoryBean factory = new SqlSessionFactoryBean();
             factory.setDataSource(dataSource);
-            factory.setMapperLocations(new ClassPathResource("mapper/system/DictionaryMapper.xml"));
+            factory.setMapperLocations(
+                    new ClassPathResource("mapper/system/CatalogMapper.xml"),
+                    new ClassPathResource("mapper/system/DictionaryMapper.xml"));
             return factory.getObject();
+        }
+
+        @Bean
+        MapperFactoryBean<CatalogMapper> catalogMapper(SqlSessionFactory factory) {
+            MapperFactoryBean<CatalogMapper> mapper = new MapperFactoryBean<>(CatalogMapper.class);
+            mapper.setSqlSessionFactory(factory);
+            return mapper;
         }
 
         @Bean
@@ -64,6 +77,8 @@ class DictionaryServiceTest {
         context = new AnnotationConfigApplicationContext(TestConfig.class);
         service = context.getBean(DictionaryService.class);
         jdbc = new JdbcTemplate(context.getBean(DataSource.class));
+        catalogMapper = context.getBean(CatalogMapper.class);
+        sessionFactory = context.getBean(SqlSessionFactory.class);
     }
 
     @AfterAll
@@ -82,6 +97,14 @@ class DictionaryServiceTest {
                 + "(3,2,3,'教室','ENABLED'),(4,2,3,'走廊','ENABLED')");
         jdbc.update("INSERT INTO fault_category(id,name,status) VALUES "
                 + "(1,'水电','ENABLED'),(2,'门窗','DISABLED')");
+        clearSecondLevelCache();
+    }
+
+    private void clearSecondLevelCache() {
+        var cache = sessionFactory.getConfiguration().getCache(CatalogMapper.class.getName());
+        if (cache != null) {
+            cache.clear();
+        }
     }
 
     @Test
@@ -100,6 +123,7 @@ class DictionaryServiceTest {
     @ValueSource(longs = {1, 2, 3})
     void rejectsAnyDisabledNode(long id) {
         jdbc.update("UPDATE campus_location SET status='DISABLED' WHERE id=?", id);
+        clearSecondLevelCache(); // direct JDBC changes bypass MyBatis cache invalidation.
         assertFalse(service.isValidLocation(3));
     }
 
@@ -125,6 +149,7 @@ class DictionaryServiceTest {
     })
     void rejectsBrokenHierarchyOrInvalidStatus(String sql) {
         jdbc.update(sql);
+        clearSecondLevelCache(); // direct SQL is outside the mapper invalidation protocol.
         assertFalse(service.isValidLocation(3));
     }
 
@@ -136,8 +161,10 @@ class DictionaryServiceTest {
         assertFalse(service.isActiveCategory(0));
         assertFalse(service.isActiveCategory(-1));
         jdbc.update("UPDATE fault_category SET status='UNKNOWN' WHERE id=1");
+        clearSecondLevelCache();
         assertFalse(service.isActiveCategory(1));
         jdbc.update("UPDATE fault_category SET status=NULL WHERE id=1");
+        clearSecondLevelCache();
         assertFalse(service.isActiveCategory(1));
     }
 
@@ -148,12 +175,16 @@ class DictionaryServiceTest {
     }
 
     @Test
-    void readsChangesWithoutCaching() {
+    void catalogWritesInvalidateDictionaryMapperCacheAcrossNamespaces() {
         assertTrue(service.isValidLocation(3));
-        jdbc.update("UPDATE campus_location SET status='DISABLED' WHERE id=1");
-        assertFalse(service.isValidLocation(3));
         assertTrue(service.isActiveCategory(1));
-        jdbc.update("UPDATE fault_category SET status='DISABLED' WHERE id=1");
+
+        // Production dictionary writes use CatalogMapper. Its DML must flush
+        // the cache shared with DictionaryMapper via <cache-ref>.
+        assertEquals(1, catalogMapper.setStatus("locations", 1, "DISABLED", Instant.now()));
+        assertFalse(service.isValidLocation(3));
+
+        assertEquals(1, catalogMapper.setStatus("fault-types", 1, "DISABLED", Instant.now()));
         assertFalse(service.isActiveCategory(1));
     }
 }

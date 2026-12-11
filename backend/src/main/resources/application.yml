@@ -28,6 +28,7 @@ spring:
 mybatis-plus:
   mapper-locations: classpath*:/mapper/**/*.xml
   configuration:
+    cache-enabled: true
     map-underscore-to-camel-case: true
   global-config:
     db-config:
@@ -38,8 +39,7 @@ mybatis-plus:
 dhu-fix:
   files:
     enabled: ${FILE_STORAGE_ENABLED:false}
-    endpoint: ${MINIO_ENDPOINT:}
-    bucket: ${MINIO_BUCKET:}
+    root-directory: ${FILE_STORAGE_ROOT:./var/private-files}
     max-pixels: ${FILE_MAX_PIXELS:}
     unbound-ttl: ${FILE_UNBOUND_TTL:}
   security:

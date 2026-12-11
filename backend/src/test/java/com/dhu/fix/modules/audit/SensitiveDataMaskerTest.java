@@ -28,7 +28,7 @@ class SensitiveDataMaskerTest {
                 + "Bearer eyJhbGciOiJIUzI1NiJ9.eyJhIjoxfQ.bearerSig99 "
                 + "eyJhbGciOiJIUzI1NiJ9.eyJ1c2VyIjoiYSJ9.xyz12345678 "
                 + "alice@dhu.edu.cn 13812345678 310101199901011234 "
-                + "https://minio.local/bucket/a.png?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Signature=deadbeef";
+                + "https://storage.local/bucket/a.png?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Signature=deadbeef";
         MockMultipartFile file = new MockMultipartFile("file", "photo.png", "image/png", "abc".getBytes(StandardCharsets.UTF_8));
 
         String summary = masker.summarizeArgs(new Object[]{

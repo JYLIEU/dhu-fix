@@ -1,8 +1,8 @@
 # M1 阶段性交付与 GitHub 提交说明
 
-核对日期：2026-12-08。项目：DHU Fix 校园智能报修与工单协同管理系统。负责人范围：M1 系统架构、安全与基础服务。当前分支：`feature/m1-stage-delivery`，初始HEAD `c5ae216`；从当前完整工作区基线创建，原`feature/m4-quality`引用保持不变。
+核对日期：2026-12-10。项目：DHU Fix 校园智能报修与工单协同管理系统。负责人范围：M1 系统架构、安全与基础服务。当前分支：`feature/m1-stage-delivery`；已推送阶段提交 `c44f4727d47de554afed973f6e0f2239190f8dfb`。本次 B1 替换基于该提交及 ZIP 中保留的 A1/A2/A4 未提交修改开展；本文件更新不代表 B1 已提交。
 
-本文是当前状态入口；历史按时间的过程记录见[交付记录](m1-delivery-record.md)。当前149个文件已按明确路径暂存；frontend/package.json经用户决定保留本地、不纳入提交，package-lock.json无变化。尚未commit、push或merge；01_system.sql固定选库语句仍待批准处理。没有执行测试、构建、SQL、浏览器写操作或外部服务联调。下列测试均为已有报告或既有验收记录，不是本次新运行结果。
+本文是当前状态入口；历史按时间的过程记录见[交付记录](m1-delivery-record.md)。`c44f472` 为已推送阶段提交；A1/A2/A4 的本地修改仍未提交，`frontend/package.json` 的既有本地差异仍不纳入本次文件服务替换。B1 本次仅修改上传存储相关代码、配置、测试和文档，不暂存、提交或推送。ZIP 归档曾将部分文本文件换行转换为 CRLF，交付时按 Git 基线恢复文本换行，仅以实际内容差异为准。
 
 ## 1. 交付结论与证据等级
 
@@ -13,7 +13,7 @@
 | M1-01 | 工程基础及健康检查已实现 | HealthInfrastructure 9、StartupFailure 4、StartupIntegration 1，2026-12-07报告均0失败/错误/跳过 | 历史真实MySQL连接、后端启动、匿名Liveness/Readiness 200 | 全系统环境编排和真实部署验证；不重复建设健康检查 |
 | M1-02 | 核心认证、注册、改密及账号级退出已实现，整体部分完成 | AuthIntegration 20（12-08），JWT Filter 26、Token 1（12-07），均通过 | 既有数据库BCrypt登录、JWT/Bearer、真实/me和SYS_ADMIN及403浏览器证据 | 用户/角色管理接口、注册边界、TTL响应一致性；不等于Refresh生命周期 |
 | M1-03 | 已完成约定的独立维护能力 | 独立验收198项H2；最新Catalog增3项后，现有相关8类报告为201项，不是本次重跑 | 隔离MySQL19项、最终CRUD及删除/重复删除404浏览器验收 | G1增量身份/校区范围及消费者联调；最新整合页面仍需手动复验 |
-| M1-04 | 上传、MinIO Adapter、元数据与读取底层已实现，整体部分完成 | 既有文件5类48项；Thumbnail另列M1-07；均通过 | 无真实MinIO、文件MySQL事务及前端上传成功验收 | 完整生产FileStorageService Bean、绑定/解绑、业务授权读取、清理 |
+| M1-04 | 已切换为 LocalDisk 本地私有磁盘适配器；图片验证、元数据及补偿保留，整体部分完成 | 历史 MinIO 方案48项不作为本次本地适配器测试证据；新增本地存储专项测试，尚待本机 Maven 运行 | 尚未完成用户 Windows 目录 ACL、真实本地上传和文件 MySQL 事务手动验收 | 完整生产FileStorageService Bean、绑定/解绑、业务授权读取、清理及多实例共享存储 |
 | M1-05 | 统一响应、MVC/Security异常、Axios及认证前端已实现，整体部分完成 | GlobalExceptionHandler 43（12-08）；上一开发批次8文件129个不同前端用例通过 | 既有登录、个人、安全、目录及部分页面渲染证据；最新导航/Tab未宣称通过浏览器验收 | traceId全链路、共享前端壳规范、前端未知路由兜底 |
 | M1-06 | 未实现 | 无Redis/Refresh/Lua/AOP生产实现验证 | 无真实Redis验收 | 缓存与失效、刷新轮换、单设备/单Token撤销、限流及持久化登录安全设计 |
 | M1-07 | 图片安全处理、纯内存缩略图及OpenAPI已实现，整体部分完成 | Thumbnail 24、图片18；OpenApi开启/关闭各1，12-07通过 | 历史Swagger临时开启、恢复默认关闭及健康200验收 | 缩略图持久化/授权、未绑定清理、Docker Compose及真实部署 |
@@ -57,13 +57,15 @@
 
 ### M1-04 文件基础与接口交付状态
 
-- 已有正式MinIO8.6.0 Adapter、私有桶检查、随机Key、可信owner、JPEG/PNG真实内容和尺寸/像素检查、5MiB单图、重编码/去EXIF、1600px最长边。
+- 当前唯一生产存储适配器为 `LocalDiskObjectStorageClient`：根目录由 `FILE_STORAGE_ROOT` 配置，默认 `./var/private-files`，位于Web静态资源目录之外；随机对象键严格限制为 `uploads/{64位小写十六进制}.{jpg|png}`。
+- 写入采用同目录临时文件与原子移动；读取使用不跟随符号链接的文件通道；POSIX环境限制目录0700/文件0600，Windows需部署者限制目录ACL。当前面向单实例，不保证多节点共享。
+- MinIO SDK依赖、配置类、适配器和专用测试已从当前源码删除；不再需要 `MINIO_*` 环境变量或外部对象存储服务。
 - FileUploadService禁止已有事务；FileMetadataWriter独立REQUIRES_NEW，元数据提交成功再返回；失败按随机Key补偿删除，补偿再失败留ERROR追踪事件，不等于自动清理。
-- ReadableObjectStorageClient已有读取流/底层签名基础，不是业务授权Service；不能只凭fileId生成私有文件访问URL。
-- `FILE_STORAGE_ENABLED=false`默认关闭时控制器不注册，已登录上传得到404属于预期关闭行为；匿名仍可能先被Security401拦截。此前隔离实例鉴权GET探针404不是上传POST成功，也不是MinIO失败证据。
+- `ReadableObjectStorageClient` 通过本地适配器提供私有文件流读取，不是业务授权Service；不能只凭fileId生成私有文件访问URL。
+- `FILE_STORAGE_ENABLED=false`默认关闭时控制器不注册，已登录上传得到404属于预期关闭行为；匿名仍可能先被Security401拦截。启用后使用本地私有目录，不依赖外部对象存储。
 - 前端选图和ObjectURL预览是本地行为；`/files/upload`仅是SYS_ADMIN测试页次级入口，上传API并未被改成管理员专用。没有真实上传成功验收。
 - **完整生产FileStorageService Bean、业务授权读取、绑定/解绑、自动清理、缩略图对象持久化及授权访问仍缺失**。M2/M3暂不能把接口声明当成可注入的完整实现。
-- 详见必须保留的[文件集成指南](M1-file-service-integration-guide.md)。不虚构本地存储Adapter、公开URL、MinIO真实联调或已绑定状态。
+- 详见必须保留的[文件集成指南](M1-file-service-integration-guide.md)。不公开磁盘路径，不虚构完整生产 `FileStorageService` Bean、绑定、授权读取或自动清理已完成。
 
 ### M1-05 响应、异常、HTTP及前端壳
 
@@ -101,13 +103,13 @@ SpringDoc2.6.0自动扫描启用Controller，Bearer JWT方案，公共健康/注
 | 用户/角色管理范围评估 | 总体契约有/admin/users、/admin/roles，但当前未实现；不是人员档案搜索接口的缺陷 | M1-02安全管理 | 评估后确定，不能擅增表 | 管理操作范围及并发/撤销规则需用户明确批准 | P2 |
 | 提交前SQL检查 | 01_system.sql尾部USE dhu_fix仍在，见§5.5；package.json已由用户决定排除，不再是待确认项 | M1交付 | 不新增 | 仅移除USE语句须另行批准，本轮未改SQL | P1 |
 
-已排除的伪待办：MinioStorageConfig条件启用时已有5MiB文件/6MiB请求MultipartConfigElement，与5MiB业务限制一致；无需再“补缺失multipart配置”。真实网络和代理上限属于B类验证。
+已排除的伪待办：当前 `LocalDiskStorageConfig` 条件启用时注册5MiB文件/6MiB请求MultipartConfigElement，与5MiB业务限制一致；无需再“补缺失multipart配置”。用户Windows目录ACL和真实文件系统写入属于B类验证。
 
 ### B：环境、服务与测试资源
 
 | 任务 | 依赖 / 当前证据 | 执行边界 |
 |---|---|---|
-| 真实MinIO私有桶、上传/读取底层与故障补偿 | Adapter替身/H2已通过，实际Endpoint/私有桶和环境凭据待负责人提供 | 不公开桶、不自动改策略；代码通过不等于真联调 |
+| 本地私有目录、上传/读取底层与故障补偿 | 本地适配器代码及专项测试已写入，尚未运行Maven和用户Windows目录验收 | 不公开静态目录；Windows ACL须由部署者限制；单实例，不等于多节点共享 |
 | 文件元数据MySQL事务验证 | H2提交补偿不证明真实MySQL网络/提交未知结果 | 隔离库及显式授权，不用正式库 |
 | Redis环境与连接策略 | 当前无现成项目Redis接入证据 | 不安装/启动服务；环境准备后另批实施M1-06 |
 | Docker Compose及真实部署 | 未见Compose/Dockerfile；环境编排文件设计可独立准备，运行验收需授权基础设施 | 不在本轮安装Docker/WSL或启动依赖 |
@@ -194,7 +196,7 @@ WorkerCandidate字段精确为 `(long workerId,long userId,int capacity,int acti
 - `backend/src/main/java/com/dhu/fix/health/DatabaseStartupCheck.java`
 - `backend/src/main/java/com/dhu/fix/health/HealthController.java`
 - `backend/src/main/java/com/dhu/fix/modules/files/config/FileStorageProperties.java`
-- `backend/src/main/java/com/dhu/fix/modules/files/config/MinioStorageConfig.java`
+- `backend/src/main/java/com/dhu/fix/modules/files/config/LocalDiskStorageConfig.java`
 - `backend/src/main/java/com/dhu/fix/modules/files/contracts/FileInfo.java`
 - `backend/src/main/java/com/dhu/fix/modules/files/contracts/FileStorageService.java`
 - `backend/src/main/java/com/dhu/fix/modules/files/controller/FileController.java`
@@ -205,7 +207,7 @@ WorkerCandidate字段精确为 `(long workerId,long userId,int capacity,int acti
 - `backend/src/main/java/com/dhu/fix/modules/files/service/FileUploadService.java`
 - `backend/src/main/java/com/dhu/fix/modules/files/service/ImageValidationService.java`
 - `backend/src/main/java/com/dhu/fix/modules/files/service/ThumbnailService.java`
-- `backend/src/main/java/com/dhu/fix/modules/files/storage/MinioObjectStorageClient.java`
+- `backend/src/main/java/com/dhu/fix/modules/files/storage/LocalDiskObjectStorageClient.java`
 - `backend/src/main/java/com/dhu/fix/modules/files/storage/ObjectStorageClient.java`
 - `backend/src/main/java/com/dhu/fix/modules/files/storage/ReadableObjectStorageClient.java`
 - `backend/src/main/java/com/dhu/fix/modules/system/config/InitialAdminBootstrap.java`
@@ -276,7 +278,7 @@ WorkerCandidate字段精确为 `(long workerId,long userId,int capacity,int acti
 - `backend/src/test/java/com/dhu/fix/modules/files/FileModuleConfigurationTest.java`
 - `backend/src/test/java/com/dhu/fix/modules/files/FileStorageServiceTest.java`
 - `backend/src/test/java/com/dhu/fix/modules/files/ImageValidationServiceTest.java`
-- `backend/src/test/java/com/dhu/fix/modules/files/MinioObjectStorageClientTest.java`
+- `backend/src/test/java/com/dhu/fix/modules/files/LocalDiskObjectStorageClientTest.java`
 - `backend/src/test/java/com/dhu/fix/modules/files/ThumbnailServiceTest.java`
 - `backend/src/test/java/com/dhu/fix/modules/system/CatalogManagementTest.java`
 - `backend/src/test/java/com/dhu/fix/modules/system/DictionaryMysqlConcurrencyTest.java`
@@ -386,7 +388,7 @@ M1-03历史独立验收为2026-12-07至12-08：8类H2测试198项、真实隔离
 
 历史浏览器在独立5174→8082隔离链路验证创建档案、基准修改/清空、技能添加/改熟练度/删除、区域添加/删除、成功刷新及失败保留输入。最终技能/区域成功删除和旧标签页再次删除404均由真实页面操作及Network确认；两条临时重建关联最终为0，其他档案、账号、字典核验值保持不变。期间曾遇Token过期401，重新登录后继续，没有把拒绝当成功。未输出密码/Token。
 
-上述历史通过**不扩大为当前最新导航/Tab整合页面通过**，亦不证明当前仍有可用WORKER验收数据。最新手动复验、真实MinIO上传/文件MySQL事务仍按§1/§3标记未完成；最近新增3项父级停用H2校验不包含在历史19项MySQL中。本次文档调整没有重新执行测试或浏览器操作。
+上述历史通过**不扩大为当前最新导航/Tab整合页面通过**，亦不证明当前仍有可用WORKER验收数据。B1已替换为本地磁盘存储，但本次未运行Maven，未在用户Windows环境完成真实文件写入/ACL验收，也未完成文件MySQL事务、完整FileStorageService Bean、绑定和授权读取；最近新增3项父级停用H2校验不包含在历史19项MySQL中。
 
 ### 5.5 01_system.sql数据库选择检查（只读，待批准）
 

@@ -63,7 +63,7 @@ class OpenApiEnabledTest {
         assertTrue(doc.toString().contains("records"));assertTrue(doc.toString().contains("total"));
         String text=doc.toString();
         assertFalse(text.contains("openapi-test-only-secret"));assertFalse(text.contains("jdbc:h2:"));
-        assertFalse(text.contains("passwordHash"));assertFalse(text.contains("MINIO_SECRET_KEY"));
+        assertFalse(text.contains("passwordHash"));assertFalse(text.contains("JWT_SECRET"));
         assertTrue(doc.at("/paths/~1api~1auth~1login/post/requestBody").isObject());
         assertTrue(doc.at("/paths/~1api~1statistics~1export/get/responses/200").isObject());
     }

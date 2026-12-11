@@ -167,9 +167,16 @@ class JwtAuthenticationFilterTest {
     }
 
     @Test void expiredTokenReturns401BeforeDatabaseQuery() throws Exception {
-        String expired = new JwtTokenService(SECRET, ISSUER, -60, Clock.systemUTC()).issue(2001, 3);
+        String expired = new JwtTokenService(
+                SECRET,
+                ISSUER,
+                900,
+                Clock.fixed(Instant.now().minusSeconds(3600), java.time.ZoneOffset.UTC)
+        ).issue(2001, 3);
+
         mvc.perform(get("/probe/actor").header("Authorization", "Bearer " + expired))
                 .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value(401));
+
         assertEquals(0, users.userQueries);
     }
 

@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
-import { createDictionary, renameDictionary, listDictionary, listWorkers, setDictionaryStatus, updateWorker, listWorkerBaseLocations, changeWorkerBaseLocation, listWorkerSkills, addWorkerSkill, changeWorkerSkill, deleteWorkerSkill, listActiveSkillCategories, listWorkerAreas, addWorkerArea, deleteWorkerArea, searchWorkerAccounts, createWorkerProfile } from '../../api/system'
+import { createDictionary, renameDictionary, listDictionary, listWorkers, setDictionaryStatus, updateWorker, listWorkerBaseLocations, changeWorkerBaseLocation, listWorkerSkills, addWorkerSkill, changeWorkerSkill, deleteWorkerSkill, listActiveSkillCategories, listWorkerAreas, addWorkerArea, deleteWorkerArea, searchWorkerAccounts, createWorkerAccount, createWorkerProfile } from '../../api/system'
 import type { DictionaryItem, DictionaryStatus, DictionaryType, WorkerDirectoryItem, WorkerBaseLocation, WorkerSkillItem, WorkerAreaItem, WorkerAccount } from '../../api/system'
 import { useAuthStore } from '../../stores/auth'
 import { useLocationParents } from '../../composables/useLocationParents'
@@ -10,6 +10,47 @@ import { loadLocationContext, locationSummary } from '../../utils/locationPresen
 
 const auth = useAuthStore()
 const canManage = computed(() => auth.currentUser?.roles.includes('SYS_ADMIN') ?? false)
+const createWorkerAccountDialog = ref(false)
+const workerAccountFormRef = ref<FormInstance>()
+const workerAccountForm = reactive({ username: '', displayName: '', password: '', confirmPassword: '' })
+const workerAccountRules: FormRules = {
+  username: [{
+    validator: (_rule, value, callback) => {
+      const username = String(value ?? '').trim()
+      callback(!username ? new Error('请输入登录账号')
+          : username.length > 64 ? new Error('登录账号不能超过64个字符') : undefined)
+    },
+    trigger: 'blur'
+  }],
+  displayName: [{
+    validator: (_rule, value, callback) => {
+      const displayName = String(value ?? '').trim()
+      callback(!displayName ? new Error('请输入显示名称')
+          : displayName.length > 100 ? new Error('显示名称不能超过100个字符') : undefined)
+    },
+    trigger: 'blur'
+  }],
+  password: [{
+    validator: (_rule, value, callback) => {
+      const password = String(value ?? '')
+      if (!password.trim()) return callback(new Error('请输入初始密码'))
+      if (password.length < 8) return callback(new Error('密码至少需要8个字符'))
+      if (new TextEncoder().encode(password).length > 72) {
+        return callback(new Error('密码的UTF-8编码长度不能超过72字节'))
+      }
+      callback()
+    },
+    trigger: 'blur'
+  }],
+  confirmPassword: [{
+    validator: (_rule, value, callback) => {
+      const confirmation = String(value ?? '')
+      callback(!confirmation ? new Error('请再次输入密码')
+          : confirmation !== workerAccountForm.password ? new Error('两次输入的密码不一致') : undefined)
+    },
+    trigger: 'blur'
+  }]
+}
 const createWorkerDialog = ref(false)
 const createUserId = ref<number | null>(null)
 const createCapacity = ref<number | null>(null)
@@ -33,6 +74,40 @@ async function findAccounts(keyword = '', append = false) {
   } catch { /* 公共HTTP提示，保留账号和容量输入。 */ }
   finally { if (version === accountVersion) accountLoading.value = false }
 }
+function openWorkerAccountCreation() {
+  if (!canManage.value || saving.value) return
+  Object.assign(workerAccountForm, { username: '', displayName: '', password: '', confirmPassword: '' })
+  createWorkerAccountDialog.value = true
+  workerAccountFormRef.value?.clearValidate()
+}
+function resetWorkerAccountForm() {
+  Object.assign(workerAccountForm, { username: '', displayName: '', password: '', confirmPassword: '' })
+  workerAccountFormRef.value?.clearValidate()
+}
+async function saveWorkerAccountCreation() {
+  if (!canManage.value || saving.value) return
+  const formRef = workerAccountFormRef.value
+  if (!formRef) return
+
+  // 在异步表单校验前锁定提交，避免快速双击造成重复账号请求。
+  saving.value = true
+  try {
+    const valid = await formRef.validate().catch(() => false)
+    if (!valid) return
+
+    const username = workerAccountForm.username.trim()
+    const displayName = workerAccountForm.displayName.trim()
+    const password = workerAccountForm.password
+    const userId = await createWorkerAccount({ username, password, displayName })
+    createWorkerAccountDialog.value = false
+    ElMessage.success(`维修人员账号已创建（用户ID：${userId}），请继续创建维修人员档案。`)
+  } catch {
+    // 创建失败时保留输入；用户名冲突等错误由公共HTTP层提示。
+  } finally {
+    saving.value = false
+  }
+}
+
 function openWorkerCreation() {
   if (!canManage.value || saving.value) return
   createUserId.value = null; createCapacity.value = null; createBaseId.value = null
@@ -286,17 +361,17 @@ const dictionaryForm = reactive({ name: '', level: 1, campusId: undefined as num
 const locationParents = reactive(useLocationParents(dictionaryForm))
 const dictionaryRules: FormRules = {
   name: [{ validator: (_rule, value, callback) => {
-    const length = Array.from(String(value ?? '').trim()).length
-    callback(length < 1 || length > 64 ? new Error('名称去除首尾空格后须为1至64个字符') : undefined)
-  }, trigger: 'blur' }],
+      const length = Array.from(String(value ?? '').trim()).length
+      callback(length < 1 || length > 64 ? new Error('名称去除首尾空格后须为1至64个字符') : undefined)
+    }, trigger: 'blur' }],
   campusId: [{ validator: (_rule, _value, callback) => {
-    callback(dictionaryType.value === 'locations' && dictionaryId.value === null && dictionaryForm.level > 1 && !locationParents.validCampus
-      ? new Error('请选择所属校区') : undefined)
-  }, trigger: 'change' }],
+      callback(dictionaryType.value === 'locations' && dictionaryId.value === null && dictionaryForm.level > 1 && !locationParents.validCampus
+          ? new Error('请选择所属校区') : undefined)
+    }, trigger: 'change' }],
   buildingId: [{ validator: (_rule, _value, callback) => {
-    callback(dictionaryType.value === 'locations' && dictionaryId.value === null && dictionaryForm.level === 3 && !locationParents.validBuilding
-      ? new Error('请选择所属校区下的楼栋') : undefined)
-  }, trigger: 'change' }]
+      callback(dictionaryType.value === 'locations' && dictionaryId.value === null && dictionaryForm.level === 3 && !locationParents.validBuilding
+          ? new Error('请选择所属校区下的楼栋') : undefined)
+    }, trigger: 'change' }]
 }
 let queryVersion = 0
 
@@ -407,6 +482,7 @@ onMounted(() => load())
         <el-button native-type="submit" type="primary" :loading="loading">查询</el-button>
         <template v-if="kind === 'locations'"><el-button :disabled="saving" @click="openDictionary(undefined, 1)">创建校区</el-button><el-button :disabled="saving" @click="openDictionary(undefined, 2)">创建楼栋</el-button><el-button :disabled="saving" @click="openDictionary(undefined, 3)">创建报修地点</el-button></template>
         <el-button v-if="kind === 'fault-types'" :disabled="saving" @click="openDictionary()">创建故障类别</el-button>
+        <el-button v-if="kind === 'workers' && canManage" :disabled="saving" @click="openWorkerAccountCreation">创建维修人员账号</el-button>
         <el-button v-if="kind === 'workers' && canManage" :disabled="saving" @click="openWorkerCreation">创建维修人员档案</el-button>
       </el-form>
       <el-table v-if="kind !== 'workers'" v-loading="loading" :data="items" row-key="id">
@@ -520,6 +596,38 @@ onMounted(() => load())
       </el-form>
       <p>校区、楼栋覆盖其下属有效末级地点；末级地点仅覆盖自身。服务区域与基准位置独立，不会互相自动写入。</p>
       <p>停用或非法位置仅展示，按本批有效位置规则暂不支持写操作。</p>
+    </el-dialog>
+    <el-dialog v-model="createWorkerAccountDialog" title="创建维修人员账号" width="520px" :close-on-click-modal="!saving" :close-on-press-escape="!saving" :show-close="!saving" @closed="resetWorkerAccountForm">
+      <el-alert
+          title="此操作会创建启用账号并授予 WORKER 角色，不会自动创建维修人员档案。账号创建成功后，请继续创建档案。"
+          type="info"
+          :closable="false"
+          class="load-error"
+      />
+      <el-form
+          ref="workerAccountFormRef"
+          :model="workerAccountForm"
+          :rules="workerAccountRules"
+          label-width="100px"
+          @submit.prevent="saveWorkerAccountCreation"
+      >
+        <el-form-item label="登录账号" prop="username">
+          <el-input v-model="workerAccountForm.username" maxlength="64" show-word-limit :disabled="saving" autocomplete="off" placeholder="请输入登录账号" />
+        </el-form-item>
+        <el-form-item label="显示名称" prop="displayName">
+          <el-input v-model="workerAccountForm.displayName" maxlength="100" show-word-limit :disabled="saving" placeholder="请输入维修人员姓名" />
+        </el-form-item>
+        <el-form-item label="初始密码" prop="password">
+          <el-input v-model="workerAccountForm.password" type="password" show-password maxlength="72" :disabled="saving" autocomplete="new-password" placeholder="至少8个字符，UTF-8不超过72字节" />
+        </el-form-item>
+        <el-form-item label="确认密码" prop="confirmPassword">
+          <el-input v-model="workerAccountForm.confirmPassword" type="password" show-password maxlength="72" :disabled="saving" autocomplete="new-password" placeholder="请再次输入初始密码" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button :disabled="saving" @click="createWorkerAccountDialog = false">取消</el-button>
+        <el-button type="primary" :loading="saving" @click="saveWorkerAccountCreation">创建账号</el-button>
+      </template>
     </el-dialog>
     <el-dialog v-model="createWorkerDialog" title="创建维修人员档案" width="560px" :close-on-click-modal="!saving" :close-on-press-escape="!saving" :show-close="!saving">
       <el-form label-width="100px" @submit.prevent="saveWorkerCreation">

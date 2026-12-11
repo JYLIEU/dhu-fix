@@ -67,6 +67,15 @@ export interface WorkerAccount { userId: number; username: string; displayName: 
 export function searchWorkerAccounts(params: { page: number; size: number; keyword?: string }) {
   return request<DirectoryPage<WorkerAccount>>({ url: '/admin/workers/accounts', params })
 }
+
+export interface WorkerAccountCreateRequest {
+  username: string
+  password: string
+  displayName: string
+}
+export function createWorkerAccount(data: WorkerAccountCreateRequest) {
+  return request<number>({ url: '/admin/workers/accounts', method: 'post', data })
+}
 export function createWorkerProfile(data: { userId: number; capacity: number; baseLocationId: number | null }) {
   return request<number>({ url: '/admin/workers', method: 'post', data })
 }
