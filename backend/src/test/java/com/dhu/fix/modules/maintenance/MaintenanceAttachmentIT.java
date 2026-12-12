@@ -15,6 +15,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.ActiveProfiles;
+import com.dhu.fix.modules.stub.M3ActiveProfilesResolver;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
@@ -41,7 +42,7 @@ import static org.assertj.core.api.Assertions.assertThat;
         "dhu-fix.files.max-pixels=4000000",
         "dhu-fix.files.unbound-ttl=PT2H"
 })
-@ActiveProfiles("test")
+@ActiveProfiles(resolver = M3ActiveProfilesResolver.class)
 class MaintenanceAttachmentIT {
 
     /** 1x1 标准 PNG（含合法 CRC 与 IEND），通过 M1 图片校验。 */
@@ -67,16 +68,22 @@ class MaintenanceAttachmentIT {
 
     @BeforeEach
     void setUp() {
+        // 按外键依赖顺序清理：MySQL 的迁移脚本带真实外键，顺序错误会触发 RESTRICT
         jdbc.update("DELETE FROM order_attachment");
-        jdbc.update("DELETE FROM file_metadata");
+        jdbc.update("DELETE FROM stock_record");
+        jdbc.update("DELETE FROM material_request_detail");
+        jdbc.update("DELETE FROM material_request");
         jdbc.update("DELETE FROM repair_record");
         jdbc.update("DELETE FROM order_flow");
         jdbc.update("DELETE FROM repair_order");
         jdbc.update("DELETE FROM worker_profile");
+        jdbc.update("DELETE FROM material");
+        jdbc.update("DELETE FROM material_category");
+        jdbc.update("DELETE FROM file_metadata");
 
-        jdbc.update("INSERT INTO worker_profile (id, user_id, on_duty) VALUES (101, 2001, TRUE)");
-        jdbc.update("INSERT INTO repair_order (id, order_no, reporter_id, worker_id, category_id, location_id, title, priority, status, version, repair_round) "
-                + "VALUES (10, 'WX-20261201-2', 2001, 101, 1, 1, '灯具不亮', 'NORMAL', 'ASSIGNED', 3, 1)");
+        jdbc.update("INSERT INTO worker_profile (id, user_id, on_duty, capacity) VALUES (101, 2001, TRUE, 8)");
+        jdbc.update("INSERT INTO repair_order (id, order_no, reporter_id, worker_id, category_id, location_id, title, priority, status, version, repair_round, created_at, updated_at) "
+                + "VALUES (10, 'WX-20261201-2', 2001, 101, 1, 1, '灯具不亮', 'NORMAL', 'ASSIGNED', 3, 1, '2026-12-01 00:00:00', '2026-12-01 00:00:00')");
     }
 
     @Test
@@ -93,7 +100,7 @@ class MaintenanceAttachmentIT {
         maintenanceService.complete(10L, new CompleteRepairDTO(4L, List.of(after.fileId())), worker101);
 
         List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT order_id, file_id, repair_round, type FROM order_attachment WHERE order_id = 10 ORDER BY id");
+                "SELECT order_id AS ORDER_ID, file_id AS FILE_ID, repair_round AS REPAIR_ROUND, type AS TYPE FROM order_attachment WHERE order_id = 10 ORDER BY id");
         assertThat(rows).hasSize(2);
         Map<String, Object> progressRow = rows.get(0);
         assertThat(progressRow.get("ORDER_ID")).isEqualTo(10L);

@@ -14,6 +14,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import com.dhu.fix.modules.stub.M3ActiveProfilesResolver;
 
 import java.util.List;
 import java.util.Map;
@@ -34,7 +35,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * - 拒单后工单回到 TO_ASSIGN 并释放维修人员（M2 写入语义）
  */
 @SpringBootTest
-@ActiveProfiles("test")
+@ActiveProfiles(resolver = M3ActiveProfilesResolver.class)
 class MaintenanceEndToEndIT {
 
     @Autowired
@@ -56,11 +57,11 @@ class MaintenanceEndToEndIT {
         jdbc.update("DELETE FROM material");
         jdbc.update("DELETE FROM material_category");
 
-        jdbc.update("INSERT INTO worker_profile (id, user_id, on_duty) VALUES (101, 2001, TRUE)");
-        jdbc.update("INSERT INTO worker_profile (id, user_id, on_duty) VALUES (102, 2002, TRUE)");
+        jdbc.update("INSERT INTO worker_profile (id, user_id, on_duty, capacity) VALUES (101, 2001, TRUE, 8)");
+        jdbc.update("INSERT INTO worker_profile (id, user_id, on_duty, capacity) VALUES (102, 2002, TRUE, 8)");
         // version=3：后续所有 expectedVersion 断言都以它为起点
-        jdbc.update("INSERT INTO repair_order (id, order_no, reporter_id, worker_id, category_id, location_id, title, priority, status, version, repair_round) "
-                + "VALUES (10, 'WX-20261201-1', 2001, 101, 1, 1, '水管漏水', 'NORMAL', 'ASSIGNED', 3, 1)");
+        jdbc.update("INSERT INTO repair_order (id, order_no, reporter_id, worker_id, category_id, location_id, title, priority, status, version, repair_round, created_at, updated_at) "
+                + "VALUES (10, 'WX-20261201-1', 2001, 101, 1, 1, '水管漏水', 'NORMAL', 'ASSIGNED', 3, 1, '2026-12-01 00:00:00', '2026-12-01 00:00:00')");
     }
 
     @Test
@@ -70,7 +71,8 @@ class MaintenanceEndToEndIT {
         assertThat(snapshot.status()).isEqualTo("PROCESSING");
         assertThat(snapshot.version()).isEqualTo(4L);
 
-        Map<String, Object> order = jdbc.queryForMap("SELECT status, version, worker_id, repair_round FROM repair_order WHERE id = 10");
+        Map<String, Object> order = jdbc.queryForMap(
+                "SELECT status AS STATUS, version AS VERSION, worker_id AS WORKER_ID, repair_round AS REPAIR_ROUND FROM repair_order WHERE id = 10");
         assertThat(order.get("STATUS")).isEqualTo("PROCESSING");
         assertThat(order.get("VERSION")).isEqualTo(4L);
         assertThat(order.get("WORKER_ID")).isEqualTo(101L);
@@ -78,7 +80,7 @@ class MaintenanceEndToEndIT {
 
         // M2 真实写入的流转记录：这是跨模块集成生效的直接证据
         Map<String, Object> flow = jdbc.queryForMap(
-                "SELECT action, from_status, to_status, old_worker_id, new_worker_id, actor_user_id FROM order_flow WHERE order_id = 10");
+                "SELECT action AS ACTION, from_status AS FROM_STATUS, to_status AS TO_STATUS, old_worker_id AS OLD_WORKER_ID, new_worker_id AS NEW_WORKER_ID, actor_user_id AS ACTOR_USER_ID FROM order_flow WHERE order_id = 10");
         assertThat(flow.get("ACTION")).isEqualTo("ACCEPT");
         assertThat(flow.get("FROM_STATUS")).isEqualTo("ASSIGNED");
         assertThat(flow.get("TO_STATUS")).isEqualTo("PROCESSING");
@@ -88,7 +90,7 @@ class MaintenanceEndToEndIT {
 
         // M3 在接单成功后创建本轮维修记录
         Map<String, Object> record = jdbc.queryForMap(
-                "SELECT repair_round, worker_id, progress FROM repair_record WHERE order_id = 10");
+                "SELECT repair_round AS REPAIR_ROUND, worker_id AS WORKER_ID, progress AS PROGRESS FROM repair_record WHERE order_id = 10");
         assertThat(record.get("REPAIR_ROUND")).isEqualTo(1);
         assertThat(record.get("WORKER_ID")).isEqualTo(101L);
         assertThat(record.get("PROGRESS")).isEqualTo("INSPECTING");
@@ -104,12 +106,13 @@ class MaintenanceEndToEndIT {
         assertThat(snapshot.status()).isEqualTo("TO_ACCEPT");
         assertThat(snapshot.version()).isEqualTo(5L);
 
-        Map<String, Object> order = jdbc.queryForMap("SELECT status, version FROM repair_order WHERE id = 10");
+        Map<String, Object> order = jdbc.queryForMap(
+                "SELECT status AS STATUS, version AS VERSION FROM repair_order WHERE id = 10");
         assertThat(order.get("STATUS")).isEqualTo("TO_ACCEPT");
         assertThat(order.get("VERSION")).isEqualTo(5L);
 
         Map<String, Object> record = jdbc.queryForMap(
-                "SELECT progress, diagnosis, measures, finished_at FROM repair_record WHERE order_id = 10");
+                "SELECT progress AS PROGRESS, diagnosis AS DIAGNOSIS, measures AS MEASURES, finished_at AS FINISHED_AT FROM repair_record WHERE order_id = 10");
         assertThat(record.get("PROGRESS")).isEqualTo("PROCESSING");
         assertThat(record.get("DIAGNOSIS")).isEqualTo("阀门老化");
         assertThat(record.get("MEASURES")).isEqualTo("更换阀门");
@@ -130,6 +133,9 @@ class MaintenanceEndToEndIT {
         Long recordId = jdbc.queryForObject(
                 "SELECT id FROM repair_record WHERE order_id = 10 AND repair_round = 1", Long.class);
         // 挂一条 PENDING 领用单（未结算），完成应被拦截
+        jdbc.update("INSERT INTO material_category (id, name, status) VALUES (1, '水电', 1)");
+        jdbc.update("INSERT INTO material (id, sku, category_id, name, unit, unit_price, stock_quantity, safe_stock, status) "
+                + "VALUES (2, 'M-A', 1, '阀门', '个', 5.00, 10.00, 2.00, 1)");
         jdbc.update("INSERT INTO material_request (id, repair_record_id, requester_id, status) VALUES (1, ?, 2001, 'PENDING')", recordId);
         jdbc.update("INSERT INTO material_request_detail (id, request_id, material_id, quantity, returned_qty, consumed_qty) "
                 + "VALUES (11, 1, 2, 1.00, 0.00, 0.00)");
@@ -155,7 +161,8 @@ class MaintenanceEndToEndIT {
                 .isInstanceOf(BusinessException.class)
                 .extracting("code").isEqualTo(409);
 
-        Map<String, Object> order = jdbc.queryForMap("SELECT status, version FROM repair_order WHERE id = 10");
+        Map<String, Object> order = jdbc.queryForMap(
+                "SELECT status AS STATUS, version AS VERSION FROM repair_order WHERE id = 10");
         assertThat(order.get("STATUS")).isEqualTo("PROCESSING");
         assertThat(order.get("VERSION")).isEqualTo(4L);
     }
@@ -167,14 +174,15 @@ class MaintenanceEndToEndIT {
         assertThat(snapshot.status()).isEqualTo("TO_ASSIGN");
         assertThat(snapshot.version()).isEqualTo(4L);
 
-        Map<String, Object> order = jdbc.queryForMap("SELECT status, version, worker_id FROM repair_order WHERE id = 10");
+        Map<String, Object> order = jdbc.queryForMap(
+                "SELECT status AS STATUS, version AS VERSION, worker_id AS WORKER_ID FROM repair_order WHERE id = 10");
         assertThat(order.get("STATUS")).isEqualTo("TO_ASSIGN");
         assertThat(order.get("VERSION")).isEqualTo(4L);
         // M2 的拒单语义：清空维修人员，释放回调度池
         assertThat(order.get("WORKER_ID")).isNull();
 
         Map<String, Object> flow = jdbc.queryForMap(
-                "SELECT action, from_status, to_status, old_worker_id, new_worker_id, reason FROM order_flow WHERE order_id = 10");
+                "SELECT action AS ACTION, from_status AS FROM_STATUS, to_status AS TO_STATUS, old_worker_id AS OLD_WORKER_ID, new_worker_id AS NEW_WORKER_ID, reason AS REASON FROM order_flow WHERE order_id = 10");
         assertThat(flow.get("ACTION")).isEqualTo("DECLINE");
         assertThat(flow.get("FROM_STATUS")).isEqualTo("ASSIGNED");
         assertThat(flow.get("TO_STATUS")).isEqualTo("TO_ASSIGN");

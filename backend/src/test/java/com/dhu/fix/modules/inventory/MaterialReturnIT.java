@@ -12,6 +12,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import com.dhu.fix.modules.stub.M3ActiveProfilesResolver;
 
 import java.math.BigDecimal;
 import java.util.Set;
@@ -27,7 +28,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * 全部退完后净成本归零。
  */
 @SpringBootTest
-@ActiveProfiles("test")
+@ActiveProfiles(resolver = M3ActiveProfilesResolver.class)
 class MaterialReturnIT {
 
     @Autowired
@@ -53,8 +54,8 @@ class MaterialReturnIT {
         jdbc.update("INSERT INTO material_category (id, name, status) VALUES (1, '水电', 1)");
         jdbc.update("INSERT INTO material (id, sku, category_id, name, unit, unit_price, stock_quantity, safe_stock, status) "
                 + "VALUES (2, 'M-A', 1, '阀门', '个', 5.00, 10.00, 2.00, 1)");
-        jdbc.update("INSERT INTO repair_order (id, order_no, reporter_id, worker_id, category_id, location_id, title, priority, status, version, repair_round) "
-                + "VALUES (10, 'WX-20261201-1', 2001, 101, 1, 1, '水管漏水', 'NORMAL', 'PROCESSING', 3, 1)");
+        jdbc.update("INSERT INTO repair_order (id, order_no, reporter_id, worker_id, category_id, location_id, title, priority, status, version, repair_round, created_at, updated_at) "
+                + "VALUES (10, 'WX-20261201-1', 2001, 101, 1, 1, '水管漏水', 'NORMAL', 'PROCESSING', 3, 1, '2026-12-01 00:00:00', '2026-12-01 00:00:00')");
         jdbc.update("INSERT INTO repair_record (id, order_id, repair_round, worker_id, progress, diagnosis, measures, started_at) "
                 + "VALUES (5, 10, 1, 101, 'PROCESSING', '阀门老化', '更换阀门', CURRENT_TIMESTAMP)");
         jdbc.update("INSERT INTO material_request (id, repair_record_id, requester_id, status) "

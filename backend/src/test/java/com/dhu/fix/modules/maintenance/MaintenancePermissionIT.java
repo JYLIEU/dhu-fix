@@ -12,6 +12,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import com.dhu.fix.modules.stub.M3ActiveProfilesResolver;
 
 import java.util.Set;
 
@@ -25,7 +26,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * 验证：仅指派维修员可操作、未绑定档案拒绝、未结算领用不可完成、完成前必填原因与措施。
  */
 @SpringBootTest
-@ActiveProfiles("test")
+@ActiveProfiles(resolver = M3ActiveProfilesResolver.class)
 class MaintenancePermissionIT {
 
     @Autowired
@@ -49,10 +50,10 @@ class MaintenancePermissionIT {
         jdbc.update("DELETE FROM material");
         jdbc.update("DELETE FROM material_category");
 
-        jdbc.update("INSERT INTO worker_profile (id, user_id, on_duty) VALUES (101, 2001, TRUE)");
-        jdbc.update("INSERT INTO worker_profile (id, user_id, on_duty) VALUES (102, 2002, TRUE)");
-        jdbc.update("INSERT INTO repair_order (id, order_no, reporter_id, worker_id, category_id, location_id, title, priority, status, version, repair_round) "
-                + "VALUES (10, 'WX-20261201-1', 2001, 101, 1, 1, '水管漏水', 'NORMAL', 'ASSIGNED', 3, 1)");
+        jdbc.update("INSERT INTO worker_profile (id, user_id, on_duty, capacity) VALUES (101, 2001, TRUE, 8)");
+        jdbc.update("INSERT INTO worker_profile (id, user_id, on_duty, capacity) VALUES (102, 2002, TRUE, 8)");
+        jdbc.update("INSERT INTO repair_order (id, order_no, reporter_id, worker_id, category_id, location_id, title, priority, status, version, repair_round, created_at, updated_at) "
+                + "VALUES (10, 'WX-20261201-1', 2001, 101, 1, 1, '水管漏水', 'NORMAL', 'ASSIGNED', 3, 1, '2026-12-01 00:00:00', '2026-12-01 00:00:00')");
     }
 
     @Test
