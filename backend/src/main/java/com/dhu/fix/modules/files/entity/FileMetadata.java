@@ -9,6 +9,7 @@ public class FileMetadata {
     private String mediaType;
     private long size;
     private String bindingState;
+    private Long boundOrderId;
     private Instant expiresAt;
     private Instant createdAt;
     private Instant updatedAt;
@@ -24,6 +25,8 @@ public class FileMetadata {
     public long getSize() { return size; }
     public void setSize(long size) { this.size = size; }
     public String getBindingState() { return bindingState; }
+    public Long getBoundOrderId() { return boundOrderId; }
+    public void setBoundOrderId(Long boundOrderId) { this.boundOrderId = boundOrderId; }
     public void setBindingState(String bindingState) { this.bindingState = bindingState; }
     public Instant getExpiresAt() { return expiresAt; }
     public void setExpiresAt(Instant expiresAt) { this.expiresAt = expiresAt; }

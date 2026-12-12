@@ -1,6 +1,7 @@
 package com.dhu.fix.modules.system.contracts;
 
 import java.util.List;
+import java.util.OptionalLong;
 
 /**
  * M2 先锁工单，再调用容量方法。多人员操作按 workerId 升序调用容量方法，
@@ -10,6 +11,9 @@ import java.util.List;
  * 禁止先锁账号/技能再反向锁档案。公共字典的启停由资格复验读取当前已提交状态。
  */
 public interface WorkerDirectoryService {
+
+    /** 历史身份映射，不判断在岗、启用状态或接收通知资格。 */
+    OptionalLong findUserIdByWorkerId(long workerId);
 
     /** 候选是查询时快照；距离未知为 null，质量采用总体契约中性值，由 M2 补充评分。 */
     List<WorkerCandidate> findEligible(long categoryId, long locationId);

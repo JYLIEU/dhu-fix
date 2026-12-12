@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dhu.fix.modules.system.mapper.AdminScopeMapper">
+    <sql id="effective">
+        FROM sys_user_campus g
+        JOIN sys_user u ON u.id = g.user_id
+        JOIN sys_user_role ur ON ur.user_id = u.id
+        JOIN sys_role r ON r.id = ur.role_id
+        JOIN campus_location c ON c.id = g.campus_id
+        WHERE u.status = 'ENABLED' AND r.role_code = 'LOGISTICS_ADMIN'
+          AND c.level = 1 AND c.parent_id IS NULL AND c.status = 'ENABLED'
+    </sql>
+    <select id="listCampusIds" resultType="java.lang.Long" useCache="false">
+        SELECT DISTINCT g.campus_id <include refid="effective"/>
+        AND g.user_id = #{userId} ORDER BY g.campus_id
+    </select>
+    <select id="listAdminUserIdsByCampus" resultType="java.lang.Long" useCache="false">
+        SELECT DISTINCT g.user_id <include refid="effective"/>
+        AND g.campus_id = #{campusId} ORDER BY g.user_id
+    </select>
+    <select id="listGrants" resultType="com.dhu.fix.modules.system.dto.CampusGrant" useCache="false">
+        SELECT user_id AS userId, campus_id AS campusId, created_by AS createdBy, created_at AS createdAt
+        FROM sys_user_campus
+        <where>
+            <if test="userId != null">AND user_id = #{userId}</if>
+            <if test="campusId != null">AND campus_id = #{campusId}</if>
+        </where>
+        ORDER BY user_id, campus_id
+    </select>
+    <select id="lockAccount" resultType="string" useCache="false" flushCache="true">
+        SELECT status FROM sys_user WHERE id = #{userId} FOR UPDATE
+    </select>
+    <select id="lockLogisticsRole" resultType="java.lang.Long" useCache="false" flushCache="true">
+        SELECT ur.role_id FROM sys_user_role ur JOIN sys_role r ON r.id = ur.role_id
+        WHERE ur.user_id = #{userId} AND r.role_code = 'LOGISTICS_ADMIN' FOR UPDATE
+    </select>
+    <select id="lockRoot" resultType="java.lang.Long" useCache="false" flushCache="true">
+        SELECT id FROM campus_location WHERE id = #{campusId} AND level = 1
+        AND parent_id IS NULL AND status = 'ENABLED' FOR UPDATE
+    </select>
+    <select id="lockGrant" resultType="java.lang.Long" useCache="false" flushCache="true">
+        SELECT user_id FROM sys_user_campus
+        WHERE user_id = #{userId} AND campus_id = #{campusId} FOR UPDATE
+    </select>
+    <insert id="insertGrant">
+        INSERT INTO sys_user_campus (user_id, campus_id, created_by, created_at)
+        SELECT #{userId}, id, #{createdBy}, #{createdAt} FROM campus_location
+        WHERE id = #{campusId} AND level = 1 AND parent_id IS NULL AND status = 'ENABLED'
+    </insert>
+    <delete id="revoke">
+        DELETE FROM sys_user_campus WHERE user_id = #{userId} AND campus_id = #{campusId}
+    </delete>
+</mapper>
