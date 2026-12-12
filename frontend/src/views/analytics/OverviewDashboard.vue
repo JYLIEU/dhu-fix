@@ -17,9 +17,11 @@ import {
 } from '@/utils/m4Formatters'
 
 const loading = ref(false)
+const loadError = ref<string | null>(null)
 const exporting = ref(false)
 const overview = ref<OverviewStatistics | null>(null)
 const trends = ref<TrendPoint[]>([])
+let loadSeq = 0
 
 const trendChartEl = ref<HTMLElement | null>(null)
 const categoryChartEl = ref<HTMLElement | null>(null)
@@ -38,7 +40,18 @@ const kpiCards = computed(() => {
     { label: '报修总量', value: o ? String(o.totalOrders) : '0', hint: `其中有效工单 ${o?.validOrders ?? 0} 单` },
     { label: '工单完成率', value: formatMetricRatio(o?.completionRate), hint: `已完成 ${o?.completedOrders ?? 0} 单` },
     { label: '自动派单成功率', value: formatMetricRatio(o?.autoDispatchSuccessRate), hint: '系统自动分配成功的占比' },
-    { label: '服务时限达标率', value: formatMetricRatio(o?.slaComplianceRate), hint: '接单与维修均按时完成的占比' },
+    {
+      label: '服务时限达标率',
+      value: formatMetricRatio(o?.slaComplianceRate),
+      hint: (() => {
+        const evalCount = o?.slaEvaluatedPhaseCount ?? 0
+        const finCount = o?.slaFinishedPhaseCount ?? 0
+        if (finCount === 0) return '按历史阶段快照独立核验'
+        if (evalCount === 0) return `已完结 ${finCount} 阶段暂无历史 SLA 快照`
+        if (evalCount < finCount) return `样本 ${evalCount}/${finCount} 阶段（部分历史缺快照）`
+        return `基于 ${evalCount} 个完整阶段快照`
+      })()
+    },
     { label: '平均接单耗时', value: formatMinutes(o?.avgAcceptMinutes), hint: '从派单到维修人员确认接单' },
     { label: '平均维修耗时', value: formatMinutes(o?.avgRepairMinutes), hint: '实际维修用时（不含等待验收）' },
     { label: '工单返修率', value: formatMetricRatio(o?.reworkRate), hint: '发生返修的工单占比' },
@@ -59,7 +72,18 @@ function renderCharts() {
     }
     if (!trendChart) trendChart = echarts.init(trendChartEl.value)
     trendChart.setOption({
-      tooltip: { trigger: 'axis' },
+      tooltip: {
+        trigger: 'axis',
+        formatter: (params: unknown) => {
+          const items = Array.isArray(params) ? params : [params]
+          const idx = (items[0] as { dataIndex?: number })?.dataIndex ?? 0
+          const point = trends.value[idx]
+          if (!point) return ''
+          const rateText = formatMetricRatio(point.completionRate)
+          const validText = point.validCount ?? point.totalCount
+          return `${point.timeBucket}<br/>报修总数：${point.totalCount}<br/>有效工单：${validText}<br/>已完成：${point.completedCount}<br/>完成率：${rateText}`
+        }
+      },
       legend: { data: ['报修总数', '已完成数'] },
       xAxis: { type: 'category', data: trends.value.map((t) => t.timeBucket) },
       yAxis: { type: 'value', minInterval: 1 },
@@ -97,7 +121,9 @@ function renderCharts() {
 }
 
 async function loadData() {
+  const seq = ++loadSeq
   loading.value = true
+  loadError.value = null
   try {
     const params = {
       startDate: filters.dateRange?.[0],
@@ -109,12 +135,20 @@ async function loadData() {
       getOverviewStatistics(params),
       getStatisticsTrends(params)
     ])
+    if (seq !== loadSeq) return
     overview.value = ov
     trends.value = tr
     await nextTick()
     renderCharts()
+  } catch {
+    if (seq !== loadSeq) return
+    overview.value = null
+    trends.value = []
+    loadError.value = '统计看板数据加载失败，请重试'
   } finally {
-    loading.value = false
+    if (seq === loadSeq) {
+      loading.value = false
+    }
   }
 }
 
@@ -200,6 +234,11 @@ onBeforeUnmount(() => {
     </el-card>
 
     <el-skeleton v-if="loading && !overview" :rows="6" animated />
+    <el-alert v-else-if="loadError" type="error" show-icon :closable="false" :title="loadError" style="margin-bottom: 16px">
+      <template #default>
+        <el-button type="primary" link @click="loadData">重新加载</el-button>
+      </template>
+    </el-alert>
     <template v-else>
       <div class="kpi-grid">
         <el-card v-for="card in kpiCards" :key="card.label" shadow="hover" class="kpi-card">

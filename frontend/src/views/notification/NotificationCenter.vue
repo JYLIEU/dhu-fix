@@ -8,6 +8,7 @@ import {
   markNotificationRead,
   type NotificationItem
 } from '@/api/notification'
+import { emitNotificationSync } from '@/utils/m4NotificationSync'
 import {
   formatNotificationType,
   formatShanghaiTime,
@@ -16,9 +17,11 @@ import {
 
 const router = useRouter()
 const loading = ref(false)
+const loadError = ref<string | null>(null)
 const unreadTotal = ref(0)
 const total = ref(0)
 const records = ref<NotificationItem[]>([])
+let loadSeq = 0
 
 const query = reactive({
   type: '',
@@ -28,7 +31,9 @@ const query = reactive({
 })
 
 async function fetchList() {
+  const seq = ++loadSeq
   loading.value = true
+  loadError.value = null
   try {
     const [pageRes, countRes] = await Promise.all([
       listNotifications({
@@ -37,30 +42,48 @@ async function fetchList() {
         page: query.page,
         size: query.size
       }),
-      getUnreadCount().catch(() => ({ unreadCount: 0 }))
+      getUnreadCount()
     ])
+    if (seq !== loadSeq) return
+    if (query.unreadOnly && pageRes.records.length === 0 && query.page > 1) {
+      query.page -= 1
+      await fetchList()
+      return
+    }
     records.value = pageRes.records
     total.value = pageRes.total
     unreadTotal.value = countRes.unreadCount
+  } catch {
+    if (seq !== loadSeq) return
+    records.value = []
+    loadError.value = '站内消息加载失败，请重试'
   } finally {
-    loading.value = false
+    if (seq === loadSeq) {
+      loading.value = false
+    }
   }
 }
 
 async function handleMarkRead(row: NotificationItem) {
-  if (!row.read) {
+  if (row.read) return
+  try {
     const updated = await markNotificationRead(row.id)
     row.read = updated.read
     row.readAt = updated.readAt
-    if (unreadTotal.value > 0) unreadTotal.value -= 1
+    emitNotificationSync()
     ElMessage.success('已标记为已读')
+    await fetchList()
+  } catch {
+    ElMessage.error('标记已读失败，请稍后重试')
   }
 }
 
-function handleOpenOrder(row: NotificationItem) {
-  handleMarkRead(row)
+async function handleOpenOrder(row: NotificationItem) {
+  if (!row.read) {
+    await handleMarkRead(row)
+  }
   if (row.orderId) {
-    router.push({ path: '/quality/workbench', query: { orderId: String(row.orderId) } })
+    router.push(`/m2/orders/${row.orderId}`)
   }
 }
 
@@ -91,10 +114,15 @@ onMounted(fetchList)
         />
       </el-select>
       <el-checkbox v-model="query.unreadOnly" @change="resetSearch">仅看未读</el-checkbox>
-      <el-button type="primary" plain @click="fetchList">刷新</el-button>
+      <el-button type="primary" plain :loading="loading" @click="fetchList">刷新</el-button>
     </div>
 
     <el-skeleton v-if="loading" :rows="4" animated />
+    <el-alert v-else-if="loadError" type="error" show-icon :closable="false" :title="loadError">
+      <template #default>
+        <el-button type="primary" link @click="fetchList">重新加载</el-button>
+      </template>
+    </el-alert>
     <el-empty v-else-if="records.length === 0" description="暂无消息记录" />
     <el-table v-else :data="records" stripe>
       <el-table-column label="阅读状态" width="100">

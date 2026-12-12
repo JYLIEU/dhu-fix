@@ -16,6 +16,8 @@ export interface OverviewStatistics {
   avgAcceptMinutes: number | null
   avgRepairMinutes: number | null
   slaComplianceRate: number | null
+  slaEvaluatedPhaseCount?: number
+  slaFinishedPhaseCount?: number
   reworkRate: number | null
   avgSatisfactionStar: number | null
   evaluationCount: number
@@ -26,6 +28,7 @@ export interface OverviewStatistics {
 export interface TrendPoint {
   timeBucket: string
   totalCount: number
+  validCount?: number
   completedCount: number
   completionRate: number | null
 }
@@ -72,6 +75,8 @@ export async function getOverviewStatistics(
       avgAcceptMinutes: 34.17,
       avgRepairMinutes: 152.0,
       slaComplianceRate: 81.82,
+      slaEvaluatedPhaseCount: 11,
+      slaFinishedPhaseCount: 11,
       reworkRate: 25.0,
       avgSatisfactionStar: 4.0,
       evaluationCount: 3,
@@ -95,9 +100,9 @@ export async function getStatisticsTrends(
 ): Promise<TrendPoint[]> {
   if (USE_MOCK) {
     return [
-      { timeBucket: '2026-12-01', totalCount: 2, completedCount: 2, completionRate: 100.0 },
-      { timeBucket: '2026-12-02', totalCount: 3, completedCount: 1, completionRate: 33.33 },
-      { timeBucket: '2026-12-03', totalCount: 3, completedCount: 1, completionRate: 33.33 }
+      { timeBucket: '2026-12-01', totalCount: 2, validCount: 2, completedCount: 2, completionRate: 100.0 },
+      { timeBucket: '2026-12-02', totalCount: 3, validCount: 3, completedCount: 1, completionRate: 33.33 },
+      { timeBucket: '2026-12-03', totalCount: 3, validCount: 3, completedCount: 1, completionRate: 33.33 }
     ]
   }
   return request<TrendPoint[]>({

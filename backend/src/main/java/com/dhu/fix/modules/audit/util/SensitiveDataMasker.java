@@ -20,7 +20,10 @@ import java.util.stream.Collectors;
 public class SensitiveDataMasker {
 
     private static final Pattern PRESIGNED_URL_PATTERN = Pattern.compile(
-            "(?i)https?://[^\\s\"']+\\?(?:[^\\s\"']*X-Amz-[^\\s\"']*)"
+            "(?i)https?://[^\\s\"']+\\?(?:[^\\s\"']*(?:X-Amz-|signature=|token=|expires=)[^\\s\"']*)"
+    );
+    private static final Pattern PRIVATE_FILE_PATH_PATTERN = Pattern.compile(
+            "(?i)(?:[A-Za-z]:\\\\[^\\s\"']*?|[./\\\\]*)?var[/\\\\]private-files[/\\\\][^\\s\"']+"
     );
     private static final Pattern BEARER_JWT_PATTERN = Pattern.compile(
             "(?i)Bearer\\s+[A-Za-z0-9-_]+\\.[A-Za-z0-9-_]+\\.[A-Za-z0-9-_]+"
@@ -55,6 +58,7 @@ public class SensitiveDataMasker {
             return "";
         }
         String masked = PRESIGNED_URL_PATTERN.matcher(raw).replaceAll("[MASKED_URL]");
+        masked = PRIVATE_FILE_PATH_PATTERN.matcher(masked).replaceAll("[MASKED_PATH]");
         masked = BEARER_JWT_PATTERN.matcher(masked).replaceAll("Bearer ***");
         masked = BARE_JWT_PATTERN.matcher(masked).replaceAll("[MASKED_JWT]");
         masked = JSON_QUOTED_SECRET_PATTERN.matcher(masked).replaceAll("$1***$3");

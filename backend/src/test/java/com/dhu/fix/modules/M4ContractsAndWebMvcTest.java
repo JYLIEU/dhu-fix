@@ -285,7 +285,7 @@ class M4ContractsAndWebMvcTest {
                 8L, 4L, 6L,
                 new BigDecimal("66.67"), new BigDecimal("83.33"),
                 34.17, 152.00,
-                new BigDecimal("81.82"), new BigDecimal("25.00"),
+                new BigDecimal("81.82"), 11L, 11L, new BigDecimal("25.00"),
                 4.00, 3L, new BigDecimal("175.00"), List.of()
         ));
         when(analyticsService.exportOverviewCsv(any(), any(), any(), any()))

@@ -57,4 +57,16 @@ class SensitiveDataMaskerTest {
         assertThat(summary).contains("Bearer ***");
         assertThat(summary).contains("MultipartFile(size=3)");
     }
+
+    @Test
+    void shouldMaskPrivateFilePathsAndSignedFileUrls() {
+        String raw = "read var/private-files/2026/12/photo.png or D:\\secret\\var\\private-files\\a.jpg "
+                + "and https://campus.example.com/api/files/12/content?signature=deadbeef123&expires=999";
+        String masked = masker.scrubFallback(raw);
+        assertThat(masked).doesNotContain("var/private-files/2026/12/photo.png");
+        assertThat(masked).doesNotContain("var\\private-files\\a.jpg");
+        assertThat(masked).doesNotContain("deadbeef123");
+        assertThat(masked).contains("[MASKED_PATH]");
+        assertThat(masked).contains("[MASKED_URL]");
+    }
 }

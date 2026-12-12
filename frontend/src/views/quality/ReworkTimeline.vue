@@ -5,6 +5,12 @@ import { formatShanghaiTime } from '@/utils/m4Formatters'
 defineProps<{
   records: AcceptanceRecord[]
   loading?: boolean
+  error?: string | null
+  currentRound?: number
+}>()
+
+const emit = defineEmits<{
+  (e: 'retry'): void
 }>()
 </script>
 
@@ -13,11 +19,21 @@ defineProps<{
     <template #header>
       <div class="header-row">
         <span>验收与返修记录</span>
-        <el-tag size="small" type="info">共 {{ records.length }} 条记录</el-tag>
+        <div class="header-tags">
+          <el-tag v-if="currentRound" size="small" type="primary" effect="plain">
+            当前第 {{ currentRound }} 轮
+          </el-tag>
+          <el-tag size="small" type="info">共 {{ records.length }} 条记录</el-tag>
+        </div>
       </div>
     </template>
 
     <el-skeleton v-if="loading" :rows="3" animated />
+    <el-alert v-else-if="error" type="error" show-icon :closable="false" :title="error">
+      <template #default>
+        <el-button type="primary" link @click="emit('retry')">重试</el-button>
+      </template>
+    </el-alert>
     <el-empty v-else-if="records.length === 0" description="暂无验收记录" :image-size="64" />
     <el-timeline v-else>
       <el-timeline-item
@@ -45,6 +61,11 @@ defineProps<{
   display: flex;
   align-items: center;
   justify-content: space-between;
+}
+.header-tags {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 .round-title {
   display: flex;

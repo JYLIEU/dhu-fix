@@ -94,6 +94,7 @@
         UPDATE sla_event
         SET status = #{status},
             next_retry_at = NULL,
+            last_error = NULL,
             updated_at = #{now}
         WHERE id = #{id}
           AND status = 'PROCESSING'

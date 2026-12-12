@@ -64,6 +64,16 @@ class SlaIdempotencyIT {
     private SlaScanTask slaScanTask;
     @Autowired
     private SlaEventServiceImpl slaEventService;
+    @Autowired
+    private com.dhu.fix.modules.sla.mapper.SlaEventMapper slaEventMapper;
+    @Autowired
+    private com.dhu.fix.modules.sla.service.impl.SlaRuleServiceImpl slaRuleServiceImpl;
+    @Autowired
+    private org.springframework.beans.factory.ObjectProvider<com.dhu.fix.modules.sla.spi.SlaDispatchGateway> dispatchGatewayProvider;
+    @Autowired
+    private org.springframework.beans.factory.ObjectProvider<com.dhu.fix.modules.notification.spi.IdentityDirectoryGateway> directoryGatewayProvider;
+    @Autowired
+    private com.dhu.fix.modules.notification.contracts.NotificationService notificationService;
 
     private static final Instant T0 = Instant.parse("2026-12-10T08:00:00Z");
 
@@ -146,8 +156,8 @@ class SlaIdempotencyIT {
         assertThat(statusOf("103:1:4:REPAIR_TIMEOUT")).isEqualTo("NOTIFIED");
         assertThat(workOrderStub.getOrder(103L).status).isEqualTo("PROCESSING"); // 绝不中断维修
         assertThat(statusOf("105:1:3:ACCEPT_TIMEOUT")).isEqualTo("REASSIGNED");
-        assertThat(statusOf("106:1:1:TO_ASSIGN_REMIND")).isEqualTo("NOTIFIED");
-        assertThat(statusOf("107:1:1:TO_ACCEPT_REMIND")).isEqualTo("NOTIFIED");
+        assertThat(statusOf("106:1:v2:w1:TO_ASSIGN_REMIND")).isEqualTo("NOTIFIED");
+        assertThat(statusOf("107:1:v5:w1:TO_ACCEPT_REMIND")).isEqualTo("NOTIFIED");
     }
 
     @Test
@@ -242,25 +252,24 @@ class SlaIdempotencyIT {
     }
 
     @Test
-    void exp02SceneBAndCShouldEscalateAfterTwoConsecutiveCrossRoundReassignsAndResetAfterRework() {
-        // 场景 B：Order-202 在第 1、2 轮各重派 1 次且无返修记录 -> 第 3 轮触发 ESCALATED
+    void exp02SceneBAndCShouldDelegateReassignCapToM2AuthorityAndResetAfterRework() {
+        // 场景 B：由 M2 权威计数 (consecutiveTimeoutReassigns=2) 返回 MAX_RETRY_EXCEEDED -> M4 标记 ESCALATED
         StubOrder o202 = candidate(202L, 1L, "ASSIGNED", 3, 7L, "07:30:00Z", "07:45:00Z");
+        o202.consecutiveTimeoutReassigns = 2;
         workOrderStub.saveOrder(o202);
         insertReassignedEvent(202L, 1, 3L);
         insertReassignedEvent(202L, 2, 5L);
 
         slaScanTask.scan();
         assertThat(statusOf("202:3:7:ACCEPT_TIMEOUT")).isEqualTo("ESCALATED");
-        // 未被调用重派，工单轮次和版本保持不变
         assertThat(workOrderStub.getOrder(202L).repairRound).isEqualTo(3);
 
-        // 场景 C：Order-203 第 1、2 轮曾重派 2 次，第 3 轮验收不通过 (passed=0) -> 第 4 轮超时允许重派
+        // 场景 C：即使 M4 历史已有 2 条 REASSIGNED，但工单经历返修/权威计数清零 (consecutiveTimeoutReassigns=0) 时，M4 不得二次拦截
         StubOrder o203 = candidate(203L, 1L, "ASSIGNED", 4, 10L, "07:30:00Z", "07:45:00Z");
+        o203.consecutiveTimeoutReassigns = 0;
         workOrderStub.saveOrder(o203);
         insertReassignedEvent(203L, 1, 3L);
         insertReassignedEvent(203L, 2, 5L);
-        jdbc.update("INSERT INTO repair_acceptance (order_id, repair_round, reporter_id, passed, reason, created_at, updated_at) "
-                + "VALUES (203, 3, 2001, FALSE, '需返修', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)");
 
         slaScanTask.scan();
         assertThat(statusOf("203:4:10:ACCEPT_TIMEOUT")).isEqualTo("REASSIGNED");
@@ -294,15 +303,57 @@ class SlaIdempotencyIT {
         workOrderStub.saveOrder(candidate(801L, 1L, "COMPLETED", 1, 6L, "07:00:00Z", null));
         jdbc.update("INSERT INTO sla_event (order_id, repair_round, event_key, phase_version, event_type, status, "
                 + "retry_count, next_retry_at, deadline, detected_at, created_at, updated_at) "
-                + "VALUES (801, 1, '801:1:1:TO_ACCEPT_REMIND', 1, 'TO_ACCEPT_REMIND', 'PENDING', 0, ?, ?, ?, ?, ?)",
+                + "VALUES (801, 1, '801:1:v6:w1:TO_ACCEPT_REMIND', 1, 'TO_ACCEPT_REMIND', 'PENDING', 0, ?, ?, ?, ?, ?)",
                 ts("2026-12-10T07:59:00Z"), ts("2026-12-10T07:50:00Z"),
                 ts("2026-12-10T07:59:00Z"), ts("2026-12-10T07:59:00Z"), ts("2026-12-10T07:59:00Z"));
 
         slaEventService.processDueEvents(T0);
 
-        assertThat(statusOf("801:1:1:TO_ACCEPT_REMIND")).isEqualTo("SKIPPED_CONFLICT");
+        assertThat(statusOf("801:1:v6:w1:TO_ACCEPT_REMIND")).isEqualTo("SKIPPED_CONFLICT");
         Long notifCount = jdbc.queryForObject("SELECT COUNT(1) FROM notification WHERE order_id = 801", Long.class);
         assertThat(notifCount).isZero();
+    }
+
+    @Test
+    void shouldNotMarkNotifiedWithZeroDeliveredAndShouldRetryOnQueryFailureAndDifferentiateReentry() {
+        // 1. TO_ASSIGN_REMIND 但校区无管理员 -> 不得标 NOTIFIED，应进入 RETRY_WAIT
+        identityStub.registerCampusAdmins(1L, List.of());
+        workOrderStub.saveOrder(candidate(802L, 1L, "TO_ASSIGN", 1, 2L, "03:00:00Z", null));
+        slaScanTask.scan();
+        assertThat(statusOf("802:1:v2:w1:TO_ASSIGN_REMIND")).isEqualTo("RETRY_WAIT");
+
+        // 2. 同轮次退出 TO_ASSIGN 再重新进入 TO_ASSIGN（version 变为 4）-> 新键触发新提醒，不与旧键碰撞
+        identityStub.registerCampusAdmins(1L, List.of(9001L));
+        StubOrder reentered = candidate(802L, 1L, "TO_ASSIGN", 1, 4L, "03:00:00Z", null);
+        workOrderStub.saveOrder(reentered);
+        slaScanTask.scan();
+        assertThat(statusOf("802:1:v4:w1:TO_ASSIGN_REMIND")).isEqualTo("NOTIFIED");
+
+        // 3. 查询工单抛出异常时绝不吞异常转空，必须进入 RETRY_WAIT
+        com.dhu.fix.modules.sla.spi.SlaOrderQueryGateway failingGateway = new com.dhu.fix.modules.sla.spi.SlaOrderQueryGateway() {
+            @Override
+            public List<com.dhu.fix.modules.sla.spi.SlaOrderCandidate> findSlaCandidates(String status, Instant deadlineBeforeOrNull, int page, int size) {
+                return List.of();
+            }
+
+            @Override
+            public java.util.Optional<com.dhu.fix.modules.sla.spi.SlaOrderCandidate> findByOrderId(long orderId) {
+                throw new IllegalStateException("M2 query transient error");
+            }
+        };
+        @SuppressWarnings("unchecked")
+        org.springframework.beans.factory.ObjectProvider<com.dhu.fix.modules.sla.spi.SlaOrderQueryGateway> failingProvider =
+                org.mockito.Mockito.mock(org.springframework.beans.factory.ObjectProvider.class);
+        org.mockito.Mockito.when(failingProvider.getIfAvailable()).thenReturn(failingGateway);
+        SlaEventServiceImpl isolatedSla = new SlaEventServiceImpl(
+                slaEventMapper, slaRuleServiceImpl, failingProvider, dispatchGatewayProvider, directoryGatewayProvider, notificationService);
+        jdbc.update("INSERT INTO sla_event (order_id, repair_round, event_key, phase_version, event_type, status, "
+                + "retry_count, next_retry_at, deadline, detected_at, created_at, updated_at) "
+                + "VALUES (803, 1, '803:1:v2:w1:TO_ACCEPT_REMIND', 1, 'TO_ACCEPT_REMIND', 'PENDING', 0, ?, ?, ?, ?, ?)",
+                ts("2026-12-10T07:59:00Z"), ts("2026-12-10T07:50:00Z"),
+                ts("2026-12-10T07:59:00Z"), ts("2026-12-10T07:59:00Z"), ts("2026-12-10T07:59:00Z"));
+        isolatedSla.processDueEvents(T0);
+        assertThat(statusOf("803:1:v2:w1:TO_ACCEPT_REMIND")).isEqualTo("RETRY_WAIT");
     }
 
     private StubOrder candidate(long id, long campusId, String status, int round, long version, String startTime, String deadlineTime) {

@@ -12,6 +12,8 @@ public record OverviewStatisticsVO(
         Double avgAcceptMinutes,
         Double avgRepairMinutes,
         BigDecimal slaComplianceRate,
+        long slaEvaluatedPhaseCount,
+        long slaFinishedPhaseCount,
         BigDecimal reworkRate,
         Double avgSatisfactionStar,
         long evaluationCount,

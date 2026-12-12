@@ -2,13 +2,19 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { listSlaRules, publishSlaRule, type SlaRuleItem } from '@/api/sla'
-import { formatRuleDuration, formatShanghaiTime, formatSlaPriority } from '@/utils/m4Formatters'
+import { useAuthStore } from '@/stores/auth'
+import { formatRuleDuration, formatShanghaiTime, formatSlaPriority, isSysAdmin } from '@/utils/m4Formatters'
+
+const authStore = useAuthStore()
+const canEditRules = computed(() => isSysAdmin(authStore.currentUser?.roles ?? []))
 
 const loading = ref(false)
+const loadError = ref<string | null>(null)
 const rules = ref<SlaRuleItem[]>([])
 const enabledOnly = ref(true)
 const dialogVisible = ref(false)
 const submitting = ref(false)
+let loadSeq = 0
 
 const form = reactive({
   priority: 'URGENT' as 'URGENT' | 'HIGH' | 'NORMAL',
@@ -19,15 +25,26 @@ const form = reactive({
 const priorityLabel = computed(() => formatSlaPriority(form.priority).label)
 
 async function fetchRules() {
+  const seq = ++loadSeq
   loading.value = true
+  loadError.value = null
   try {
-    rules.value = await listSlaRules({ enabledOnly: enabledOnly.value || undefined })
+    const res = await listSlaRules({ enabledOnly: enabledOnly.value || undefined })
+    if (seq !== loadSeq) return
+    rules.value = res
+  } catch {
+    if (seq !== loadSeq) return
+    rules.value = []
+    loadError.value = '服务时限标准加载失败，请重试'
   } finally {
-    loading.value = false
+    if (seq === loadSeq) {
+      loading.value = false
+    }
   }
 }
 
 function openPublish(row: SlaRuleItem) {
+  if (!canEditRules.value) return
   form.priority = row.priority
   form.acceptMinutes = row.acceptMinutes
   form.repairMinutes = row.repairMinutes
@@ -35,6 +52,7 @@ function openPublish(row: SlaRuleItem) {
 }
 
 async function handlePublish() {
+  if (!canEditRules.value || submitting.value) return
   try {
     await ElMessageBox.confirm(
       `新调整的「${priorityLabel.value}」时限标准仅对后续新进入接单或维修阶段的工单生效，不会更改已在途工单的截止时间，确认发布？`,
@@ -78,6 +96,7 @@ onMounted(fetchRules)
           </el-tooltip>
         </div>
         <div class="right-tools">
+          <el-tag v-if="!canEditRules" size="small" type="info" effect="plain">只读视图</el-tag>
           <el-switch v-model="enabledOnly" active-text="仅看当前生效版本" @change="fetchRules" />
         </div>
       </div>
@@ -91,7 +110,20 @@ onMounted(fetchRules)
       style="margin-bottom: 16px"
     />
 
-    <el-table v-loading="loading" :data="rules" stripe>
+    <el-alert
+      v-if="loadError"
+      type="error"
+      show-icon
+      :closable="false"
+      :title="loadError"
+      style="margin-bottom: 16px"
+    >
+      <template #default>
+        <el-button type="primary" link @click="fetchRules">重新加载</el-button>
+      </template>
+    </el-alert>
+
+    <el-table v-else v-loading="loading" :data="rules" stripe>
       <el-table-column label="工单优先级" width="130">
         <template #default="{ row }">
           <el-tag :type="formatSlaPriority(row.priority).tagType" size="small">
@@ -118,7 +150,7 @@ onMounted(fetchRules)
       <el-table-column label="更新时间" width="180">
         <template #default="{ row }">{{ formatShanghaiTime(row.updatedAt) }}</template>
       </el-table-column>
-      <el-table-column label="操作" width="140" fixed="right">
+      <el-table-column v-if="canEditRules" label="操作" width="140" fixed="right">
         <template #default="{ row }">
           <el-button v-if="row.enabled" type="primary" link @click="openPublish(row)">
             调整标准
@@ -143,8 +175,10 @@ onMounted(fetchRules)
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="submitting" @click="handlePublish">确认发布新标准</el-button>
+        <el-button :disabled="submitting" @click="dialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" :disabled="submitting" @click="handlePublish">
+          确认发布新标准
+        </el-button>
       </template>
     </el-dialog>
   </el-card>
@@ -160,6 +194,11 @@ onMounted(fetchRules)
   display: flex;
   align-items: center;
   gap: 8px;
+}
+.right-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 .tech-note {
   font-size: 12px;

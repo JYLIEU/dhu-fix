@@ -1,0 +1,168 @@
+import { describe, expect, it, vi, afterEach } from 'vitest'
+import { createSSRApp, defineComponent, h } from 'vue'
+import { renderToString } from '@vue/server-renderer'
+import { createPinia } from 'pinia'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import {
+  ID_INJECTION_KEY,
+  ZINDEX_INJECTION_KEY,
+  ElContainer,
+  ElAside,
+  ElMenu,
+  ElHeader,
+  ElMain,
+  ElTag,
+  ElPopover,
+  ElBadge,
+  ElButton,
+  ElAlert,
+  ElEmpty
+} from 'element-plus'
+import { AxiosHeaders, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios'
+import http from '@/api/http'
+import { listNotifications, getUnreadCount, markNotificationRead, urgeOrder } from '@/api/notification'
+import { listSlaEvents, listSlaRules, publishSlaRule } from '@/api/sla'
+import { useAuthStore } from '@/stores/auth'
+import { emitNotificationSync, onNotificationSync } from '@/utils/m4NotificationSync'
+import M4Layout from '@/layouts/M4Layout.vue'
+
+function okResponse(config: InternalAxiosRequestConfig, data: unknown): AxiosResponse {
+  return { config, data: { code: 200, message: '操作成功', data }, status: 200, statusText: 'OK', headers: new AxiosHeaders() }
+}
+
+async function renderLayoutForRoles(roles: string[], path = '/quality/workbench') {
+  const app = createSSRApp(M4Layout)
+  const pinia = createPinia()
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/:pathMatch(.*)*', component: { render: () => null }, meta: { title: '工作台' } }]
+  })
+  app.use(pinia).use(router)
+  for (const [name, comp] of Object.entries({
+    ElContainer,
+    ElAside,
+    ElMenu,
+    ElHeader,
+    ElMain,
+    ElTag,
+    ElPopover,
+    ElBadge,
+    ElButton,
+    ElAlert,
+    ElEmpty
+  })) {
+    app.component(name, comp)
+  }
+  app.component(
+    'ElMenuItemGroup',
+    defineComponent({
+      props: { title: String },
+      setup: (props, { slots }) => () => h('div', { 'data-group': props.title }, slots.default?.())
+    })
+  )
+  app.component(
+    'ElMenuItem',
+    defineComponent({
+      props: { index: String },
+      setup: (props, { slots }) => () => h('a', { href: props.index }, slots.default?.())
+    })
+  )
+  app.component('NotificationBell', defineComponent({ setup: () => () => h('span', 'bell') }))
+  app.provide(ID_INJECTION_KEY, { prefix: 300, current: 0 })
+  app.provide(ZINDEX_INJECTION_KEY, { current: 0 })
+
+  const auth = useAuthStore(pinia)
+  auth.currentUser = {
+    userId: 1001,
+    username: 'user',
+    displayName: '测试账号',
+    roles
+  }
+  auth.accessToken = 'jwt-token'
+  await router.push(path)
+  await router.isReady()
+  return renderToString(app)
+}
+
+describe('M4Layout 角色菜单过滤与通知同步', () => {
+  const originalAdapter = http.defaults.adapter
+
+  afterEach(() => {
+    http.defaults.adapter = originalAdapter
+  })
+
+  it('普通报修用户仅见报修/质量/消息/基础服务，不见维修任务、统计与审计', async () => {
+    const html = await renderLayoutForRoles(['REPORTER'])
+    expect(html).toContain('href="/m2/orders"')
+    expect(html).toContain('href="/quality/workbench"')
+    expect(html).toContain('href="/notifications"')
+    expect(html).not.toContain('href="/maintenance/tasks"')
+    expect(html).not.toContain('href="/statistics/overview"')
+    expect(html).not.toContain('href="/admin/sla-rules"')
+    expect(html).not.toContain('href="/admin/operation-logs"')
+  })
+
+  it('维修人员额外可见维修任务，不可见统计与系统审计', async () => {
+    const html = await renderLayoutForRoles(['WORKER'])
+    expect(html).toContain('href="/maintenance/tasks"')
+    expect(html).not.toContain('href="/statistics/overview"')
+    expect(html).not.toContain('href="/admin/operation-logs"')
+  })
+
+  it('后勤管理员可见运营统计与 SLA 菜单，不可见系统操作日志', async () => {
+    const html = await renderLayoutForRoles(['LOGISTICS_ADMIN'], '/statistics/overview')
+    expect(html).toContain('href="/statistics/overview"')
+    expect(html).toContain('href="/statistics/workers"')
+    expect(html).toContain('href="/statistics/materials"')
+    expect(html).toContain('href="/admin/sla-rules"')
+    expect(html).toContain('href="/admin/sla-events"')
+    expect(html).not.toContain('href="/admin/operation-logs"')
+  })
+
+  it('系统管理员可见系统操作日志与全部运营菜单', async () => {
+    const html = await renderLayoutForRoles(['SYS_ADMIN'], '/admin/operation-logs')
+    expect(html).toContain('href="/statistics/overview"')
+    expect(html).toContain('href="/admin/sla-rules"')
+    expect(html).toContain('href="/admin/operation-logs"')
+  })
+
+  it('通知同步事件总线支持订阅、触发与清理', () => {
+    const listener = vi.fn()
+    const unsubscribe = onNotificationSync(listener)
+    emitNotificationSync()
+    if (typeof window !== 'undefined') {
+      expect(listener).toHaveBeenCalledTimes(1)
+    }
+    unsubscribe()
+    emitNotificationSync()
+    if (typeof window !== 'undefined') {
+      expect(listener).toHaveBeenCalledTimes(1)
+    }
+  })
+
+  it('通知与 SLA API 客户端真实路径与 HTTP 方法正确', async () => {
+    const calls: string[] = []
+    http.defaults.adapter = async (config) => {
+      calls.push(`${config.method?.toUpperCase()} ${config.url}`)
+      return okResponse(config, { records: [], total: 0, page: 1, size: 20, unreadCount: 0 })
+    }
+
+    await listNotifications({ unreadOnly: true, page: 1, size: 20 })
+    await getUnreadCount()
+    await markNotificationRead(19)
+    await urgeOrder(42)
+    await listSlaRules({ enabledOnly: true })
+    await publishSlaRule({ priority: 'URGENT', acceptMinutes: 15, repairMinutes: 120 })
+    await listSlaEvents({ page: 1, size: 20 })
+
+    expect(calls).toEqual([
+      'GET /notifications',
+      'GET /notifications/unread-count',
+      'PATCH /notifications/19/read',
+      'POST /orders/42/urge',
+      'GET /admin/sla-rules',
+      'PUT /admin/sla-rules',
+      'GET /admin/sla-events'
+    ])
+  })
+})

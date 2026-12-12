@@ -54,6 +54,8 @@ class NotificationCompensationIT {
     @Autowired
     private NotificationController notificationController;
     @Autowired
+    private com.dhu.fix.modules.notification.service.impl.NotificationServiceImpl notificationService;
+    @Autowired
     private OrderFlowNotificationCompensator compensator;
 
     private static final Instant T0 = Instant.parse("2026-12-10T08:00:00Z");
@@ -223,5 +225,62 @@ class NotificationCompensationIT {
                 "SELECT COUNT(1) FROM notification WHERE order_id = 603 AND type = 'URGE' AND receiver_id IN (9001, 9002)",
                 Long.class);
         assertThat(adminUrgeCount).isEqualTo(2L);
+    }
+
+    @Test
+    void shouldNotifyReporterEvenWhenDirectoryMissingAndRecoverLateCommitBeyond50Ids() {
+        // 1. 无 IdentityDirectoryGateway Bean 时，COMPLETE_REPAIR 仍必须向已知 reporterId 补发通知
+        @SuppressWarnings("unchecked")
+        org.springframework.beans.factory.ObjectProvider<com.dhu.fix.modules.notification.spi.IdentityDirectoryGateway> emptyDir =
+                org.mockito.Mockito.mock(org.springframework.beans.factory.ObjectProvider.class);
+        org.mockito.Mockito.when(emptyDir.getIfAvailable()).thenReturn(null);
+        org.springframework.beans.factory.support.StaticListableBeanFactory bf =
+                new org.springframework.beans.factory.support.StaticListableBeanFactory();
+        bf.addBean("flowGw", workOrderStub);
+        OrderFlowNotificationCompensator dirAbsentCompensator = new OrderFlowNotificationCompensator(
+                bf.getBeanProvider(com.dhu.fix.modules.notification.spi.OrderFlowQueryGateway.class),
+                emptyDir,
+                notificationService,
+                clock
+        );
+        workOrderStub.addFlow(new OrderFlowView(
+                2001L, 701L, 2L, 1,
+                "COMPLETE_REPAIR", "PROCESSING", "TO_ACCEPT",
+                3001L, 2001L, 1L, 101L, 101L, T0.minusSeconds(60), null
+        ));
+        dirAbsentCompensator.compensateMissedNotifications();
+        Long reporterCount = jdbc.queryForObject(
+                "SELECT COUNT(1) FROM notification WHERE order_id = 701 AND receiver_id = 2001", Long.class);
+        assertThat(reporterCount).isEqualTo(1L);
+
+        // 2. 超过 50 个后续 flow ID 的长事务迟提交，通过全窗口复核仍可找回
+        compensator.resetWatermarkForColdStart();
+        workOrderStub.clear();
+        jdbc.update("DELETE FROM notification");
+        for (long fid = 3001L; fid <= 3060L; fid++) {
+            if (fid == 3002L) {
+                continue; // 模拟 flow 3002 长事务暂未提交
+            }
+            workOrderStub.addFlow(new OrderFlowView(
+                    fid, 8000L + fid, 2L, 1,
+                    "COMPLETE_REPAIR", "PROCESSING", "TO_ACCEPT",
+                    3001L, 2001L, 1L, 101L, 101L, T0.minusSeconds(40), null
+            ));
+        }
+        compensator.compensateMissedNotifications();
+        assertThat(compensator.getStableFlowWatermark()).isEqualTo(3060L);
+
+        // 此时 3002 迟提交，已超出 50 条重叠回看窗口（3060 - 50 = 3010 > 3002）
+        workOrderStub.addFlow(new OrderFlowView(
+                3002L, 8000L + 3002L, 2L, 1,
+                "COMPLETE_REPAIR", "PROCESSING", "TO_ACCEPT",
+                3001L, 2001L, 1L, 101L, 101L, T0.minusSeconds(35), null
+        ));
+        clock.advance(Duration.ofMinutes(11));
+        compensator.compensateMissedNotifications();
+
+        Long lateCount = jdbc.queryForObject(
+                "SELECT COUNT(1) FROM notification WHERE order_id = ?", Long.class, 8000L + 3002L);
+        assertThat(lateCount).isEqualTo(1L);
     }
 }
