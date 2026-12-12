@@ -8,6 +8,7 @@ import com.dhu.fix.common.contract.TransitionCommand;
 import com.dhu.fix.common.exception.BusinessException;
 import com.dhu.fix.common.result.PageQuery;
 import com.dhu.fix.common.result.PageResult;
+import com.dhu.fix.modules.audit.annotation.OperationLog;
 import com.dhu.fix.modules.inventory.mapper.MaterialRequestDetailMapper;
 import com.dhu.fix.modules.maintenance.contracts.RepairRecordView;
 import com.dhu.fix.modules.maintenance.dto.AcceptOrderDTO;
@@ -76,6 +77,7 @@ public class MaintenanceServiceImpl implements MaintenanceService {
     }
 
     @Override
+    @OperationLog(action = "REPAIR_ACCEPT", targetType = "REPAIR_ORDER", targetIdSpel = "#orderId")
     @Transactional(rollbackFor = Exception.class)
     public OrderSnapshot accept(long orderId, AcceptOrderDTO dto, Actor actor) {
         RoleGuard.requireWorker(actor);
@@ -112,6 +114,7 @@ public class MaintenanceServiceImpl implements MaintenanceService {
     }
 
     @Override
+    @OperationLog(action = "REPAIR_DECLINE", targetType = "REPAIR_ORDER", targetIdSpel = "#orderId")
     @Transactional(rollbackFor = Exception.class)
     public OrderSnapshot decline(long orderId, DeclineOrderDTO dto, Actor actor) {
         RoleGuard.requireWorker(actor);
@@ -125,6 +128,7 @@ public class MaintenanceServiceImpl implements MaintenanceService {
     }
 
     @Override
+    @OperationLog(action = "REPAIR_PROGRESS", targetType = "REPAIR_ORDER", targetIdSpel = "#orderId")
     @Transactional(rollbackFor = Exception.class)
     public RepairRecordView saveProgress(long orderId, RepairProgressDTO dto, Actor actor) {
         RoleGuard.requireWorker(actor);
@@ -172,6 +176,7 @@ public class MaintenanceServiceImpl implements MaintenanceService {
     }
 
     @Override
+    @OperationLog(action = "REPAIR_COMPLETE", targetType = "REPAIR_ORDER", targetIdSpel = "#orderId")
     @Transactional(rollbackFor = Exception.class)
     public OrderSnapshot complete(long orderId, CompleteRepairDTO dto, Actor actor) {
         RoleGuard.requireWorker(actor);

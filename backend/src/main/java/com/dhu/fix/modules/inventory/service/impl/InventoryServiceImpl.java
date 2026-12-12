@@ -6,6 +6,7 @@ import com.dhu.fix.common.contract.RoleGuard;
 import com.dhu.fix.common.exception.BusinessException;
 import com.dhu.fix.common.result.PageQuery;
 import com.dhu.fix.common.result.PageResult;
+import com.dhu.fix.modules.audit.annotation.OperationLog;
 import com.dhu.fix.modules.inventory.dto.InboundDTO;
 import com.dhu.fix.modules.inventory.dto.MaterialCategoryDTO;
 import com.dhu.fix.modules.inventory.dto.MaterialCreateDTO;
@@ -56,6 +57,7 @@ public class InventoryServiceImpl implements InventoryService {
     }
 
     @Override
+    @OperationLog(action = "MATERIAL_CREATE", targetType = "MATERIAL")
     @Transactional(rollbackFor = Exception.class)
     public Material createMaterial(MaterialCreateDTO dto, Actor actor) {
         RoleGuard.requireAdmin(actor);
@@ -88,6 +90,7 @@ public class InventoryServiceImpl implements InventoryService {
     }
 
     @Override
+    @OperationLog(action = "MATERIAL_UPDATE", targetType = "MATERIAL", targetIdSpel = "#id")
     @Transactional(rollbackFor = Exception.class)
     public Material updateMaterial(long id, MaterialUpdateDTO dto, Actor actor) {
         RoleGuard.requireAdmin(actor);
@@ -125,6 +128,7 @@ public class InventoryServiceImpl implements InventoryService {
     }
 
     @Override
+    @OperationLog(action = "MATERIAL_CATEGORY_CREATE", targetType = "MATERIAL_CATEGORY")
     @Transactional(rollbackFor = Exception.class)
     public MaterialCategory createCategory(MaterialCategoryDTO dto, Actor actor) {
         RoleGuard.requireAdmin(actor);
@@ -141,6 +145,7 @@ public class InventoryServiceImpl implements InventoryService {
     }
 
     @Override
+    @OperationLog(action = "MATERIAL_CATEGORY_UPDATE", targetType = "MATERIAL_CATEGORY", targetIdSpel = "#id")
     @Transactional(rollbackFor = Exception.class)
     public MaterialCategory updateCategory(long id, MaterialCategoryDTO dto, Actor actor) {
         RoleGuard.requireAdmin(actor);
@@ -165,6 +170,7 @@ public class InventoryServiceImpl implements InventoryService {
     }
 
     @Override
+    @OperationLog(action = "STOCK_INBOUND", targetType = "MATERIAL", targetIdSpel = "#dto.materialId()")
     @Transactional(rollbackFor = Exception.class)
     public StockRecord inbound(InboundDTO dto, Actor actor) {
         RoleGuard.requireAdmin(actor);
