@@ -10,13 +10,14 @@ import {
   type OrderFlowView,
   type OrderView
 } from '@/api/orders'
-import { listDispatchRecords, transferOrder, type DispatchRecordView } from '@/api/dispatch'
+import { listDispatchRecords, redispatchAfterRework, transferOrder, type DispatchRecordView } from '@/api/dispatch'
 import QualityActionPanel from '@/views/quality/QualityActionPanel.vue'
-import { devCurrentUser } from '@/utils/devActor'
+import { useAuthStore } from '@/stores/auth'
 import { flowActionText, formatTime, priorityText, statusTag, statusText } from '@/utils/m2Formatters'
 
 const route = useRoute()
 const router = useRouter()
+const authStore = useAuthStore()
 const orderId = computed(() => Number(route.params.orderId))
 const order = ref<OrderView>()
 const flows = ref<OrderFlowView[]>([])
@@ -30,8 +31,11 @@ const targetWorkerId = ref<number>()
 const transferReason = ref('')
 const records = ref<DispatchRecordView[]>([])
 const recordsLoading = ref(false)
+const reworkDispatchLoading = ref(false)
+const currentUserId = computed(() => authStore.currentUser?.userId ?? 0)
+const currentUserRoles = computed(() => authStore.currentUser?.roles ?? [])
 const isAdmin = computed(() =>
-  devCurrentUser.roles.some((role: string) => role === 'LOGISTICS_ADMIN' || role === 'SYS_ADMIN')
+  currentUserRoles.value.some((role: string) => role === 'LOGISTICS_ADMIN' || role === 'SYS_ADMIN')
 )
 
 async function loadRecords() {
@@ -104,6 +108,25 @@ async function submitTransfer() {
   await refresh()
 }
 
+async function redispatchRework() {
+  if (!order.value) return
+  await ElMessageBox.confirm('确认将该返修工单重新入队并按当前策略派单？', '返修重新派单', { type: 'warning' })
+  reworkDispatchLoading.value = true
+  try {
+    const result = await redispatchAfterRework(order.value.id, order.value.version)
+    if (result.assigned) {
+      ElMessage.success(`已重新派单给维修人员 #${result.workerId}`)
+    } else if (result.outcome === 'NO_CANDIDATE') {
+      ElMessage.warning('暂无合格候选人，工单已回到待派单，请人工派单')
+    } else {
+      ElMessage.warning(`重新派单未完成：${result.outcome}`)
+    }
+    await refresh()
+  } finally {
+    reworkDispatchLoading.value = false
+  }
+}
+
 onMounted(refresh)
 </script>
 
@@ -150,6 +173,12 @@ onMounted(refresh)
         <el-button v-if="order.status === 'PENDING_REVIEW'" type="warning" plain @click="router.push('/m2/review')">前往审核</el-button>
         <el-button v-if="order.status === 'TO_ASSIGN'" type="primary" @click="router.push('/m2/dispatch')">前往派单</el-button>
         <el-button v-if="order.status === 'PROCESSING'" type="warning" plain @click="transferVisible = true">管理员转派</el-button>
+        <el-button
+          v-if="isAdmin && order.status === 'REWORK'"
+          type="primary"
+          :loading="reworkDispatchLoading"
+          @click="redispatchRework"
+        >返修重新派单</el-button>
       </div>
     </el-card>
 
@@ -160,8 +189,8 @@ onMounted(refresh)
       :version="order.version"
       :repair-round="order.repairRound"
       :reporter-id="order.reporterId"
-      :current-user-id="devCurrentUser.userId"
-      :current-user-roles="devCurrentUser.roles"
+      :current-user-id="currentUserId"
+      :current-user-roles="currentUserRoles"
       @state-changed="refresh"
     />
 

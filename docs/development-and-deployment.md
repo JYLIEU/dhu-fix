@@ -32,6 +32,8 @@
 6. `02_workorder.sql`：M2 工单、流转、附件关联、派单记录、派单配置、幂等命令与维修人员档案；依赖 01/01b/01c。
 7. `03_inventory.sql` → `03b_maintenance.sql`：后者文件头明确要求前者已执行。
 8. `04_quality.sql`：质量、通知、SLA和审计；文件头仍标记草案，部署前须核对成员冻结情况。
+9. `05_order_phase_sla.sql`：M2 工单阶段 SLA 快照表 `order_phase_sla`，用于历史阶段达标率与规则版本追溯；依赖 `02_workorder.sql`。
+10. `06_dispatch_command_expected_version.sql`：为 `dispatch_command` 追加 `expected_version`，支持同一命令标识携带不同参数的拒绝，依赖 `02_workorder.sql`。
 
 M2 建表迁移已在 `feature/m2-dispatch` 合并 `origin/main` 后纳入仓库；仅当该分支已合入时才可按上述顺序执行。`02*`、`03*`和`04*`属于其他成员，须由其确认，不擅自代替他们改变迁移或初始化业务数据。部分脚本没有IF NOT EXISTS，重复运行可能失败，不能用错误忽略方式冒充已应用。
 

@@ -77,11 +77,27 @@ CREATE TABLE IF NOT EXISTS dispatch_config (
 CREATE TABLE IF NOT EXISTS dispatch_command (
     command_id VARCHAR(128) PRIMARY KEY,
     order_id BIGINT NOT NULL,
+    expected_version BIGINT,
     outcome VARCHAR(32) NOT NULL,
     result_worker_id BIGINT,
     result_version BIGINT,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+-- 阶段 SLA 快照（05_order_phase_sla.sql 的 H2 对应结构）
+CREATE TABLE IF NOT EXISTS order_phase_sla (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    order_id BIGINT NOT NULL,
+    repair_round INT NOT NULL,
+    phase VARCHAR(32) NOT NULL,
+    phase_started_at TIMESTAMP(3) NOT NULL,
+    phase_ended_at TIMESTAMP(3),
+    deadline TIMESTAMP(3),
+    rule_version BIGINT,
+    created_at TIMESTAMP(3) NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_phase_sla_order ON order_phase_sla (order_id, id);
 
 -- 维修人员技能/区域/容量投影（M1 权威表，此处仅为 M2 调度测试提供最小可查询结构）
 ALTER TABLE worker_profile ADD COLUMN IF NOT EXISTS category_id BIGINT;

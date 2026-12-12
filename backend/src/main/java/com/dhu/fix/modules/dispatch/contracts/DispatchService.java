@@ -27,9 +27,17 @@ public interface DispatchService {
 
     /**
      * 超时重派（M4 SLA 定时任务调用）。
-     * commandId 为稳定命令标识，重复投递直接返回首次结果，避免重复重派（M2-C 契约）。
+     * commandId 为稳定命令标识，同一命令同一参数重复投递直接返回首次结果；
+     * 同一命令标识携带不同工单或不同期望版本时拒绝（409），避免误重派（M2-E 契约）。
      */
     DispatchResult reassignExpired(long orderId, long expectedVersion, String commandId, Actor actor);
+
+    /**
+     * 返修重新派单（M4-01-D2 / M2-A）：仅返修（REWORK）状态可用。
+     * 释放原维修人员容量后在同一事务内重新入队并立即分配，维修轮次沿用 REQUEST_REWORK 的递增结果。
+     * commandId 语义与 {@link #reassignExpired} 一致。
+     */
+    DispatchResult redispatchAfterRework(long orderId, long expectedVersion, String commandId, Actor actor);
 
     /**
      * 抢单大厅：返回当前待派单工单，仅维修人员可见，不含报修人身份信息。

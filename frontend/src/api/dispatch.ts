@@ -78,6 +78,15 @@ export function transferOrder(orderId: number, expectedVersion: number, targetWo
   })
 }
 
+/** 返修重新派单（M2-A）：仅 REWORK 状态可用，commandId 可选用于幂等重放 */
+export function redispatchAfterRework(orderId: number, expectedVersion: number, commandId?: string) {
+  return request<DispatchResult>({
+    url: `/orders/${orderId}/redispatch`,
+    method: 'post',
+    data: { expectedVersion, commandId }
+  })
+}
+
 export function listCandidates(categoryId: number, locationId: number) {  return request<WorkerCandidate[]>({
     url: '/dispatch/candidates',
     method: 'get',

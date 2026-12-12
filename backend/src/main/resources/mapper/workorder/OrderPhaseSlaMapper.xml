@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dhu.fix.modules.workorder.mapper.OrderPhaseSlaMapper">
+
+    <resultMap id="OrderPhaseSlaMap" type="com.dhu.fix.modules.workorder.entity.OrderPhaseSla">
+        <id property="id" column="id"/>
+        <result property="orderId" column="order_id"/>
+        <result property="repairRound" column="repair_round"/>
+        <result property="phase" column="phase"/>
+        <result property="phaseStartedAt" column="phase_started_at"/>
+        <result property="phaseEndedAt" column="phase_ended_at"/>
+        <result property="deadline" column="deadline"/>
+        <result property="ruleVersion" column="rule_version"/>
+        <result property="createdAt" column="created_at"/>
+    </resultMap>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO order_phase_sla (
+            order_id, repair_round, phase, phase_started_at, phase_ended_at, deadline, rule_version, created_at
+        ) VALUES (
+            #{orderId}, #{repairRound}, #{phase}, #{phaseStartedAt}, #{phaseEndedAt}, #{deadline},
+            #{ruleVersion}, #{createdAt}
+        )
+    </insert>
+
+    <update id="closeOpenPhase">
+        UPDATE order_phase_sla
+        SET phase_ended_at = #{endedAt}
+        WHERE order_id = #{orderId}
+          AND phase_ended_at IS NULL
+    </update>
+
+    <select id="selectByOrderId" resultMap="OrderPhaseSlaMap">
+        SELECT id, order_id, repair_round, phase, phase_started_at, phase_ended_at, deadline, rule_version, created_at
+        FROM order_phase_sla
+        WHERE order_id = #{orderId}
+        ORDER BY id ASC
+    </select>
+</mapper>
