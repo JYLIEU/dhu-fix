@@ -28,9 +28,10 @@
 2. `01b_dictionary.sql`：位置、故障类别。
 3. `01c_worker_directory.sql`：维修档案、技能和区域；先具备账号及字典。
 4. `01d_file_metadata.sql`：文件元数据。
-5. `02_workorder.sql`：M2 工单、流转、附件关联、派单记录、派单配置、幂等命令与维修人员档案；依赖 01/01b/01c。
-6. `03_inventory.sql` → `03b_maintenance.sql`：后者文件头明确要求前者已执行。
-7. `04_quality.sql`：质量、通知、SLA和审计；文件头仍标记草案，部署前须核对成员冻结情况。
+5. `01e_worker_profile_m2_compat.sql`：把 `worker_profile` 扩展为 M1/M2 并集列（`base_location_id`、`created_at`、`updated_at` + `category_id`、`location_id`、`proficiency`）。必须在 01c 之后、02 之前执行，否则 01c 与 02 的同名建表定义只能二选一。
+6. `02_workorder.sql`：M2 工单、流转、附件关联、派单记录、派单配置、幂等命令与维修人员档案；依赖 01/01b/01c。
+7. `03_inventory.sql` → `03b_maintenance.sql`：后者文件头明确要求前者已执行。
+8. `04_quality.sql`：质量、通知、SLA和审计；文件头仍标记草案，部署前须核对成员冻结情况。
 
 M2 建表迁移已在 `feature/m2-dispatch` 合并 `origin/main` 后纳入仓库；仅当该分支已合入时才可按上述顺序执行。`02*`、`03*`和`04*`属于其他成员，须由其确认，不擅自代替他们改变迁移或初始化业务数据。部分脚本没有IF NOT EXISTS，重复运行可能失败，不能用错误忽略方式冒充已应用。
 
