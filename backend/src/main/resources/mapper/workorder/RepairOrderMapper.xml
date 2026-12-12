@@ -76,6 +76,7 @@
         o.sla_rule_version,
         o.phase_started_at,
         o.deadline,
+        o.consecutive_timeout_reassigns,
         o.completed_at,
         o.created_at,
         o.updated_at
@@ -263,4 +264,20 @@
             </otherwise>
         </choose>
     </select>
+
+    <!-- 历史校区回填：仅取 id 与 location_id，campus_id 为空且有地点的工单 -->
+    <select id="selectOrdersWithoutCampus" resultMap="RepairOrderMap">
+        SELECT o.id, o.location_id
+        FROM repair_order o
+        WHERE o.campus_id IS NULL
+          AND o.location_id IS NOT NULL
+        ORDER BY o.id ASC
+    </select>
+
+    <update id="updateCampusIdIfNull">
+        UPDATE repair_order
+        SET campus_id = #{campusId}
+        WHERE id = #{id}
+          AND campus_id IS NULL
+    </update>
 </mapper>

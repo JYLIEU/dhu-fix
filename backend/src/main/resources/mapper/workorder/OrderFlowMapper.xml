@@ -76,4 +76,11 @@
         ORDER BY f.id ASC
         LIMIT #{limit}
     </select>
+
+    <update id="updateCampusIdByOrderIdIfNull">
+        UPDATE order_flow
+        SET campus_id = #{campusId}
+        WHERE order_id = #{orderId}
+          AND campus_id IS NULL
+    </update>
 </mapper>

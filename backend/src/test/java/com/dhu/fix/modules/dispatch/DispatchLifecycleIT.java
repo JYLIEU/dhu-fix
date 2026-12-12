@@ -203,6 +203,37 @@ class DispatchLifecycleIT {
         assertEquals("ASSIGNED", replay.outcome());
     }
 
+    @Test
+    void consecutiveTimeoutReassignsShouldAccumulateAndCapAtMaxRetryExceeded() {
+        long workerId = insertWorker(710L, 1);
+        insertWorker(711L, 0);
+        Instant past = Instant.now(clock).minusSeconds(60);
+
+        // 预置连续超时重派次数为 1，验证 mapper 能读回该列并在重派时累计到上限
+        long orderId = insertOrderWithCounter("WX-TIMEOUT-CAP", "ASSIGNED", 1, workerId, 3L, past, 1);
+
+        DispatchResult first = dispatchService.reassignExpired(orderId, 3L, "cmd-to-cap-1", SYSTEM);
+        assertTrue(first.assigned());
+        assertEquals(2, jdbc.queryForObject(
+                "SELECT consecutive_timeout_reassigns FROM repair_order WHERE id = ?", Integer.class, orderId),
+                "超时重派后计数器必须从 1 累计到 2，证明 OrderColumns 读回了 consecutive_timeout_reassigns");
+
+        // 重派后 deadline 被重置，手动置回过去时间以触发真正超时
+        long versionAfter = jdbc.queryForObject("SELECT version FROM repair_order WHERE id = ?", Long.class, orderId);
+        jdbc.update("UPDATE repair_order SET deadline = ? WHERE id = ?", Timestamp.from(past), orderId);
+
+        DispatchResult capped = dispatchService.reassignExpired(orderId, versionAfter, "cmd-to-cap-2", SYSTEM);
+        assertEquals("MAX_RETRY_EXCEEDED", capped.outcome(),
+                "连续超时重派达到上限后必须返回 MAX_RETRY_EXCEEDED");
+        assertEquals(2, jdbc.queryForObject(
+                "SELECT consecutive_timeout_reassigns FROM repair_order WHERE id = ?", Integer.class, orderId),
+                "达到上限后计数器不得继续递增");
+        assertEquals("ASSIGNED", statusOf(orderId), "达到上限后工单状态不得变更");
+        assertEquals(2, jdbc.queryForObject(
+                "SELECT COUNT(1) FROM order_flow WHERE order_id = ?", Integer.class, orderId),
+                "达到上限后不得写入新的流转记录（保持首次重派的 2 条）");
+    }
+
     // ---------------------------------------------------------------- M2-C
 
     @Test
@@ -244,6 +275,14 @@ class DispatchLifecycleIT {
                 phaseStartedAt == null ? null : Timestamp.from(phaseStartedAt),
                 deadline == null ? null : Timestamp.from(deadline));
         return jdbc.queryForObject("SELECT id FROM repair_order WHERE order_no = ?", Long.class, orderNo);
+    }
+
+    private long insertOrderWithCounter(String orderNo, String status, int round, Long workerId, long version,
+                                        Instant deadline, int consecutiveTimeoutReassigns) {
+        long orderId = insertOrder(orderNo, status, round, workerId, version, null, deadline);
+        jdbc.update("UPDATE repair_order SET consecutive_timeout_reassigns = ? WHERE id = ?",
+                consecutiveTimeoutReassigns, orderId);
+        return orderId;
     }
 
     private int activeCount(long workerId) {

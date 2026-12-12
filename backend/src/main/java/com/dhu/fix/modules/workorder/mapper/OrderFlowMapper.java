@@ -28,4 +28,7 @@ public interface OrderFlowMapper {
     /** 按 id 游标顺序批量拉取，供停机补扫重建通知。 */
     List<OrderFlowView> listFlowsAfter(@Param("scanFrom") long scanFrom,
                                        @Param("limit") int limit);
+
+    /** 历史校区回填：按工单补齐流转记录的 campus_id（仅空值行）。 */
+    int updateCampusIdByOrderIdIfNull(@Param("orderId") long orderId, @Param("campusId") long campusId);
 }

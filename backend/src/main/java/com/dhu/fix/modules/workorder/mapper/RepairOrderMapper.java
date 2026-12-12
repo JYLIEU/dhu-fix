@@ -81,4 +81,10 @@ public interface RepairOrderMapper {
 
     /** 抢单大厅：待派单工单，按优先级从高到低、同优先级按创建时间升序。 */
     List<RepairOrder> selectClaimable(@Param("limit") int limit);
+
+    /** 历史校区回填：取所有 campus_id 为空且有 location_id 的工单（仅 id 与 location_id）。 */
+    List<RepairOrder> selectOrdersWithoutCampus();
+
+    /** 仅当 campus_id 仍为空时回填，保证幂等。 */
+    int updateCampusIdIfNull(@Param("id") long id, @Param("campusId") long campusId);
 }
