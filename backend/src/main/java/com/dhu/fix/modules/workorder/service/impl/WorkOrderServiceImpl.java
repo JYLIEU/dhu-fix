@@ -20,6 +20,7 @@ import com.dhu.fix.modules.workorder.mapper.OrderAttachmentMapper;
 import com.dhu.fix.modules.workorder.mapper.RepairOrderMapper;
 import com.dhu.fix.modules.workorder.service.OrderStateWriter;
 import com.dhu.fix.modules.workorder.service.WorkOrderCommandService;
+import com.dhu.fix.modules.workorder.spi.CampusResolverPort;
 import com.dhu.fix.modules.workorder.spi.SlaDeadlinePort;
 import com.dhu.fix.modules.workorder.state.WorkOrderStateMachine;
 import org.springframework.stereotype.Service;
@@ -57,6 +58,7 @@ public class WorkOrderServiceImpl implements WorkOrderService, WorkOrderCommandS
     private final OrderStateWriter orderStateWriter;
     private final WorkerDirectoryPort workerDirectoryPort;
     private final SlaDeadlinePort slaDeadlinePort;
+    private final CampusResolverPort campusResolverPort;
     private final Clock clock;
 
     public WorkOrderServiceImpl(RepairOrderMapper repairOrderMapper,
@@ -64,12 +66,14 @@ public class WorkOrderServiceImpl implements WorkOrderService, WorkOrderCommandS
                                 OrderStateWriter orderStateWriter,
                                 WorkerDirectoryPort workerDirectoryPort,
                                 SlaDeadlinePort slaDeadlinePort,
+                                CampusResolverPort campusResolverPort,
                                 Clock clock) {
         this.repairOrderMapper = repairOrderMapper;
         this.orderAttachmentMapper = orderAttachmentMapper;
         this.orderStateWriter = orderStateWriter;
         this.workerDirectoryPort = workerDirectoryPort;
         this.slaDeadlinePort = slaDeadlinePort;
+        this.campusResolverPort = campusResolverPort;
         this.clock = clock;
     }
 
@@ -97,7 +101,7 @@ public class WorkOrderServiceImpl implements WorkOrderService, WorkOrderCommandS
         order.setWorkerId(null);
         order.setCategoryId(dto.getCategoryId());
         order.setLocationId(dto.getLocationId());
-        order.setCampusId(null);
+        order.setCampusId(campusResolverPort.resolveCampusId(dto.getLocationId()).orElse(null));
         order.setTitle(dto.getTitle().trim());
         order.setDescription(dto.getDescription());
         order.setPriority(priority.name());
