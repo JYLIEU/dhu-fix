@@ -1,0 +1,115 @@
+package com.dhu.fix.modules.maintenance;
+
+import com.dhu.fix.common.contract.Actor;
+import com.dhu.fix.common.contract.RoleCodes;
+import com.dhu.fix.modules.files.contracts.FileInfo;
+import com.dhu.fix.modules.files.service.FileUploadService;
+import com.dhu.fix.modules.maintenance.dto.AcceptOrderDTO;
+import com.dhu.fix.modules.maintenance.dto.CompleteRepairDTO;
+import com.dhu.fix.modules.maintenance.dto.RepairProgressDTO;
+import com.dhu.fix.modules.maintenance.service.MaintenanceService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+
+import java.nio.file.Path;
+import java.util.Base64;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * 维修照片链路端到端集成测试：开启 M1 文件模块（本地磁盘存储），
+ * 与真实的 M2 附件绑定服务联跑（不 mock）。
+ * <p>
+ * 链路：维修员上传图片（M1 FileUploadService 写对象 + 元数据）→
+ * M3 过程登记 / 完成提交携带 fileId → M2 attach 写 order_attachment。
+ * <p>
+ * 本类同时锁定附件类型口径：M2 白名单为 REPORT / REPAIR_BEFORE / REPAIR_AFTER / RESULT，
+ * M3 过程登记用 REPAIR_BEFORE、完成提交用 REPAIR_AFTER。
+ */
+@SpringBootTest(properties = {
+        "dhu-fix.files.enabled=true",
+        "dhu-fix.files.max-pixels=4000000",
+        "dhu-fix.files.unbound-ttl=PT2H"
+})
+@ActiveProfiles("test")
+class MaintenanceAttachmentIT {
+
+    /** 1x1 标准 PNG（含合法 CRC 与 IEND），通过 M1 图片校验。 */
+    private static final byte[] PNG_1X1 = Base64.getDecoder().decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==");
+
+    @TempDir
+    static Path storageRoot;
+
+    @Autowired
+    private FileUploadService fileUploadService;
+    @Autowired
+    private MaintenanceService maintenanceService;
+    @Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbc;
+
+    private final Actor worker101 = new Actor(2001L, Set.of(RoleCodes.WORKER), false);
+
+    @DynamicPropertySource
+    static void registerStorageRoot(DynamicPropertyRegistry registry) {
+        registry.add("dhu-fix.files.root-directory", () -> storageRoot.toAbsolutePath().toString());
+    }
+
+    @BeforeEach
+    void setUp() {
+        jdbc.update("DELETE FROM order_attachment");
+        jdbc.update("DELETE FROM file_metadata");
+        jdbc.update("DELETE FROM repair_record");
+        jdbc.update("DELETE FROM order_flow");
+        jdbc.update("DELETE FROM repair_order");
+        jdbc.update("DELETE FROM worker_profile");
+
+        jdbc.update("INSERT INTO worker_profile (id, user_id, on_duty) VALUES (101, 2001, TRUE)");
+        jdbc.update("INSERT INTO repair_order (id, order_no, reporter_id, worker_id, category_id, location_id, title, priority, status, version, repair_round) "
+                + "VALUES (10, 'WX-20261201-2', 2001, 101, 1, 1, '灯具不亮', 'NORMAL', 'ASSIGNED', 3, 1)");
+    }
+
+    @Test
+    void progressAndCompleteBindPhotosToCurrentRound() {
+        FileInfo before = fileUploadService.upload(
+                new MockMultipartFile("file", "before.png", "image/png", PNG_1X1), worker101);
+        FileInfo after = fileUploadService.upload(
+                new MockMultipartFile("file", "after.png", "image/png", PNG_1X1), worker101);
+
+        maintenanceService.accept(10L, new AcceptOrderDTO(3L), worker101);
+        maintenanceService.saveProgress(10L,
+                new RepairProgressDTO(4L, "INSPECTING", "镇流器损坏", "更换镇流器", List.of(before.fileId())),
+                worker101);
+        maintenanceService.complete(10L, new CompleteRepairDTO(4L, List.of(after.fileId())), worker101);
+
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT order_id, file_id, repair_round, type FROM order_attachment WHERE order_id = 10 ORDER BY id");
+        assertThat(rows).hasSize(2);
+        Map<String, Object> progressRow = rows.get(0);
+        assertThat(progressRow.get("ORDER_ID")).isEqualTo(10L);
+        assertThat(progressRow.get("FILE_ID")).isEqualTo(before.fileId());
+        assertThat(progressRow.get("REPAIR_ROUND")).isEqualTo(1);
+        assertThat(progressRow.get("TYPE")).isEqualTo("REPAIR_BEFORE");
+        Map<String, Object> completeRow = rows.get(1);
+        assertThat(completeRow.get("FILE_ID")).isEqualTo(after.fileId());
+        assertThat(completeRow.get("TYPE")).isEqualTo("REPAIR_AFTER");
+
+        // 附件绑定不应阻断完成，工单照常进入待验收
+        assertThat(jdbc.queryForObject("SELECT status FROM repair_order WHERE id = 10", String.class))
+                .isEqualTo("TO_ACCEPT");
+        // 两份文件元数据均已落库且来自本次上传
+        Long metadataCount = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM file_metadata WHERE owner_id = 2001", Long.class);
+        assertThat(metadataCount).isEqualTo(2L);
+    }
+}

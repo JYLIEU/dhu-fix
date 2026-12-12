@@ -166,7 +166,7 @@ public class MaintenanceServiceImpl implements MaintenanceService {
         if (updated != 1) {
             throw new BusinessException(409, "维修记录已变化，请刷新后重试");
         }
-        attachFiles(orderId, order.getRepairRound(), dto.fileIds(), "REPAIR_PROGRESS", actor);
+        attachFiles(orderId, order.getRepairRound(), dto.fileIds(), "REPAIR_BEFORE", actor);
 
         return new RepairRecordView(record.getId(), record.getRepairRound(), record.getWorkerId(),
                 progress != null ? progress : record.getProgress(),
@@ -201,7 +201,7 @@ public class MaintenanceServiceImpl implements MaintenanceService {
             throw new BusinessException(409, "存在未结算的物料领用，不能提交完成");
         }
 
-        attachFiles(orderId, order.getRepairRound(), dto.fileIds(), "REPAIR_RESULT", actor);
+        attachFiles(orderId, order.getRepairRound(), dto.fileIds(), "REPAIR_AFTER", actor);
 
         int finished = repairRecordMapper.markFinished(record.getId(), Instant.now());
         if (finished != 1) {

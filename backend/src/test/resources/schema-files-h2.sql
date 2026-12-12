@@ -1,5 +1,5 @@
 -- M1-04A 专属内存测试结构，不加载其他模块 Schema。
-CREATE TABLE file_metadata (
+CREATE TABLE IF NOT EXISTS file_metadata (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
     owner_id BIGINT NOT NULL CHECK (owner_id > 0),
     object_key VARCHAR(128) NOT NULL UNIQUE,
