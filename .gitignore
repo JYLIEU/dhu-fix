@@ -21,6 +21,10 @@ frontend/.vite/
 .env
 *.env
 !*.env.example
+.env.local
+.env.*.local
+# Spring Boot 外部配置目录：存放本地数据库凭据，禁止入库
+backend/config/
 
 # -------- 上传文件、日志 --------
 upload/

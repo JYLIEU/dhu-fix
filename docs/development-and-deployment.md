@@ -28,10 +28,11 @@
 2. `01b_dictionary.sql`：位置、故障类别。
 3. `01c_worker_directory.sql`：维修档案、技能和区域；先具备账号及字典。
 4. `01d_file_metadata.sql`：文件元数据。
-5. `03_inventory.sql` → `03b_maintenance.sql`：后者文件头明确要求前者已执行。
-6. `04_quality.sql`：质量、通知、SLA和审计；文件头仍标记草案，部署前须核对成员冻结情况。
+5. `02_workorder.sql`：M2 工单、流转、附件关联、派单记录、派单配置、幂等命令与维修人员档案；依赖 01/01b/01c。
+6. `03_inventory.sql` → `03b_maintenance.sql`：后者文件头明确要求前者已执行。
+7. `04_quality.sql`：质量、通知、SLA和审计；文件头仍标记草案，部署前须核对成员冻结情况。
 
-当前没有M2工单建表迁移，不能声称上述文件足以建立完整工单系统。`03*`和`04*`属于其他成员，须由其确认，不擅自代替他们改变迁移或初始化业务数据。部分脚本没有IF NOT EXISTS，重复运行可能失败，不能用错误忽略方式冒充已应用。
+M2 建表迁移已在 `feature/m2-dispatch` 合并 `origin/main` 后纳入仓库；仅当该分支已合入时才可按上述顺序执行。`02*`、`03*`和`04*`属于其他成员，须由其确认，不擅自代替他们改变迁移或初始化业务数据。部分脚本没有IF NOT EXISTS，重复运行可能失败，不能用错误忽略方式冒充已应用。
 
 已执行情况应结合部署记录和只读结构查询核对，不只看应用能否启动：
 
@@ -77,6 +78,8 @@ Set-Location 'D:\DHU-FIX\backend'
 
 标准Spring属性也可通过进程环境变量或命令行配置，例如`SPRING_DATASOURCE_URL`。当前开发JDBC URL使用`useSSL=false`，不能据此宣称已满足生产TLS配置；生产由部署方配置加密连接及网络边界，不打印含敏感参数的URL。
 
+M2 派单的分布式锁依赖 Redis；没有 Redis 的受控开发环境可设置 Spring 属性 `dhu-fix.dispatch.redis-lock.enabled=false`，抢锁接口按未启用处理（`OrderLockServiceTest` 覆盖该开关）。
+
 M4定时任务默认启用；无需后台任务的受控开发运行可设置Spring属性`dhu-fix.m4.scheduling.enabled=false`（例如IDEA程序参数）。本批专属测试明确关闭该调度，不改变其业务实现。
 
 启动时先初始化Spring、安全链及Mapper，再执行只读数据库连接检查；失败则启动中止。Hikari也可能提前报告配置或连接故障。不要通过忽略数据库/JWT错误让应用“成功启动”。
@@ -116,7 +119,7 @@ VITE_变量会进入浏览器构建，不可放密钥。M4 API存在VITE_USE_MOC
 
 JSON成功体为`{code:200,message:"操作成功",data:...}`；分页data为`{records,total,page,size}`。当前错误为`{code,message,data:null}`，使用真实HTTP状态（400/401/403/404/406/409/413/415/429/500/503等）；traceId全链路尚待G1确认，不能宣称错误必有traceId。CSV下载保留二进制响应。
 
-本批H2启动环境文件模块关闭时，扫描53个HTTP操作、46条路径，并与运行时映射逐项比对。文件模块关闭时不会虚构上传接口；正确启用后才会扫描真实FileController。M2只有契约而没有Controller的方法不会被列为可调用HTTP接口。无需为了文档启动Redis或其他文件存储服务。
+本批H2启动环境文件模块关闭时，扫描53个HTTP操作、46条路径，并与运行时映射逐项比对。文件模块关闭时不会虚构上传接口；正确启用后才会扫描真实FileController。M2 合入后其 Controller 随 `/api/**` 一并扫描；未合入的分支上只有契约的方法不会被列为可调用HTTP接口。无需为了文档启动Redis或其他文件存储服务。
 
 ## 健康检查与启动验证
 

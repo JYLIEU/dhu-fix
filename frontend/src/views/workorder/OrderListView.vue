@@ -1,0 +1,132 @@
+<script setup lang="ts">
+import { onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { listOrders, type OrderView } from '@/api/orders'
+import { formatTime, priorityText, statusTag, statusText } from '@/utils/m2Formatters'
+
+const router = useRouter()
+const loading = ref(false)
+const orders = ref<OrderView[]>([])
+const total = ref(0)
+const page = ref(1)
+const size = ref(10)
+const filters = reactive({ status: '', priority: '', categoryId: undefined as number | undefined, keyword: '' })
+
+async function load() {
+  loading.value = true
+  try {
+    const result = await listOrders({
+      status: filters.status || undefined,
+      priority: filters.priority || undefined,
+      categoryId: filters.categoryId,
+      keyword: filters.keyword || undefined,
+      page: page.value,
+      size: size.value
+    })
+    orders.value = result.records
+    total.value = result.total
+  } finally {
+    loading.value = false
+  }
+}
+
+function search() {
+  page.value = 1
+  load()
+}
+
+function reset() {
+  filters.status = ''
+  filters.priority = ''
+  filters.categoryId = undefined
+  filters.keyword = ''
+  search()
+}
+
+function openDetail(row: OrderView) {
+  router.push({ name: 'm2-order-detail', params: { orderId: row.id } })
+}
+
+onMounted(load)
+</script>
+
+<template>
+  <el-card shadow="never">
+    <div class="toolbar">
+      <el-select v-model="filters.status" placeholder="全部状态" clearable style="width: 150px">
+        <el-option label="待审核" value="PENDING_REVIEW" />
+        <el-option label="待补充资料" value="NEED_INFO" />
+        <el-option label="待派单" value="TO_ASSIGN" />
+        <el-option label="待接单" value="ASSIGNED" />
+        <el-option label="维修中" value="PROCESSING" />
+        <el-option label="待验收" value="TO_ACCEPT" />
+        <el-option label="待返修" value="REWORK" />
+        <el-option label="已完成" value="COMPLETED" />
+        <el-option label="已撤销" value="CANCELLED" />
+        <el-option label="已驳回" value="REJECTED" />
+      </el-select>
+      <el-select v-model="filters.priority" placeholder="全部优先级" clearable style="width: 130px">
+        <el-option label="低" value="LOW" />
+        <el-option label="普通" value="NORMAL" />
+        <el-option label="紧急" value="HIGH" />
+        <el-option label="特急" value="URGENT" />
+      </el-select>
+      <el-input-number v-model="filters.categoryId" :min="1" placeholder="类别ID" controls-position="right" />
+      <el-input v-model="filters.keyword" placeholder="工单号 / 标题" clearable style="width: 200px" @keyup.enter="search" />
+      <el-button type="primary" @click="search">查询</el-button>
+      <el-button @click="reset">重置</el-button>
+      <el-button type="primary" plain @click="router.push('/m2/orders/create')">新建报修</el-button>
+    </div>
+
+    <el-table v-loading="loading" :data="orders" border @row-dblclick="openDetail">
+      <el-table-column prop="orderNo" label="工单号" min-width="190" />
+      <el-table-column prop="title" label="故障标题" min-width="180" show-overflow-tooltip />
+      <el-table-column label="优先级" width="90">
+        <template #default="{ row }">{{ priorityText(row.priority) }}</template>
+      </el-table-column>
+      <el-table-column label="状态" width="110">
+        <template #default="{ row }">
+          <el-tag :type="statusTag(row.status)">{{ statusText(row.status) }}</el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column prop="repairRound" label="轮次" width="70" />
+      <el-table-column prop="workerId" label="维修人员" width="100">
+        <template #default="{ row }">{{ row.workerId ?? '-' }}</template>
+      </el-table-column>
+      <el-table-column label="SLA 截止" min-width="165">
+        <template #default="{ row }">{{ formatTime(row.deadline) }}</template>
+      </el-table-column>
+      <el-table-column label="创建时间" min-width="165">
+        <template #default="{ row }">{{ formatTime(row.createdAt) }}</template>
+      </el-table-column>
+      <el-table-column label="操作" width="100" fixed="right">
+        <template #default="{ row }">
+          <el-button size="small" type="primary" plain @click="openDetail(row)">详情</el-button>
+        </template>
+      </el-table-column>
+    </el-table>
+
+    <el-pagination
+      v-model:current-page="page"
+      v-model:page-size="size"
+      class="pager"
+      layout="total, prev, pager, next"
+      :total="total"
+      @current-change="load"
+    />
+  </el-card>
+</template>
+
+<style scoped>
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.pager {
+  margin-top: 16px;
+  justify-content: flex-end;
+}
+</style>

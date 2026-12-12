@@ -1,0 +1,275 @@
+package com.dhu.fix.modules.workorder.service.impl;
+
+import com.dhu.fix.common.contract.Actor;
+import com.dhu.fix.common.contract.OrderAction;
+import com.dhu.fix.common.contract.OrderSnapshot;
+import com.dhu.fix.common.contract.RoleCodes;
+import com.dhu.fix.common.contract.RoleGuard;
+import com.dhu.fix.common.contract.TransitionCommand;
+import com.dhu.fix.common.exception.BusinessException;
+import com.dhu.fix.modules.audit.annotation.OperationLog;
+import com.dhu.fix.modules.dispatch.spi.WorkerDirectoryPort;
+import com.dhu.fix.modules.workorder.contracts.WorkOrderService;
+import com.dhu.fix.modules.workorder.dto.CreateOrderDTO;
+import com.dhu.fix.modules.workorder.entity.OrderAttachment;
+import com.dhu.fix.modules.workorder.entity.RepairOrder;
+import com.dhu.fix.modules.workorder.enums.OrderStatus;
+import com.dhu.fix.modules.workorder.enums.Priority;
+import com.dhu.fix.modules.workorder.mapper.OrderAttachmentMapper;
+import com.dhu.fix.modules.workorder.mapper.RepairOrderMapper;
+import com.dhu.fix.modules.workorder.service.OrderStateWriter;
+import com.dhu.fix.modules.workorder.service.WorkOrderCommandService;
+import com.dhu.fix.modules.workorder.spi.SlaDeadlinePort;
+import com.dhu.fix.modules.workorder.state.WorkOrderStateMachine;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * 工单状态机执行入口。所有跨模块状态写入都必须经过本服务。
+ */
+@Service
+public class WorkOrderServiceImpl implements WorkOrderService, WorkOrderCommandService {
+
+    private static final DateTimeFormatter ORDER_DATE = DateTimeFormatter.ofPattern("yyyyMMdd")
+            .withZone(ZoneOffset.UTC);
+
+    /** M4 SlaRuleService 仅支持的 SLA 阶段。 */
+    private static final String PHASE_ACCEPT = "ACCEPT";
+    private static final String PHASE_REPAIR = "REPAIR";
+
+    /** 必须经 DispatchService 进入的分配类动作，公开状态接口拒绝执行。 */
+    private static final Set<OrderAction> DISPATCH_ONLY_ACTIONS = Set.of(
+            OrderAction.ASSIGN, OrderAction.CLAIM, OrderAction.TRANSFER,
+            OrderAction.REQUEUE_REWORK, OrderAction.REQUEUE_TIMEOUT);
+
+    private final RepairOrderMapper repairOrderMapper;
+    private final OrderAttachmentMapper orderAttachmentMapper;
+    private final OrderStateWriter orderStateWriter;
+    private final WorkerDirectoryPort workerDirectoryPort;
+    private final SlaDeadlinePort slaDeadlinePort;
+    private final Clock clock;
+
+    public WorkOrderServiceImpl(RepairOrderMapper repairOrderMapper,
+                                OrderAttachmentMapper orderAttachmentMapper,
+                                OrderStateWriter orderStateWriter,
+                                WorkerDirectoryPort workerDirectoryPort,
+                                SlaDeadlinePort slaDeadlinePort,
+                                Clock clock) {
+        this.repairOrderMapper = repairOrderMapper;
+        this.orderAttachmentMapper = orderAttachmentMapper;
+        this.orderStateWriter = orderStateWriter;
+        this.workerDirectoryPort = workerDirectoryPort;
+        this.slaDeadlinePort = slaDeadlinePort;
+        this.clock = clock;
+    }
+
+    /**
+     * 在线报修。幂等键 (reporter_id, request_key) 命中时直接返回已存在工单，不重复创建。
+     */
+    @Override
+    @OperationLog(action = "ORDER_CREATE", targetType = "REPAIR_ORDER")
+    @Transactional(rollbackFor = Exception.class)
+    public OrderSnapshot create(CreateOrderDTO dto, Actor actor) {
+        requireReporter(actor);
+        String requestKey = normalizeRequestKey(dto.getRequestKey());
+        if (requestKey != null) {
+            RepairOrder existing = repairOrderMapper.selectByReporterAndRequestKey(actor.userId(), requestKey);
+            if (existing != null) {
+                return OrderStateWriter.toSnapshot(existing);
+            }
+        }
+
+        Instant now = Instant.now(clock);
+        Priority priority = Priority.of(dto.getPriority());
+        RepairOrder order = new RepairOrder();
+        order.setOrderNo(generateOrderNo(now));
+        order.setReporterId(actor.userId());
+        order.setWorkerId(null);
+        order.setCategoryId(dto.getCategoryId());
+        order.setLocationId(dto.getLocationId());
+        order.setCampusId(null);
+        order.setTitle(dto.getTitle().trim());
+        order.setDescription(dto.getDescription());
+        order.setPriority(priority.name());
+        order.setStatus(OrderStatus.PENDING_REVIEW.name());
+        order.setVersion(0L);
+        order.setRepairRound(1);
+        order.setPhaseStartedAt(now);
+        order.setDeadline(null);
+        order.setConsecutiveTimeoutReassigns(0);
+        order.setRequestKey(requestKey);
+        order.setCreatedAt(now);
+        order.setUpdatedAt(now);
+        repairOrderMapper.insert(order);
+
+        List<Long> fileIds = dto.getFileIds();
+        if (fileIds != null) {
+            for (Long fileId : fileIds) {
+                if (fileId == null || orderAttachmentMapper.countByOrderFileType(order.getId(), fileId, "REPORT") > 0) {
+                    continue;
+                }
+                OrderAttachment attachment = new OrderAttachment();
+                attachment.setOrderId(order.getId());
+                attachment.setFileId(fileId);
+                attachment.setRepairRound(1);
+                attachment.setType("REPORT");
+                attachment.setCreatedAt(now);
+                orderAttachmentMapper.insert(attachment);
+            }
+        }
+        return OrderStateWriter.toSnapshot(order);
+    }
+
+    @Override
+    @OperationLog(action = "ORDER_TRANSITION", targetType = "REPAIR_ORDER", targetIdSpel = "#cmd.orderId()")
+    @Transactional(rollbackFor = Exception.class)
+    public OrderSnapshot transition(TransitionCommand cmd, Actor actor) {
+        if (cmd.action() == null) {
+            throw new BusinessException(400, "状态动作不能为空");
+        }
+        if (DISPATCH_ONLY_ACTIONS.contains(cmd.action())) {
+            throw new BusinessException(409, "分配类动作必须通过调度服务执行，不得绕过调度事务");
+        }
+
+        RepairOrder order = repairOrderMapper.selectByIdForUpdate(cmd.orderId());
+        if (order == null) {
+            throw new BusinessException(404, "工单不存在");
+        }
+        OrderStatus current = OrderStatus.of(order.getStatus());
+        OrderStatus target = WorkOrderStateMachine.target(current, cmd.action());
+        authorizeTransition(cmd.action(), order, actor);
+        requireVersion(order, cmd.expectedVersion());
+
+        Instant now = Instant.now(clock);
+        String reason = trimToNull(cmd.reason());
+        int round = order.getRepairRound() == null ? 1 : order.getRepairRound();
+        int consecutive = order.getConsecutiveTimeoutReassigns() == null ? 0 : order.getConsecutiveTimeoutReassigns();
+        Long workerId = order.getWorkerId();
+        Instant phaseStartedAt = now;
+        Instant deadline = null;
+
+        switch (cmd.action()) {
+            case ACCEPT -> {
+                consecutive = 0;
+                deadline = slaDeadlinePort.resolveDeadline(order.getPriority(), PHASE_REPAIR, now);
+            }
+            case DECLINE -> {
+                workerId = null;
+                consecutive = consecutive + 1;
+                phaseStartedAt = now;
+            }
+            case COMPLETE_REPAIR -> deadline = null;
+            case REQUEST_REWORK -> {
+                round = round + 1;
+                consecutive = 0;
+            }
+            case REQUEUE_REWORK -> {
+                workerId = null;
+                deadline = slaDeadlinePort.resolveDeadline(order.getPriority(), PHASE_ACCEPT, now);
+            }
+            case REVIEW_APPROVE -> deadline = slaDeadlinePort.resolveDeadline(order.getPriority(), PHASE_ACCEPT, now);
+            default -> {
+                // 其余动作不改变截止时间语义
+            }
+        }
+
+        order.setRepairRound(round);
+        RepairOrder updated = orderStateWriter.apply(order, target, cmd.action(), actor, reason,
+                workerId, phaseStartedAt, deadline, consecutive);
+        return OrderStateWriter.toSnapshot(updated);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public OrderSnapshot lockForBusiness(long orderId, Actor actor) {
+        RepairOrder order = repairOrderMapper.selectByIdForUpdate(orderId);
+        if (order == null) {
+            throw new BusinessException(404, "工单不存在");
+        }
+        requireVisibleOrder(order, actor);
+        return OrderStateWriter.toSnapshot(order);
+    }
+
+    private void authorizeTransition(OrderAction action, RepairOrder order, Actor actor) {
+        switch (action) {
+            case REVIEW_APPROVE, REVIEW_REJECT, REQUEST_INFO, REQUEUE_REWORK -> RoleGuard.requireAdmin(actor);
+            case RESUBMIT, CANCEL, ACCEPT_RESULT, REQUEST_REWORK -> {
+                if (actor == null || actor.userId() == null || !actor.userId().equals(order.getReporterId())) {
+                    throw new BusinessException(403, "仅报修人本人可执行该操作");
+                }
+            }
+            case ACCEPT, DECLINE, COMPLETE_REPAIR -> {
+                RoleGuard.requireWorker(actor);
+                long workerId = workerDirectoryPort.findWorkerIdByUserId(actor.userId())
+                        .orElseThrow(() -> new BusinessException(403, "当前账号未绑定维修人员档案"));
+                if (!Long.valueOf(workerId).equals(order.getWorkerId())) {
+                    throw new BusinessException(403, "该工单未分配给当前维修人员");
+                }
+            }
+            default -> throw new BusinessException(409, "不支持的工单动作");
+        }
+    }
+
+    private void requireVisibleOrder(RepairOrder order, Actor actor) {
+        if (actor == null || actor.userId() == null) {
+            throw new BusinessException(401, "未认证");
+        }
+        if (actor.system() || RoleGuard.isAdmin(actor)) {
+            return;
+        }
+        if (actor.userId().equals(order.getReporterId())) {
+            return;
+        }
+        if (order.getWorkerId() != null
+                && workerDirectoryPort.findWorkerIdByUserId(actor.userId())
+                        .map(id -> id.equals(order.getWorkerId()))
+                        .orElse(false)) {
+            return;
+        }
+        throw new BusinessException(404, "工单不存在或无权访问");
+    }
+
+    private static void requireVersion(RepairOrder order, long expectedVersion) {
+        if (order.getVersion() == null || order.getVersion() != expectedVersion) {
+            throw new BusinessException(409, "工单版本已变更，请刷新后重试");
+        }
+    }
+
+    private static void requireReporter(Actor actor) {
+        if (actor == null || actor.userId() == null) {
+            throw new BusinessException(401, "未认证");
+        }
+        if (!RoleGuard.hasAny(actor, RoleCodes.REPORTER, RoleCodes.WORKER,
+                RoleCodes.LOGISTICS_ADMIN, RoleCodes.SYS_ADMIN)) {
+            throw new BusinessException(403, "当前账号无报修权限");
+        }
+    }
+
+    private static String normalizeRequestKey(String requestKey) {
+        String trimmed = trimToNull(requestKey);
+        return trimmed;
+    }
+
+    private static String trimToNull(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    /** WX + UTC 日期 + 12 位十六进制全局唯一后缀，不依赖每日非原子计数。 */
+    private static String generateOrderNo(Instant now) {
+        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 12).toUpperCase();
+        return "WX" + ORDER_DATE.format(now) + suffix;
+    }
+}

@@ -1,0 +1,248 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dhu.fix.modules.workorder.mapper.RepairOrderMapper">
+
+    <resultMap id="RepairOrderMap" type="com.dhu.fix.modules.workorder.entity.RepairOrder">
+        <id property="id" column="id"/>
+        <result property="orderNo" column="order_no"/>
+        <result property="reporterId" column="reporter_id"/>
+        <result property="workerId" column="worker_id"/>
+        <result property="categoryId" column="category_id"/>
+        <result property="locationId" column="location_id"/>
+        <result property="campusId" column="campus_id"/>
+        <result property="title" column="title"/>
+        <result property="description" column="description"/>
+        <result property="priority" column="priority"/>
+        <result property="status" column="status"/>
+        <result property="version" column="version"/>
+        <result property="repairRound" column="repair_round"/>
+        <result property="phaseStartedAt" column="phase_started_at"/>
+        <result property="deadline" column="deadline"/>
+        <result property="slaRuleVersion" column="sla_rule_version"/>
+        <result property="consecutiveTimeoutReassigns" column="consecutive_timeout_reassigns"/>
+        <result property="requestKey" column="request_key"/>
+        <result property="reviewReason" column="review_reason"/>
+        <result property="cancelReason" column="cancel_reason"/>
+        <result property="completedAt" column="completed_at"/>
+        <result property="createdAt" column="created_at"/>
+        <result property="updatedAt" column="updated_at"/>
+    </resultMap>
+
+    <resultMap id="OrderViewMap" type="com.dhu.fix.modules.workorder.vo.OrderView">
+        <id property="id" column="id"/>
+        <result property="orderNo" column="order_no"/>
+        <result property="reporterId" column="reporter_id"/>
+        <result property="workerId" column="worker_id"/>
+        <result property="categoryId" column="category_id"/>
+        <result property="locationId" column="location_id"/>
+        <result property="campusId" column="campus_id"/>
+        <result property="title" column="title"/>
+        <result property="description" column="description"/>
+        <result property="priority" column="priority"/>
+        <result property="status" column="status"/>
+        <result property="version" column="version"/>
+        <result property="repairRound" column="repair_round"/>
+        <result property="phaseStartedAt" column="phase_started_at"/>
+        <result property="deadline" column="deadline"/>
+        <result property="completedAt" column="completed_at"/>
+        <result property="createdAt" column="created_at"/>
+        <result property="updatedAt" column="updated_at"/>
+        <!-- 维修人员简要信息：前缀列由 OrderViewColumns 的 worker_profile 联表提供 -->
+        <association property="worker"
+                     javaType="com.dhu.fix.modules.workorder.vo.OrderWorkerBrief"
+                     columnPrefix="wk_">
+            <id property="id" column="id"/>
+            <result property="userId" column="user_id"/>
+            <result property="capacity" column="capacity"/>
+            <result property="activeCount" column="active_count"/>
+        </association>
+    </resultMap>
+
+    <sql id="OrderColumns">
+        o.id,
+        o.order_no,
+        o.reporter_id,
+        o.worker_id,
+        o.category_id,
+        o.location_id,
+        o.campus_id,
+        o.title,
+        o.description,
+        o.priority,
+        o.status,
+        o.version,
+        o.repair_round,
+        o.sla_rule_version,
+        o.phase_started_at,
+        o.deadline,
+        o.completed_at,
+        o.created_at,
+        o.updated_at
+    </sql>
+
+    <!-- 列表/详情投影：在主表列基础上追加维修人员联表列，供 association 的 wk_ 前缀使用 -->
+    <sql id="OrderViewColumns">
+        <include refid="OrderColumns"/>,
+        wk.id           AS wk_id,
+        wk.user_id      AS wk_user_id,
+        wk.capacity     AS wk_capacity,
+        wk.active_count AS wk_active_count
+    </sql>
+
+    <!-- 数据范围条件：服务层已按角色注入 reporterId / workerId，XML 只做拼接不做授权判断 -->
+    <sql id="OrderScopeConditions">
+        <where>
+            <if test="q.reporterId != null">
+                AND o.reporter_id = #{q.reporterId}
+            </if>
+            <if test="q.workerId != null">
+                AND o.worker_id = #{q.workerId}
+            </if>
+            <if test="q.status != null and q.status != ''">
+                AND o.status = #{q.status}
+            </if>
+            <if test="q.categoryId != null">
+                AND o.category_id = #{q.categoryId}
+            </if>
+            <if test="q.priority != null and q.priority != ''">
+                AND o.priority = #{q.priority}
+            </if>
+            <if test="q.keyword != null and q.keyword != ''">
+                AND (o.title LIKE CONCAT('%', #{q.keyword}, '%')
+                     OR o.order_no LIKE CONCAT('%', #{q.keyword}, '%'))
+            </if>
+        </where>
+    </sql>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO repair_order (
+            order_no, reporter_id, worker_id, category_id, location_id, campus_id,
+            title, description, priority, status, version, repair_round, sla_rule_version,
+            phase_started_at, deadline, consecutive_timeout_reassigns,
+            request_key, review_reason, cancel_reason, completed_at, created_at, updated_at
+        ) VALUES (
+            #{orderNo}, #{reporterId}, #{workerId}, #{categoryId}, #{locationId}, #{campusId},
+            #{title}, #{description}, #{priority}, #{status}, #{version}, #{repairRound}, #{slaRuleVersion},
+            #{phaseStartedAt}, #{deadline}, #{consecutiveTimeoutReassigns},
+            #{requestKey}, #{reviewReason}, #{cancelReason}, #{completedAt}, #{createdAt}, #{updatedAt}
+        )
+    </insert>
+
+    <select id="selectById" resultMap="RepairOrderMap">
+        SELECT <include refid="OrderColumns"/>
+        FROM repair_order o
+        WHERE o.id = #{id}
+    </select>
+
+    <select id="selectByIdForUpdate" resultMap="RepairOrderMap">
+        SELECT <include refid="OrderColumns"/>
+        FROM repair_order o
+        WHERE o.id = #{id}
+        FOR UPDATE
+    </select>
+
+    <select id="selectByReporterAndRequestKey" resultMap="RepairOrderMap">
+        SELECT <include refid="OrderColumns"/>
+        FROM repair_order o
+        WHERE o.reporter_id = #{reporterId}
+          AND o.request_key = #{requestKey}
+        LIMIT 1
+    </select>
+
+    <!-- 条件更新：version 不匹配则影响 0 行，调用方必须校验并回滚 -->
+    <update id="updateStatus">
+        UPDATE repair_order
+        SET status = #{status},
+            worker_id = #{workerId},
+            repair_round = #{repairRound},
+            phase_started_at = #{phaseStartedAt},
+            deadline = #{deadline},
+            consecutive_timeout_reassigns = #{consecutiveTimeoutReassigns},
+            review_reason = #{reviewReason},
+            cancel_reason = #{cancelReason},
+            completed_at = #{completedAt},
+            version = version + 1,
+            updated_at = #{updatedAt}
+        WHERE id = #{id}
+          AND version = #{expectedVersion}
+    </update>
+
+    <update id="updateReviewReason">
+        UPDATE repair_order
+        SET review_reason = #{reviewReason},
+            version = version + 1,
+            updated_at = #{updatedAt}
+        WHERE id = #{id}
+          AND version = #{expectedVersion}
+    </update>
+
+    <select id="countByQuery" resultType="long">
+        SELECT COUNT(1)
+        FROM repair_order o
+        <include refid="OrderScopeConditions"/>
+    </select>
+
+    <select id="selectByQuery" resultMap="OrderViewMap">
+        SELECT <include refid="OrderViewColumns"/>
+        FROM repair_order o
+        LEFT JOIN worker_profile wk ON wk.id = o.worker_id
+        <include refid="OrderScopeConditions"/>
+        ORDER BY o.created_at DESC, o.id DESC
+        LIMIT #{size} OFFSET #{offset}
+    </select>
+
+    <select id="selectClaimable" resultMap="RepairOrderMap">
+        SELECT <include refid="OrderColumns"/>
+        FROM repair_order o
+        WHERE o.status = 'TO_ASSIGN'
+        ORDER BY CASE o.priority
+                     WHEN 'URGENT' THEN 1
+                     WHEN 'HIGH' THEN 2
+                     WHEN 'NORMAL' THEN 3
+                     ELSE 4
+                 END,
+                 o.created_at ASC,
+                 o.id ASC
+        LIMIT #{limit}
+    </select>
+
+    <select id="selectViewById" resultMap="OrderViewMap">
+        SELECT <include refid="OrderViewColumns"/>
+        FROM repair_order o
+        LEFT JOIN worker_profile wk ON wk.id = o.worker_id
+        WHERE o.id = #{id}
+    </select>
+
+    <select id="selectRecentOpenByCategoryLocation" resultMap="RepairOrderMap">
+        SELECT <include refid="OrderColumns"/>
+        FROM repair_order o
+        WHERE o.category_id = #{categoryId}
+          AND o.location_id = #{locationId}
+          AND o.status NOT IN ('COMPLETED', 'CANCELLED', 'REJECTED')
+        ORDER BY o.created_at DESC, o.id DESC
+        LIMIT #{limit}
+    </select>
+
+    <select id="selectSlaCandidates" resultMap="RepairOrderMap">
+        SELECT <include refid="OrderColumns"/>
+        FROM repair_order o
+        WHERE o.status = #{status}
+          AND o.deadline IS NOT NULL
+        <if test="deadlineBefore != null">
+            AND o.deadline &lt;= #{deadlineBefore}
+        </if>
+        ORDER BY o.deadline ASC, o.id ASC
+        LIMIT #{size} OFFSET #{offset}
+    </select>
+
+    <select id="countSlaCandidates" resultType="long">
+        SELECT COUNT(1)
+        FROM repair_order o
+        WHERE o.status = #{status}
+          AND o.deadline IS NOT NULL
+        <if test="deadlineBefore != null">
+            AND o.deadline &lt;= #{deadlineBefore}
+        </if>
+    </select>
+</mapper>

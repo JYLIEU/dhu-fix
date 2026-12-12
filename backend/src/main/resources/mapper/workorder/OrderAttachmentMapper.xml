@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dhu.fix.modules.workorder.mapper.OrderAttachmentMapper">
+
+    <resultMap id="OrderAttachmentMap" type="com.dhu.fix.modules.workorder.entity.OrderAttachment">
+        <id property="id" column="id"/>
+        <result property="orderId" column="order_id"/>
+        <result property="fileId" column="file_id"/>
+        <result property="repairRound" column="repair_round"/>
+        <result property="type" column="type"/>
+        <result property="createdAt" column="created_at"/>
+    </resultMap>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO order_attachment (order_id, file_id, repair_round, type, created_at)
+        VALUES (#{orderId}, #{fileId}, #{repairRound}, #{type}, #{createdAt})
+    </insert>
+
+    <select id="countByOrderFileType" resultType="int">
+        SELECT COUNT(1)
+        FROM order_attachment
+        WHERE order_id = #{orderId}
+          AND file_id = #{fileId}
+          AND type = #{type}
+    </select>
+
+    <select id="selectByOrderId" resultMap="OrderAttachmentMap">
+        SELECT id, order_id, file_id, repair_round, type, created_at
+        FROM order_attachment
+        WHERE order_id = #{orderId}
+        ORDER BY repair_round ASC, id ASC
+    </select>
+</mapper>

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dhu.fix.modules.dispatch.mapper.DispatchRecordMapper">
+
+    <resultMap id="DispatchRecordMap" type="com.dhu.fix.modules.dispatch.entity.DispatchRecord">
+        <id property="id" column="id"/>
+        <result property="orderId" column="order_id"/>
+        <result property="requestId" column="request_id"/>
+        <result property="dispatchMode" column="dispatch_mode"/>
+        <result property="strategy" column="strategy"/>
+        <result property="weightsVersion" column="weights_version"/>
+        <result property="candidateCount" column="candidate_count"/>
+        <result property="workerId" column="worker_id"/>
+        <result property="scoreDetail" column="score_detail"/>
+        <result property="outcome" column="outcome"/>
+        <result property="operatorUserId" column="operator_user_id"/>
+        <result property="createdAt" column="created_at"/>
+    </resultMap>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO dispatch_record (
+            order_id, request_id, dispatch_mode, strategy, weights_version, candidate_count,
+            worker_id, score_detail, outcome, operator_user_id, created_at
+        ) VALUES (
+            #{orderId}, #{requestId}, #{dispatchMode}, #{strategy}, #{weightsVersion}, #{candidateCount},
+            #{workerId}, #{scoreDetail}, #{outcome}, #{operatorUserId}, #{createdAt}
+        )
+    </insert>
+
+    <select id="selectByOrderId" resultMap="DispatchRecordMap">
+        SELECT id, order_id, request_id, dispatch_mode, strategy, weights_version, candidate_count,
+               worker_id, score_detail, outcome, operator_user_id, created_at
+        FROM dispatch_record
+        WHERE order_id = #{orderId}
+        ORDER BY id ASC
+    </select>
+</mapper>
