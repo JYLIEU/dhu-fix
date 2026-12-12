@@ -15,6 +15,8 @@ const title = computed(() => (route.meta.title as string | undefined) ?? '维修
         <el-menu-item index="/inventory/materials">物料目录</el-menu-item>
         <el-menu-item index="/inventory/requests">领用与库存</el-menu-item>
         <el-menu-item index="/inventory/stock">入库与流水</el-menu-item>
+        <el-menu-item index="/quality/workbench">验收与评价</el-menu-item>
+        <el-menu-item :index="'/m1?returnTo=' + encodeURIComponent(route.fullPath)">基础服务</el-menu-item>
       </el-menu>
     </el-aside>
     <el-container>
@@ -31,7 +33,7 @@ const title = computed(() => (route.meta.title as string | undefined) ?? '维修
 
 <style scoped>
 .m3-layout {
-  min-height: 100vh;
+  min-height: calc(100vh - 56px);
   background: #f5f7fa;
 }
 

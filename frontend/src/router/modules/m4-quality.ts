@@ -19,13 +19,13 @@ const m4Routes: RouteRecordRaw[] = [
         path: '/notifications',
         name: 'notification-center',
         component: () => import('@/views/notification/NotificationCenter.vue'),
-        meta: { title: '站内消息中心', roles: ['REPORTER', 'WORKER', 'LOGISTICS_ADMIN', 'SYS_ADMIN'] }
+        meta: { title: '我的消息中心', roles: ['REPORTER', 'WORKER', 'LOGISTICS_ADMIN', 'SYS_ADMIN'] }
       },
       {
         path: '/statistics/overview',
         name: 'statistics-overview',
         component: () => import('@/views/analytics/OverviewDashboard.vue'),
-        meta: { title: '数据统计看板', roles: ['LOGISTICS_ADMIN', 'SYS_ADMIN'] }
+        meta: { title: '报修服务总览', roles: ['LOGISTICS_ADMIN', 'SYS_ADMIN'] }
       },
       {
         path: '/statistics/workers',
@@ -37,25 +37,25 @@ const m4Routes: RouteRecordRaw[] = [
         path: '/statistics/materials',
         name: 'statistics-materials',
         component: () => import('@/views/analytics/MaterialCostView.vue'),
-        meta: { title: '物料净成本分析', roles: ['LOGISTICS_ADMIN', 'SYS_ADMIN'] }
+        meta: { title: '物料成本分析', roles: ['LOGISTICS_ADMIN', 'SYS_ADMIN'] }
       },
       {
         path: '/admin/sla-rules',
         name: 'sla-rules',
         component: () => import('@/views/analytics/SlaRuleConfigView.vue'),
-        meta: { title: 'SLA 规则配置', roles: ['LOGISTICS_ADMIN', 'SYS_ADMIN'] }
+        meta: { title: '服务时限标准', roles: ['LOGISTICS_ADMIN', 'SYS_ADMIN'] }
       },
       {
         path: '/admin/sla-events',
         name: 'sla-events',
         component: () => import('@/views/analytics/SlaEventListView.vue'),
-        meta: { title: 'SLA 超时事件追踪', roles: ['LOGISTICS_ADMIN', 'SYS_ADMIN'] }
+        meta: { title: '超时预警与处置', roles: ['LOGISTICS_ADMIN', 'SYS_ADMIN'] }
       },
       {
         path: '/admin/operation-logs',
         name: 'operation-logs',
         component: () => import('@/views/audit/OperationLogView.vue'),
-        meta: { title: 'AOP 操作审计日志', roles: ['SYS_ADMIN'] }
+        meta: { title: '系统操作日志', roles: ['SYS_ADMIN'] }
       }
     ]
   }

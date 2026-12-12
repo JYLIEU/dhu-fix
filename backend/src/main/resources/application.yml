@@ -1,6 +1,16 @@
 server:
   port: ${SERVER_PORT:8080}
 
+# 文档仅在部署方显式启用时提供；生产保持关闭。
+springdoc:
+  api-docs:
+    enabled: ${API_DOCS_ENABLED:false}
+  swagger-ui:
+    enabled: ${API_DOCS_ENABLED:false}
+    persist-authorization: false
+  packages-to-scan: com.dhu.fix
+  paths-to-match: /api/**
+
 spring:
   application:
     name: dhu-fix
@@ -9,12 +19,16 @@ spring:
     username: ${DB_USERNAME:}
     password: ${DB_PASSWORD:}
     driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      connection-timeout: ${DB_CONNECTION_TIMEOUT_MS:3000}
+      validation-timeout: ${DB_VALIDATION_TIMEOUT_MS:2000}
   jackson:
     time-zone: UTC
 
 mybatis-plus:
   mapper-locations: classpath*:/mapper/**/*.xml
   configuration:
+    cache-enabled: true
     map-underscore-to-camel-case: true
   global-config:
     db-config:
@@ -23,6 +37,16 @@ mybatis-plus:
 # M1 认证服务未接入前的本地开发身份，生产必须保持关闭。
 # 由 common/actor/DevActorProvider 读取，不属于生产实现。
 dhu-fix:
+  files:
+    enabled: ${FILE_STORAGE_ENABLED:false}
+    root-directory: ${FILE_STORAGE_ROOT:./var/private-files}
+    max-pixels: ${FILE_MAX_PIXELS:}
+    unbound-ttl: ${FILE_UNBOUND_TTL:}
+  security:
+    jwt:
+      secret: ${JWT_SECRET:}
+      issuer: ${JWT_ISSUER:dhu-fix}
+      access-ttl-seconds: ${JWT_ACCESS_TTL_SECONDS:900}
   dev-actor:
     enabled: ${DEV_ACTOR_ENABLED:false}
     user-id: ${DEV_ACTOR_USER_ID:0}

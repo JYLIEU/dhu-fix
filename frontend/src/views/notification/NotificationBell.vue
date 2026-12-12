@@ -2,7 +2,7 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { getUnreadCount, listNotifications, markNotificationRead, type NotificationItem } from '@/api/notification'
-import { formatShanghaiTime } from '@/utils/m4Formatters'
+import { formatNotificationType, formatShanghaiTime } from '@/utils/m4Formatters'
 
 const router = useRouter()
 const unreadCount = ref(0)
@@ -79,18 +79,18 @@ onBeforeUnmount(() => {
   <el-popover placement="bottom-end" :width="340" trigger="click" @show="loadRecent">
     <template #reference>
       <el-badge :value="unreadCount" :hidden="unreadCount <= 0" :max="99" class="bell-badge">
-        <el-button size="small" plain>站内消息</el-button>
+        <el-button size="small" plain>消息提醒</el-button>
       </el-badge>
     </template>
 
     <div class="bell-popover">
       <div class="popover-header">
-        <strong>最近通知</strong>
+        <strong>最近消息</strong>
         <el-button type="primary" link size="small" @click="router.push('/notifications')">
           查看全部
         </el-button>
       </div>
-      <el-empty v-if="recentItems.length === 0" description="暂无消息" :image-size="48" />
+      <el-empty v-if="recentItems.length === 0" description="暂无最新消息" :image-size="48" />
       <div v-else class="popover-list">
         <div
           v-for="item in recentItems"
@@ -100,8 +100,8 @@ onBeforeUnmount(() => {
           @click="handleItemClick(item)"
         >
           <div class="item-top">
-            <el-tag size="small" :type="item.type === 'SLA_ALERT' ? 'danger' : 'info'">
-              {{ item.type }}
+            <el-tag size="small" :type="formatNotificationType(item.type).tagType">
+              {{ formatNotificationType(item.type).label }}
             </el-tag>
             <span class="time">{{ formatShanghaiTime(item.createdAt) }}</span>
           </div>

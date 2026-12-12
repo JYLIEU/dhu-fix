@@ -18,3 +18,11 @@ dhu-fix:
   dispatch:
     redis-lock:
       enabled: false
+  m4:
+    scheduling:
+      enabled: false
+  security:
+    jwt:
+      secret: test-only-jwt-secret-with-at-least-32-characters
+      issuer: dhu-fix-test
+      access-ttl-seconds: 900

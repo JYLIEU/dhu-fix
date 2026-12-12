@@ -4,11 +4,21 @@ import {
   canReporterInspect,
   canReporterUrge,
   extractErrorTraceId,
+  formatAuditAction,
+  formatAuditOutcome,
+  formatAuditTarget,
   formatCurrency,
   formatMetricRatio,
   formatMinutes,
+  formatNotificationType,
+  formatOrderStatus,
+  formatRuleDuration,
   formatShanghaiDate,
   formatShanghaiTime,
+  formatSlaEventStatus,
+  formatSlaEventType,
+  formatSlaPriority,
+  formatUserRole,
   getDefaultShanghaiDateRange,
   isAdmin,
   isSysAdmin
@@ -51,5 +61,50 @@ describe('m4Formatters', () => {
     expect(isSysAdmin(['LOGISTICS_ADMIN'])).toBe(false)
     expect(isAdmin(['LOGISTICS_ADMIN'])).toBe(true)
     expect(extractErrorTraceId({ response: { data: { traceId: 'abc-123' } } })).toBe('abc-123')
+  })
+
+  it('maps business enums and durations to friendly Chinese labels with safe fallbacks', () => {
+    expect(formatOrderStatus('TO_ACCEPT')).toEqual({ label: '待验收', tagType: 'warning' })
+    expect(formatOrderStatus('UNKNOWN_STATUS')).toEqual({ label: 'UNKNOWN_STATUS', tagType: 'info' })
+
+    expect(formatUserRole('REPORTER')).toBe('普通报修用户')
+    expect(formatUserRole('WORKER')).toBe('维修人员')
+    expect(formatUserRole('LOGISTICS_ADMIN')).toBe('后勤管理员')
+    expect(formatUserRole('SYS_ADMIN')).toBe('系统管理员')
+    expect(formatUserRole('GUEST')).toBe('GUEST')
+
+    expect(formatNotificationType('SLA_ALERT')).toEqual({ label: '超时预警', tagType: 'danger' })
+    expect(formatNotificationType('ORDER_PROGRESS')).toEqual({ label: '工单进度', tagType: 'primary' })
+    expect(formatNotificationType('CUSTOM')).toEqual({ label: 'CUSTOM', tagType: 'info' })
+
+    expect(formatSlaPriority('URGENT')).toEqual({ label: '紧急', tagType: 'danger' })
+    expect(formatSlaPriority('NORMAL')).toEqual({ label: '普通', tagType: 'info' })
+    expect(formatSlaPriority('OTHER')).toEqual({ label: 'OTHER', tagType: 'info' })
+
+    expect(formatSlaEventType('ACCEPT_TIMEOUT').label).toBe('接单超时')
+    expect(formatSlaEventType('TO_ACCEPT_REMIND').label).toBe('待验收提醒')
+    expect(formatSlaEventType('UNKNOWN_EVT').label).toBe('UNKNOWN_EVT')
+
+    expect(formatSlaEventStatus('ESCALATED')).toEqual({ label: '需人工介入', tagType: 'danger' })
+    expect(formatSlaEventStatus('REASSIGNED')).toEqual({ label: '已自动改派', tagType: 'success' })
+    expect(formatSlaEventStatus('OTHER_ST')).toEqual({ label: 'OTHER_ST', tagType: 'info' })
+
+    expect(formatAuditAction('ORDER_INSPECTION')).toBe('工单验收')
+    expect(formatAuditAction('SLA_RULE_PUBLISH')).toBe('调整服务时限标准')
+    expect(formatAuditAction('CUSTOM_ACTION')).toBe('CUSTOM_ACTION')
+
+    expect(formatAuditTarget('REPAIR_ORDER', '1024')).toBe('报修工单 #1024')
+    expect(formatAuditTarget('SLA_RULE', 'URGENT')).toBe('服务时限标准（紧急）')
+    expect(formatAuditTarget('UNKNOWN_TYPE', null)).toBe('UNKNOWN_TYPE')
+
+    expect(formatAuditOutcome('SUCCESS')).toEqual({ label: '执行成功', tagType: 'success' })
+    expect(formatAuditOutcome('ROLLED_BACK')).toEqual({ label: '操作已回滚', tagType: 'warning' })
+    expect(formatAuditOutcome('OTHER')).toEqual({ label: 'OTHER', tagType: 'danger' })
+
+    expect(formatRuleDuration(15)).toBe('15 分钟')
+    expect(formatRuleDuration(60)).toBe('60 分钟（1 小时）')
+    expect(formatRuleDuration(90)).toBe('90 分钟（1.5 小时）')
+    expect(formatRuleDuration(2880)).toBe('2880 分钟（48 小时）')
+    expect(formatRuleDuration(null)).toBe('暂无数据')
   })
 })

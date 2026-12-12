@@ -8,7 +8,11 @@ import {
   markNotificationRead,
   type NotificationItem
 } from '@/api/notification'
-import { formatShanghaiTime } from '@/utils/m4Formatters'
+import {
+  formatNotificationType,
+  formatShanghaiTime,
+  NOTIFICATION_TYPE_OPTIONS
+} from '@/utils/m4Formatters'
 
 const router = useRouter()
 const loading = ref(false)
@@ -72,17 +76,19 @@ onMounted(fetchList)
   <el-card shadow="never">
     <template #header>
       <div class="header-bar">
-        <span>站内消息中心</span>
-        <el-tag type="danger" effect="plain">未读消息：{{ unreadTotal }} 条</el-tag>
+        <span>我的消息中心</span>
+        <el-tag type="danger" effect="plain">未读 {{ unreadTotal }} 条</el-tag>
       </div>
     </template>
 
     <div class="filter-bar">
-      <el-select v-model="query.type" placeholder="消息类型" clearable style="width: 180px" @change="resetSearch">
-        <el-option label="工单进度 ORDER_PROGRESS" value="ORDER_PROGRESS" />
-        <el-option label="报修催办 URGE" value="URGE" />
-        <el-option label="SLA 告警 SLA_ALERT" value="SLA_ALERT" />
-        <el-option label="系统通知 SYSTEM" value="SYSTEM" />
+      <el-select v-model="query.type" placeholder="全部消息类型" clearable style="width: 180px" @change="resetSearch">
+        <el-option
+          v-for="opt in NOTIFICATION_TYPE_OPTIONS"
+          :key="opt.value"
+          :label="opt.label"
+          :value="opt.value"
+        />
       </el-select>
       <el-checkbox v-model="query.unreadOnly" @change="resetSearch">仅看未读</el-checkbox>
       <el-button type="primary" plain @click="fetchList">刷新</el-button>
@@ -91,20 +97,26 @@ onMounted(fetchList)
     <el-skeleton v-if="loading" :rows="4" animated />
     <el-empty v-else-if="records.length === 0" description="暂无消息记录" />
     <el-table v-else :data="records" stripe>
-      <el-table-column label="状态" width="90">
+      <el-table-column label="阅读状态" width="100">
         <template #default="{ row }">
           <el-tag :type="row.read ? 'info' : 'warning'" size="small">
             {{ row.read ? '已读' : '未读' }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column prop="type" label="类型" width="160" />
-      <el-table-column prop="orderId" label="工单ID" width="100">
+      <el-table-column label="消息类型" width="130">
+        <template #default="{ row }">
+          <el-tag :type="formatNotificationType(row.type).tagType" size="small" effect="plain">
+            {{ formatNotificationType(row.type).label }}
+          </el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column prop="orderId" label="关联工单" width="110">
         <template #default="{ row }">
           {{ row.orderId ? `#${row.orderId}` : '--' }}
         </template>
       </el-table-column>
-      <el-table-column prop="content" label="通知内容" min-width="260" />
+      <el-table-column prop="content" label="消息内容" min-width="260" />
       <el-table-column label="接收时间" width="180">
         <template #default="{ row }">{{ formatShanghaiTime(row.createdAt) }}</template>
       </el-table-column>

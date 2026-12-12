@@ -8,9 +8,10 @@
 >
 > **Goal：** 构建一个可本地部署、可独立测试、具备完整报修业务闭环的校园后勤服务系统，重点实现自动派单、工单并发控制、维修库存事务、安全防护和服务质量分析。
 >
-> **Architecture：** Vue 前后端分离 + Spring Boot 模块化单体；模块内部采用 Controller–Service–Mapper 分层，模块之间使用明确的 Java 接口协作；MySQL 是业务事实来源，Redis 提供缓存、限流与锁，MinIO 提供私有对象存储。
+> **Architecture：** Vue 前后端分离 + Spring Boot 模块化单体；模块内部采用 Controller–Service–Mapper 分层，模块之间使用明确的 Java 接口协作；MySQL 是业务事实来源，Redis 提供缓存、限流与锁；M1 使用 Java NIO 将文件存放在 Web 静态资源目录之外的本地私有目录。
 >
-> **Tech Stack：** Java 17、Spring Boot 3.x、Spring MVC、Spring Security、JWT、MyBatis-Plus + Mapper XML、Spring AOP、MySQL、Redis、Redisson、MinIO、Spring Task、Vue 3、Element Plus、ECharts。
+> **Tech Stack：** Java 17、Spring Boot 3.x、Spring MVC、Spring Security、JWT、MyBatis-Plus + Mapper XML、Spring AOP、MySQL、Redis、Redisson、Java NIO 本地私有文件存储、Spring Task、Vue 3、Element Plus、ECharts。
+> 2026-12-10 方案修订：M1-04 文件对象存储由 MinIO 调整为 Java NIO 本地私有磁盘目录，保留 `FileStorageService` 跨模块契约；当前部署目标为单实例课程环境，多实例共享存储不在本方案保证范围内。
 >
 > **实施方法：** 参考 Superpowers 的 brainstorming 与 writing-plans：先冻结需求和接口，再将四个子系统拆解为可独立验收的小任务；执行阶段采用测试先行、短周期提交、交叉评审及集成验证。支持 Superpowers 的开发代理可以按 executing-plans 或 subagent-driven-development 流程执行。本文合并设计说明与四人任务计划，尚未实施代码；成员实名、具体版本及课件升级许可待小组确认，不代表已经完成教师或小组评审。
 
@@ -47,7 +48,7 @@
 
 ### 1.2 范围与优先级
 
-- **P0（必交）：** Vue 与 SSM 核心整合；四类角色；JWT/RBAC；安全文件上传（MinIO）；在线报修、审核、自动派单、手动兜底、接单、维修、验收及评价；基础库存入库/领用/出库；合法状态流转、事务、AOP 审计、基础看板。
+- **P0（必交）：** Vue 与 SSM 核心整合；四类角色；JWT/RBAC；安全文件上传（本地私有磁盘存储）；在线报修、审核、自动派单、手动兜底、接单、维修、验收及评价；基础库存入库/领用/出库；合法状态流转、事务、AOP 审计、基础看板。
 - **P1（重点扩展，计划完成）：** Redis 字典缓存、Lua 限流、Redisson 抢单、三种调度策略及对照实验、图片压缩、SLA 定时监控与催办、返修重派、退库、库存预警、站内信、Docker Compose。P1 是本项目企业级创新的主要来源，应在 P0 联通后优先实现。
 - **P2（可裁剪）：** 模糊重复报修、复杂自动重派升级规则、CSV 导出、高级性能看板等。不得牺牲 P0/P1 验收换取 P2。
 - **不做：** Spring Cloud 微服务、Flowable/Activiti、XXL-JOB、实时 GPS 追踪、真实支付、微信小程序、付费云 API、生产环境上线。只预留必要的接口扩展能力。
@@ -79,7 +80,7 @@ Spring Boot 是整合手段，不是替代 Spring MVC 或 MyBatis。MyBatis-Plus
 | Spring Security、JWT、BCrypt | 认证、授权、密码哈希 | M1 |
 | Redis / Spring Data Redis / Lua | 字典缓存、撤销及限流 | M1 |
 | Redisson | 派单/抢单互斥 | M2 |
-| MinIO Java SDK、Thumbnailator | 私有图片、压缩及访问授权 | M1，M2/M3 接入 |
+| Java NIO（Files/Path）、Spring MVC MultipartFile | 本地私有图片存储、原子写入、受控读取；图片压缩由现有ImageIO处理 | M1，M2/M3通过FileStorageService接入 |
 | Spring `@Transactional` | 多表操作原子性 | 全员，M3 重点 |
 | Spring AOP + AspectJ | 限流、操作日志、性能记录 | M1 限流；M4 审计 |
 | Spring Task | SLA 扫描、超时处理 | M4 |
@@ -88,7 +89,7 @@ Spring Boot 是整合手段，不是替代 Spring MVC 或 MyBatis。MyBatis-Plus
 | OpenAPI、JUnit 5、Mockito、MockMvc、JMeter | 接口文档、单元/集成/并发测试 | 全员 |
 | Docker Compose、Git | 一致环境、协同开发 | M1 配置；全员联调 |
 
-具体小版本由 M1 在共同启动阶段选定兼容且仍获安全维护的版本，写入 `pom.xml`、lockfile 及 Compose 镜像标签；禁止使用浮动 `latest`。Spring Boot 3 使用 Jakarta 命名空间，不混用旧 `javax.servlet` 依赖。MinIO 镜像及 SDK 可获取性、许可证与兼容性需在初始化时验证；通过存储接口隔离实现，失败时提交替代 S3 兼容存储的评审，不擅自扩大云服务范围。
+具体小版本由 M1 在共同启动阶段选定兼容且仍获安全维护的版本，写入 `pom.xml`、lockfile 及 Compose 镜像标签；禁止使用浮动 `latest`。Spring Boot 3 使用 Jakarta 命名空间，不混用旧 `javax.servlet` 依赖。文件目录通过 `FILE_STORAGE_ROOT` 配置，必须位于静态资源目录之外，并限制操作系统账户访问权限；本地磁盘方案面向当前单实例课程部署，不提供多实例共享存储保证。
 
 ### 2.3 系统结构
 
@@ -109,7 +110,7 @@ flowchart TD
     P --> DB[(MySQL)]
     A --> R[(Redis)]
     B --> R
-    A --> O[(MinIO)]
+    A --> O[(本地私有文件目录)]
     E --> T[Spring Task]
     X[Spring AOP / 事务 / 异常处理] -.-> S
 ```
@@ -197,7 +198,7 @@ sequenceDiagram
 
 | 成员 | 核心模块 | 老师知识重点 | 企业级创新 | 计划比例 |
 |---|---|---|---|---:|
-| M1 | 系统架构、安全、基础服务 | SSM、IoC/DI、MyBatis 核心配置、AOP | Security/JWT、Redis Lua、MinIO 私有存储 | 25% |
+| M1 | 系统架构、安全、基础服务 | SSM、IoC/DI、MyBatis 核心配置、AOP | Security/JWT、Redis Lua、本地私有文件存储 | 25% |
 | M2 | 报修与智能调度 | Spring MVC、动态 SQL、事务、resultMap | 加权派单、策略模式、Redisson、并发控制 | 25% |
 | M3 | 维修与库存 | collection/association、foreach、事务 | 多物料事务、原子扣减、成本追踪 | 25% |
 | M4 | 服务质量及运维 | AOP、动态 SQL、IoC/DI、事务 | SLA 幂等调度、审计、可视化分析 | 25% |
@@ -215,7 +216,7 @@ sequenceDiagram
 | M1-01 | P0 | 初始化 Maven/Boot、Vue/Vite、MySQL、MyBatis Mapper XML、数据源、事务、统一配置、开发环境 | 后端启动、健康检查、Mapper 实际查库，前端能通过 Axios 调用 |
 | M1-02 | P0 | 注册、登录、退出、密码修改；JWT 认证与 BCrypt；用户/角色分配、路由菜单 | 未登录 401，越权 403，禁用账号不能继续使用，注册无法自行提升角色 |
 | M1-03 | P0 | 校区/楼栋/房间层级、故障类别、维修人员技能/区域/在岗状态、基准位置和容量 | 能以技能、区域、状态筛选维修人员；前端表单可选字典；有效位置才可报修 |
-| M1-04 | P0 | `FileStorageService`、MinIO 私有桶、图片上传/授权读取、文件元数据 | 支持有效 JPEG/PNG，拒绝伪装文件、超限和越权读取；报修/维修可关联文件ID |
+| M1-04 | P0 | `FileStorageService`、本地私有文件存储、图片上传/授权读取、文件元数据 | 支持有效 JPEG/PNG，拒绝伪装文件、超限和越权读取；报修/维修可关联文件ID |
 | M1-05 | P0 | 统一 API 响应、DTO 校验、异常处理、安全响应、前端公共布局与 Axios | 参数非法 400；系统异常不返回堆栈；统一错误提示与登录跳转 |
 | M1-06 | P1 | Redis 数据字典缓存及失效；短期 JWT + 刷新凭证/撤销；Redis Lua 防刷与 AOP 限流 | 缓存命中和回源可验证；修改后不长期返回旧值；超频 429；退出撤销生效 |
 | M1-07 | P1 | 图片压缩、缩略图、清理未绑定图片；环境编排、接口文档 | 图片仍可读且尺寸受限；过期未绑定对象可清理；环境无真实密钥入库/提交 |
@@ -312,7 +313,7 @@ WHERE id = #{orderId} AND status = 'TO_ASSIGN'
 
 维修记录关联工单、当前维修轮次和维修人员；首次接单创建 `repair_record`，返修产生新记录。每个领用单含多条明细。领用单状态：PENDING → APPROVED → ISSUED（可部分/全部退回，以退库数量反映）或 REJECTED/CANCELLED。审批仅许可，实际确认出库才扣库存。不同工单可共用物料库存，不允许负库存。维修完成前必须确认所有领用申请均处于已出库结算、拒绝或取消状态，已领用材料记录实际消耗或退库，未使用材料不得遗留未结算。
 
-库存事务先锁工单、再锁维修记录/领用单、按 material_id 升序锁定物料；先合并重复明细并验证数量为正，条件扣减并检查影响行数，写入对应流水和历史单价，再更新领用单状态。主工单如有合法状态变更需求，由 M2 服务在同一事务执行；普通出库不强行变更工单主状态。任何数据库写入失败均回滚，不把 Redis 或 MinIO 操作误当作数据库事务的一部分。
+库存事务先锁工单、再锁维修记录/领用单、按 material_id 升序锁定物料；先合并重复明细并验证数量为正，条件扣减并检查影响行数，写入对应流水和历史单价，再更新领用单状态。主工单如有合法状态变更需求，由 M2 服务在同一事务执行；普通出库不强行变更工单主状态。任何数据库写入失败均回滚，不把 Redis 或本地文件系统操作误当作数据库事务的一部分。
 
 ```sql
 UPDATE material
@@ -611,11 +612,11 @@ dhu-fix/
 - 每次提交对应独立功能/测试，示例 `feat(dispatch): add weighted assignment strategy`、`test(inventory): verify rollback on insufficient stock`。提交前检查 `git status` 和暂存差异；不使用无审查的 `git add .`。
 - M1 评审 M2（安全/并发），M2 评审 M3（工单状态/事务），M3 评审 M4（数据口径/事务），M4 评审 M1（审计/安全）；最终涉及状态、权限、数据库变更须对应所有者同意。
 - 公共配置、路由、依赖由 M1 统筹；各模块的业务路由拆分到独立文件，由主路由导入。SQL migration 追加式修改，禁止私自改掉已合并字段；开发库可重建，但不得默认删除他人数据。
-- 不提交 `.env`、本地密码、JWT 密钥、MinIO 凭据、真实个人信息、`target/`、`node_modules/`、本地上传图片及 IDE 缓存。仅提交 `.env.example` 与模拟种子数据。远程推送、部署、付费、破坏性操作由小组明确授权。
+- 不提交 `.env`、本地密码、JWT 密钥、真实个人信息、`target/`、`node_modules/`、`var/private-files/` 本地上传内容及 IDE 缓存。仅提交 `.env.example` 与模拟种子数据。远程推送、部署、付费、破坏性操作由小组明确授权。
 
 ### 10.3 共同启动与并行开发条件
 
-先由四人共同完成状态机、DTO、ER、API 和角色权限冻结；M1 负责可运行脚手架，M2/3/4 同时编写自己的 SQL、测试及前端 Mock。M1 不需要先完成全部 Security/Redis/MinIO 才能允许其他成员开始开发。测试替身仅存在于 test 或受控 Mock 前端，不进入生产配置。
+先由四人共同完成状态机、DTO、ER、API 和角色权限冻结；M1 负责可运行脚手架，M2/3/4 同时编写自己的 SQL、测试及前端 Mock。M1 不需要先完成全部 Security/Redis/文件服务才允许其他成员开始开发。测试替身仅存在于 test 或受控 Mock 前端，不进入生产配置。
 
 | 集成点 | 提供方 | 消费方 | 首次联调内容 |
 |---|---|---|---|
@@ -652,7 +653,7 @@ npm run test
 npm run build
 ```
 
-集成测试使用隔离测试库/Redis/MinIO，禁止连接真实业务库。若 Compose 服务未启动，应明确失败并记录，而不是跳过关键测试后宣称全部通过。
+集成测试使用隔离测试库和临时文件目录，禁止连接真实业务库或写入开发人员的私有文件目录。若 Compose 服务未启动，应明确失败并记录，而不是跳过关键测试后宣称全部通过。
 
 ### 11.2 关键端到端验收用例
 
@@ -748,7 +749,7 @@ npm run build
 
 ### 13.1 课程依据
 
-用户提供的老师课件：`week10 持久化框架MyBatis .ppt`、`week11 MyBatis的核心配置.pptx`、`week12 动态SQL.pptx`、`week13 Spring框架.pptx`、`week14 Spring AOP.pptx`、`week15 SSM框架整合.pptx`。课程明确覆盖 MyBatis、动态 SQL、Spring IoC/DI、AOP 和 SSM 整合。Spring Boot、Vue、Redis、MinIO、Security、JWT 等为本项目的课外扩展建议，不能描述成老师课件已明确要求的内容。
+用户提供的老师课件：`week10 持久化框架MyBatis .ppt`、`week11 MyBatis的核心配置.pptx`、`week12 动态SQL.pptx`、`week13 Spring框架.pptx`、`week14 Spring AOP.pptx`、`week15 SSM框架整合.pptx`。课程明确覆盖 MyBatis、动态 SQL、Spring IoC/DI、AOP 和 SSM 整合。Spring Boot、Vue、Redis、Security、JWT 等为本项目的课外扩展建议，不能描述成老师课件已明确要求的内容。
 
 ### 13.2 业务及开发方法参考（本轮核查）
 
@@ -762,7 +763,7 @@ npm run build
 | 成员 | 项目/文档 | 学习目标 |
 |---|---|---|
 | 全员 | [MyBatis-Plus Samples](https://github.com/baomidou/mybatis-plus-samples)、[MyBatis](https://mybatis.org/mybatis-3/) | Mapper XML、动态 SQL、结果映射、框架整合 |
-| M1 | [RuoYi-Vue](https://github.com/yangzongzhuan/RuoYi-Vue)、[Spring Security](https://docs.spring.io/spring-security/reference/)、[Redis](https://redis.io/docs/latest/)、[MinIO Java SDK](https://github.com/minio/minio-java) | 安全配置、缓存、限流、对象存储 |
+| M1 | [RuoYi-Vue](https://github.com/yangzongzhuan/RuoYi-Vue)、[Spring Security](https://docs.spring.io/spring-security/reference/)、[Redis](https://redis.io/docs/latest/)、[Java NIO Files](https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/nio/file/Files.html) | 安全配置、缓存、限流、本地私有文件存储 |
 | M2 | [Redisson](https://github.com/redisson/redisson) | 分布式锁及释放语义 |
 | M3 | [jshERP](https://github.com/jishenghua/jshERP)、[Spring 事务](https://docs.spring.io/spring-framework/reference/data-access/transaction.html) | 物料、库存流水及事务 |
 | M4 | [Apache ECharts](https://github.com/apache/echarts)、[Spring AOP](https://docs.spring.io/spring-framework/reference/core/aop.html) | 看板、审计及切面 |
@@ -774,7 +775,7 @@ npm run build
 - [ ] 确认教师允许 Boot + Vue 替代传统 JSP/XML 配置式 SSM；保留原生 Mapper XML、明确 IoC/DI 与 AOP 的教学对应。
 - [ ] 确认四名成员实名、实际可用时间与负责模块；以本计划25%为初始分配，不虚报最终贡献。
 - [ ] 评审 DB 表结构、Service DTO、状态机、SLA 口径及并发锁顺序；定稿后分模块实施。
-- [ ] 确认 JDK、Maven、Node、Spring Boot/Plus/Redisson/MinIO 等兼容版本与本机可部署性。
+- [ ] 确认 JDK、Maven、Node、Spring Boot/Plus/Redisson/Java NIO 文件存储 等兼容版本与本机可部署性。
 - [ ] 确认默认派单权重、SLA 时限、坐标与限流参数均为课程模拟配置，并用实验验证调整。
 - [ ] 统一 P0/P1 验收范围；在完整系统可运行之前不引入新大型依赖。
 

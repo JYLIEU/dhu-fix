@@ -16,6 +16,7 @@ const emit = defineEmits<{
 
 const formRef = ref<FormInstance>()
 const submitting = ref(false)
+const lastTraceId = ref<string | null>(null)
 
 const form = reactive({
   speedScore: 5,
@@ -32,6 +33,7 @@ watch(
       form.attitudeScore = 5
       form.qualityScore = 5
       form.content = ''
+      lastTraceId.value = null
     }
   }
 )
@@ -49,6 +51,7 @@ async function handleSubmit() {
   if (!valid) return
 
   submitting.value = true
+  lastTraceId.value = null
   try {
     await submitEvaluation(props.orderId, {
       speedScore: form.speedScore,
@@ -56,20 +59,18 @@ async function handleSubmit() {
       qualityScore: form.qualityScore,
       content: form.content.trim() || undefined
     })
-    ElMessage.success('感谢您的评价')
+    ElMessage.success('评价提交成功，感谢您的反馈')
     emit('update:visible', false)
     emit('submitted')
   } catch (err: unknown) {
     const status = (err as { response?: { status?: number } })?.response?.status
     if (status === 409) {
-      ElMessage.warning('该工单已完成评价或状态已更新，请刷新后查看')
+      ElMessage.warning('您已评价过该工单，页面将同步最新状态')
       emit('update:visible', false)
       emit('submitted')
     } else {
-      const traceId = extractErrorTraceId(err)
-      if (traceId) {
-        ElMessage.error(`评价提交失败（追踪号：${traceId}）`)
-      }
+      lastTraceId.value = extractErrorTraceId(err)
+      ElMessage.error('评价提交失败，请稍后重试')
     }
   } finally {
     submitting.value = false
@@ -80,7 +81,7 @@ async function handleSubmit() {
 <template>
   <el-dialog
     :model-value="visible"
-    :title="`服务质量评价（工单 #${orderId}）`"
+    :title="`评价本次维修服务（工单 #${orderId}）`"
     width="480px"
     @update:model-value="emit('update:visible', $event)"
   >
@@ -101,13 +102,24 @@ async function handleSubmit() {
           :rows="4"
           maxlength="1000"
           show-word-limit
-          placeholder="可选填写服务体验或建议（每张工单仅可评价一次）"
+          placeholder="可选填写服务体验或改进建议（每张工单仅可评价一次）"
         />
       </el-form-item>
     </el-form>
+    <div v-if="lastTraceId" class="trace-hint">
+      异常排查编号：{{ lastTraceId }}（如持续异常请提供给管理员）
+    </div>
     <template #footer>
       <el-button @click="emit('update:visible', false)">取消</el-button>
       <el-button type="primary" :loading="submitting" @click="handleSubmit">提交评价</el-button>
     </template>
   </el-dialog>
 </template>
+
+<style scoped>
+.trace-hint {
+  margin-top: 8px;
+  font-size: 12px;
+  color: #909399;
+}
+</style>

@@ -35,19 +35,19 @@ const filters = reactive({
 const kpiCards = computed(() => {
   const o = overview.value
   return [
-    { label: '报修总量', value: o ? String(o.totalOrders) : '0', hint: `有效工单 ${o?.validOrders ?? 0}` },
-    { label: '完成率', value: formatMetricRatio(o?.completionRate), hint: `已完成 ${o?.completedOrders ?? 0}` },
-    { label: '自动派单成功率', value: formatMetricRatio(o?.autoDispatchSuccessRate), hint: '按 request_id 去重' },
-    { label: 'SLA 达标率', value: formatMetricRatio(o?.slaComplianceRate), hint: '接单 + 维修阶段汇总' },
-    { label: '平均接单耗时', value: formatMinutes(o?.avgAcceptMinutes), hint: '派单到确认接单' },
-    { label: '平均维修耗时', value: formatMinutes(o?.avgRepairMinutes), hint: '不含待验收等待' },
-    { label: '返修率', value: formatMetricRatio(o?.reworkRate), hint: '按唯一工单去重' },
+    { label: '报修总量', value: o ? String(o.totalOrders) : '0', hint: `其中有效工单 ${o?.validOrders ?? 0} 单` },
+    { label: '工单完成率', value: formatMetricRatio(o?.completionRate), hint: `已完成 ${o?.completedOrders ?? 0} 单` },
+    { label: '自动派单成功率', value: formatMetricRatio(o?.autoDispatchSuccessRate), hint: '系统自动分配成功的占比' },
+    { label: '服务时限达标率', value: formatMetricRatio(o?.slaComplianceRate), hint: '接单与维修均按时完成的占比' },
+    { label: '平均接单耗时', value: formatMinutes(o?.avgAcceptMinutes), hint: '从派单到维修人员确认接单' },
+    { label: '平均维修耗时', value: formatMinutes(o?.avgRepairMinutes), hint: '实际维修用时（不含等待验收）' },
+    { label: '工单返修率', value: formatMetricRatio(o?.reworkRate), hint: '发生返修的工单占比' },
     {
       label: '服务满意度',
-      value: o?.avgSatisfactionStar != null ? `${o.avgSatisfactionStar.toFixed(2)} ★` : '暂无数据',
-      hint: `有效评价样本 n=${o?.evaluationCount ?? 0}`
+      value: o?.avgSatisfactionStar != null ? `${o.avgSatisfactionStar.toFixed(2)} 分` : '暂无数据',
+      hint: `共收到 ${o?.evaluationCount ?? 0} 条有效评价`
     },
-    { label: '物料净成本', value: formatCurrency(o?.totalMaterialCost), hint: '仅统计已出库扣减退库，不含人工' }
+    { label: '物料消耗净成本', value: formatCurrency(o?.totalMaterialCost), hint: '已出库扣除退库后的物料费用' }
   ]
 })
 
@@ -134,7 +134,7 @@ async function handleExportCsv() {
     a.download = `dhu-fix-statistics-${start}_${end}.csv`
     a.click()
     URL.revokeObjectURL(url)
-    ElMessage.success('CSV 报表导出成功（已启用公式注入防护）')
+    ElMessage.success('统计报表已导出（CSV 格式）')
   } finally {
     exporting.value = false
   }
@@ -171,7 +171,7 @@ onBeforeUnmount(() => {
             start-placeholder="开始日期"
             end-placeholder="结束日期"
           />
-          <el-input-number v-model="filters.campusId" :min="1" placeholder="校区ID(可选)" controls-position="right" />
+          <el-input-number v-model="filters.campusId" :min="1" placeholder="校区编号（可选）" controls-position="right" />
           <el-radio-group v-model="filters.granularity" @change="loadData">
             <el-radio-button value="DAY">按日</el-radio-button>
             <el-radio-button value="WEEK">按周</el-radio-button>
@@ -179,9 +179,23 @@ onBeforeUnmount(() => {
           </el-radio-group>
           <el-button type="primary" :loading="loading" @click="loadData">查询统计</el-button>
         </div>
-        <el-button type="success" plain :loading="exporting" @click="handleExportCsv">
-          导出安全 CSV
-        </el-button>
+        <div class="toolbar-actions">
+          <el-popover placement="bottom-end" :width="360" trigger="click">
+            <template #reference>
+              <el-button link type="info">统计口径说明</el-button>
+            </template>
+            <div class="metric-note">
+              <p>1. 所有趋势与区间汇总均按北京时间（Asia/Shanghai）自然日统计。</p>
+              <p>2. 服务时限达标率即后台 SLA 达标口径，综合评估接单与维修两阶段是否按时完成。</p>
+              <p>3. 自动派单成功率按请求编号（request_id）去重，工单返修率按唯一工单去重。</p>
+              <p>4. 物料消耗净成本按出库时锁定单价扣除退库金额核算，不含人工费用。</p>
+              <p>5. 导出报表为标准 CSV 格式，已开启表格公式注入安全防护。</p>
+            </div>
+          </el-popover>
+          <el-button type="success" plain :loading="exporting" @click="handleExportCsv">
+            导出统计报表
+          </el-button>
+        </div>
       </div>
     </el-card>
 
@@ -198,7 +212,12 @@ onBeforeUnmount(() => {
       <el-row :gutter="16" style="margin-top: 16px">
         <el-col :xs="24" :lg="14">
           <el-card shadow="never">
-            <template #header>报修与完成趋势（Asia/Shanghai 自然日切片）</template>
+            <template #header>
+              <div class="chart-header">
+                <span>报修与完工趋势</span>
+                <span class="chart-sub">按北京时间统计</span>
+              </div>
+            </template>
             <div ref="trendChartEl" class="chart-box" />
           </el-card>
         </el-col>
@@ -231,6 +250,31 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   align-items: center;
   gap: 12px;
+}
+.toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.metric-note {
+  font-size: 13px;
+  color: #606266;
+  line-height: 1.6;
+}
+.metric-note p {
+  margin: 0 0 6px;
+}
+.metric-note p:last-child {
+  margin-bottom: 0;
+}
+.chart-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.chart-sub {
+  font-size: 12px;
+  color: #909399;
 }
 .kpi-grid {
   display: grid;

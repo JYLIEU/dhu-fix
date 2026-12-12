@@ -33,15 +33,23 @@ public class SlaRuleServiceImpl implements SlaRuleService {
 
     @Override
     public SlaDeadline resolve(String priority, String phase, Instant start) {
+        if (priority == null || priority.isBlank()) {
+            throw new IllegalArgumentException("SLA 优先级不能为空");
+        }
+        if (phase == null || phase.isBlank()) {
+            throw new IllegalArgumentException("SLA 阶段不能为空");
+        }
+        if (!"ACCEPT".equals(phase) && !"REPAIR".equals(phase)) {
+            throw new IllegalArgumentException("不支持的 SLA 阶段：" + phase);
+        }
+        if (start == null) {
+            throw new IllegalArgumentException("SLA 阶段开始时间不能为空");
+        }
         SlaRule rule = slaRuleMapper.selectLatestEnabledByPriority(priority);
         if (rule == null) {
             throw new IllegalStateException("未找到启用的 SLA 规则，priority=" + priority);
         }
-        int minutes = switch (phase) {
-            case "ACCEPT" -> rule.getAcceptMinutes();
-            case "REPAIR" -> rule.getRepairMinutes();
-            default -> throw new IllegalArgumentException("不支持的 SLA 阶段：" + phase);
-        };
+        int minutes = "ACCEPT".equals(phase) ? rule.getAcceptMinutes() : rule.getRepairMinutes();
         return new SlaDeadline(start.plus(minutes, ChronoUnit.MINUTES), rule.getVersion());
     }
 

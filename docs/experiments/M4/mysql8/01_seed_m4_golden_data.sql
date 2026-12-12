@@ -9,6 +9,7 @@ USE dhu_fix_m4_test;
 SET NAMES utf8mb4;
 SET time_zone = '+00:00';
 START TRANSACTION;
+-- Run 02_verify_m4_mysql8_queries.sql on this connection, then ROLLBACK.
 
 -- 按依赖逆序清理，保证脚本可重复执行
 DELETE FROM stock_record;

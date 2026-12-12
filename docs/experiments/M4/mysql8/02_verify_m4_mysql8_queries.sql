@@ -122,16 +122,20 @@ ORDER BY order_count DESC, fc.id ASC;
 
 -- 6. 校区 A 子集（含 3 级房间 101 -> 11 -> 1 归集）与校区 C 零分母边界
 SELECT
-    COALESCE(loc_p2.id, loc_p1.id, loc_self.id) AS root_campus_id,
+    campus.id AS root_campus_id,
     COUNT(o.id) AS total_orders,
     COALESCE(SUM(CASE WHEN o.status = 'COMPLETED' THEN 1 ELSE 0 END), 0) AS completed_orders,
     COALESCE(SUM(CASE WHEN o.status NOT IN ('CANCELLED', 'REJECTED') THEN 1 ELSE 0 END), 0) AS valid_orders,
     ROUND(COALESCE(SUM(CASE WHEN o.status = 'COMPLETED' THEN 1 ELSE 0 END), 0) * 100.0 /
           NULLIF(COALESCE(SUM(CASE WHEN o.status NOT IN ('CANCELLED', 'REJECTED') THEN 1 ELSE 0 END), 0), 0), 2) AS completion_rate
-FROM repair_order o
-INNER JOIN campus_location loc_self ON loc_self.id = o.location_id
-LEFT JOIN campus_location loc_p1 ON loc_p1.id = loc_self.parent_id
-LEFT JOIN campus_location loc_p2 ON loc_p2.id = loc_p1.parent_id
-WHERE COALESCE(loc_p2.id, loc_p1.id, loc_self.id) IN (1, 3)
-GROUP BY COALESCE(loc_p2.id, loc_p1.id, loc_self.id)
+FROM campus_location campus
+LEFT JOIN (
+    SELECT ro.id, ro.status, COALESCE(loc_p2.id, loc_p1.id, loc_self.id) AS campus_id
+    FROM repair_order ro
+    INNER JOIN campus_location loc_self ON loc_self.id = ro.location_id
+    LEFT JOIN campus_location loc_p1 ON loc_p1.id = loc_self.parent_id
+    LEFT JOIN campus_location loc_p2 ON loc_p2.id = loc_p1.parent_id
+) o ON o.campus_id = campus.id
+WHERE campus.id IN (1, 3)
+GROUP BY campus.id
 ORDER BY root_campus_id;

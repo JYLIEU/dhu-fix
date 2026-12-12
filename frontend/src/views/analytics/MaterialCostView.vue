@@ -30,8 +30,8 @@ function renderChart() {
   chart.setOption({
     tooltip: { trigger: 'axis' },
     xAxis: { type: 'category', data: rows.value.map((r) => r.materialName) },
-    yAxis: { type: 'value', name: '净成本(元)' },
-    series: [{ name: '净成本', type: 'bar', data: rows.value.map((r) => r.netCost) }]
+    yAxis: { type: 'value', name: '消耗成本（元）' },
+    series: [{ name: '物料净成本', type: 'bar', data: rows.value.map((r) => r.netCost) }]
   })
 }
 
@@ -69,8 +69,10 @@ onBeforeUnmount(() => {
   <el-card shadow="never">
     <template #header>
       <div class="header-row">
-        <span>物料消耗净成本分析</span>
-        <el-tag type="info" effect="plain">按出库锁定单价扣除退库，不含人工费</el-tag>
+        <span>物料成本分析</span>
+        <el-tooltip content="按出库时锁定单价核算，已扣除退库数量对应金额" placement="top">
+          <el-tag type="info" effect="plain" style="cursor: help">已扣除退库金额，不含人工费用</el-tag>
+        </el-tooltip>
       </div>
     </template>
     <div class="filters">
@@ -80,20 +82,22 @@ onBeforeUnmount(() => {
         value-format="YYYY-MM-DD"
         :clearable="false"
         range-separator="至"
+        start-placeholder="开始日期"
+        end-placeholder="结束日期"
       />
-      <el-input-number v-model="filters.campusId" :min="1" placeholder="校区ID(可选)" controls-position="right" />
+      <el-input-number v-model="filters.campusId" :min="1" placeholder="校区编号（可选）" controls-position="right" />
       <el-button type="primary" :loading="loading" @click="loadData">查询</el-button>
     </div>
 
-    <el-empty v-if="!loading && rows.length === 0" description="暂无已出库物料消耗" />
+    <el-empty v-if="!loading && rows.length === 0" description="所选时间段内暂无物料消耗记录" />
     <template v-else>
       <div ref="chartEl" style="width: 100%; height: 260px; margin-bottom: 16px" />
       <el-table :data="rows" stripe>
         <el-table-column prop="sku" label="物料编码" width="140" />
         <el-table-column prop="materialName" label="物料名称" min-width="160" />
         <el-table-column prop="unit" label="单位" width="80" />
-        <el-table-column prop="netQuantity" label="净消耗量" width="120" />
-        <el-table-column label="净成本（元）" width="140">
+        <el-table-column prop="netQuantity" label="实际消耗量" width="120" />
+        <el-table-column label="成本金额" width="140">
           <template #default="{ row }">{{ formatCurrency(row.netCost) }}</template>
         </el-table-column>
       </el-table>

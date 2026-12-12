@@ -11,9 +11,13 @@ import java.util.List;
  * 维修人员档案只读投影与容量计数。
  * 真实权威实现属于 M1 WorkerDirectoryService；本 Mapper 仅在 M1 未接入时供 M2 临时适配使用。
  * 容量以 worker_profile.active_count 为唯一权威，不使用 Redis 保存计数。
+ *
+ * <p>类名加 Dispatch 前缀，避免与 M1 的
+ * {@code com.dhu.fix.modules.system.mapper.WorkerProfileMapper} 在 MyBatis 扫描时
+ * 产生同名 Bean（workerProfileMapper）冲突。</p>
  */
 @Mapper
-public interface WorkerProfileMapper {
+public interface DispatchWorkerProfileMapper {
 
     List<WorkerProfileRow> selectEligible(@Param("categoryId") long categoryId,
                                           @Param("locationId") long locationId);

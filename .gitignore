@@ -34,3 +34,10 @@ logs/
 # -------- OS --------
 .DS_Store
 Thumbs.db
+
+# -------- M1 私有文件存储（禁止提交上传内容） --------
+/backend/var/private-files/
+/var/private-files/
+
+# Local environment files
+.env.local

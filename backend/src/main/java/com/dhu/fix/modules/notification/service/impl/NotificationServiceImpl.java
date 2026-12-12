@@ -19,6 +19,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.util.StringUtils;
 
 import java.time.Clock;
 import java.util.List;
@@ -46,6 +47,18 @@ public class NotificationServiceImpl implements NotificationService, Notificatio
 
     @Override
     public void publish(NotificationCommand command) {
+        if (command == null) {
+            throw new IllegalArgumentException("通知命令不能为空");
+        }
+        if (!StringUtils.hasText(command.eventKey())) {
+            throw new IllegalArgumentException("通知 eventKey 不能为空");
+        }
+        if (!StringUtils.hasText(command.type())) {
+            throw new IllegalArgumentException("通知类型不能为空");
+        }
+        if (!StringUtils.hasText(command.content())) {
+            throw new IllegalArgumentException("通知内容不能为空");
+        }
         if (TransactionSynchronizationManager.isActualTransactionActive()) {
             eventPublisher.publishEvent(new OrderNotificationDomainEvent(command));
         } else {

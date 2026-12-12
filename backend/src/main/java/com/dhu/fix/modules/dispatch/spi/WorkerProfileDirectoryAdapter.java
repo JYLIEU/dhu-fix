@@ -2,7 +2,7 @@ package com.dhu.fix.modules.dispatch.spi;
 
 import com.dhu.fix.modules.dispatch.contracts.WorkerCandidate;
 import com.dhu.fix.modules.dispatch.entity.WorkerProfileRow;
-import com.dhu.fix.modules.dispatch.mapper.WorkerProfileMapper;
+import com.dhu.fix.modules.dispatch.mapper.DispatchWorkerProfileMapper;
 import org.springframework.stereotype.Component;
 
 import java.time.Clock;
@@ -24,11 +24,11 @@ public class WorkerProfileDirectoryAdapter implements WorkerDirectoryPort {
     /** 无历史评价时的中性默认质量分（总体方案 6.2）。 */
     private static final int DEFAULT_QUALITY = 80;
 
-    private final WorkerProfileMapper workerProfileMapper;
+    private final DispatchWorkerProfileMapper workerProfileMapper;
     private final QualityScorePort qualityScorePort;
     private final Clock clock;
 
-    public WorkerProfileDirectoryAdapter(WorkerProfileMapper workerProfileMapper,
+    public WorkerProfileDirectoryAdapter(DispatchWorkerProfileMapper workerProfileMapper,
                                          QualityScorePort qualityScorePort,
                                          Clock clock) {
         this.workerProfileMapper = workerProfileMapper;

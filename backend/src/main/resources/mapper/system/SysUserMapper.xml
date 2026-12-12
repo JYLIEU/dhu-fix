@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dhu.fix.modules.system.mapper.SysUserMapper">
+  <resultMap id="user" type="com.dhu.fix.modules.system.entity.SysUser"><id property="id" column="id"/><result property="passwordHash" column="password_hash"/><result property="authVersion" column="auth_version"/></resultMap>
+  <select id="findById" resultMap="user">SELECT id,username,password_hash,display_name,status,auth_version FROM sys_user WHERE id=#{id}</select>
+  <select id="findByUsername" resultMap="user">SELECT id,username,password_hash,display_name,status,auth_version FROM sys_user WHERE username=#{username}</select>
+  <select id="findRoleCodes" resultType="string">SELECT r.role_code FROM sys_role r JOIN sys_user_role ur ON ur.role_id=r.id WHERE ur.user_id=#{userId}</select>
+  <insert id="insert" useGeneratedKeys="true" keyProperty="id">INSERT INTO sys_user(username,password_hash,display_name,status,auth_version,created_at,updated_at) VALUES(#{username},#{passwordHash},#{displayName},#{status},#{authVersion},UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))</insert>
+  <insert id="insertReporterRole">INSERT INTO sys_user_role(user_id, role_id) SELECT #{userId}, id FROM sys_role WHERE role_code='REPORTER'</insert>
+  <select id="countAdmins" resultType="int">SELECT COUNT(*) FROM sys_user_role ur JOIN sys_role r ON r.id=ur.role_id WHERE r.role_code='SYS_ADMIN'</select>
+  <insert id="insertRoleByCode">INSERT INTO sys_user_role(user_id, role_id) SELECT #{userId}, id FROM sys_role WHERE role_code=#{roleCode}</insert>
+  <update id="incrementAuthVersion">UPDATE sys_user SET auth_version=auth_version+1,updated_at=UTC_TIMESTAMP(3) WHERE id=#{id}</update>
+</mapper>
