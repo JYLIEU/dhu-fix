@@ -84,7 +84,8 @@ class M4RealLifecycleAndEvaluationIT {
         // 核验确实处于真实 Bean 模式（绝无 M4TestSupportConfig / stub 注入）
         assertThat(context.getBeansOfType(InMemoryWorkOrderStub.class)).isEmpty();
         assertThat(context.getBeansOfType(TestIdentityStub.class)).isEmpty();
-        assertThat(context.getBeansOfType(IdentityDirectoryGateway.class)).isEmpty();
+        // M1 已提供权威 IdentityDirectoryGateway 生产实现，此处只校验不是测试桩
+        assertThat(context.getBeansOfType(IdentityDirectoryGateway.class)).isNotEmpty();
         assertThat(context.getBean(IdentityServiceImpl.class)).isNotNull();
         assertThat(context.getBean(WorkOrderServiceImpl.class)).isNotNull();
         assertThat(context.getBean(AcceptanceServiceImpl.class)).isNotNull();
@@ -107,6 +108,8 @@ class M4RealLifecycleAndEvaluationIT {
         jdbc.update("DELETE FROM material");
         jdbc.update("DELETE FROM material_category");
         jdbc.update("DELETE FROM dispatch_config");
+        jdbc.update("DELETE FROM worker_area");
+        jdbc.update("DELETE FROM worker_skill");
         jdbc.update("DELETE FROM worker_profile");
         jdbc.update("DELETE FROM campus_location");
         jdbc.update("DELETE FROM fault_category");
@@ -129,7 +132,11 @@ class M4RealLifecycleAndEvaluationIT {
         // worker_profile.id (1001/1002) 与 sys_user.id (201/202) 故意错开，验证不混用
         jdbc.update("INSERT INTO worker_profile (id, user_id, on_duty, category_id, location_id, capacity, active_count, proficiency) "
                 + "VALUES (1001, 201, TRUE, 1, 1, 5, 0, 90), (1002, 202, TRUE, 1, 1, 5, 0, 85)");
-        jdbc.update("INSERT INTO campus_location (id, parent_id, level, name) VALUES (1, NULL, 1, '松江校区')");
+        // M1 权威目录按技能与服务区域联合筛选，locationId=1 为三级地点
+        jdbc.update("INSERT INTO worker_skill (worker_id, category_id, proficiency) VALUES (1001, 1, 90), (1002, 1, 85)");
+        jdbc.update("INSERT INTO worker_area (worker_id, location_id) VALUES (1001, 1), (1002, 1)");
+        jdbc.update("INSERT INTO campus_location (id, parent_id, level, name) VALUES "
+                + "(3, NULL, 1, '松江校区'), (2, 3, 2, '第一教学楼'), (1, 2, 3, '101 教室')");
         jdbc.update("INSERT INTO fault_category (id, name) VALUES (1, '水电')");
         jdbc.update("INSERT INTO dispatch_config (strategy) VALUES ('WEIGHTED')");
         jdbc.update("INSERT INTO material_category (id, name, status) VALUES (1, '五金', 1)");

@@ -114,12 +114,16 @@ CREATE TABLE IF NOT EXISTS campus_location (
     id         BIGINT AUTO_INCREMENT PRIMARY KEY,
     parent_id  BIGINT      NULL,
     level      INT         NOT NULL,
-    name       VARCHAR(64) NOT NULL
+    name       VARCHAR(64) NOT NULL,
+    x_meter    DECIMAL(12, 2) NULL,
+    y_meter    DECIMAL(12, 2) NULL,
+    status     VARCHAR(16) NOT NULL DEFAULT 'ENABLED'
 );
 
 CREATE TABLE IF NOT EXISTS fault_category (
-    id    BIGINT AUTO_INCREMENT PRIMARY KEY,
-    name  VARCHAR(64) NOT NULL
+    id     BIGINT AUTO_INCREMENT PRIMARY KEY,
+    name   VARCHAR(64) NOT NULL,
+    status VARCHAR(16) NOT NULL DEFAULT 'ENABLED'
 );
 
 CREATE TABLE IF NOT EXISTS dispatch_record (

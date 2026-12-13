@@ -84,6 +84,29 @@ CREATE TABLE IF NOT EXISTS dispatch_command (
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+-- M1 权威目录关系表：M2 调度候选人筛选依赖技能与服务区域关系
+CREATE TABLE IF NOT EXISTS worker_skill (
+    worker_id BIGINT NOT NULL,
+    category_id BIGINT NOT NULL,
+    proficiency INT NOT NULL,
+    UNIQUE (worker_id, category_id)
+);
+
+CREATE TABLE IF NOT EXISTS worker_area (
+    worker_id BIGINT NOT NULL,
+    location_id BIGINT NOT NULL,
+    UNIQUE (worker_id, location_id)
+);
+
+-- 管理员校区授权：通知补偿与校区范围查询依赖
+CREATE TABLE IF NOT EXISTS sys_user_campus (
+    user_id BIGINT NOT NULL,
+    campus_id BIGINT NOT NULL,
+    created_by BIGINT NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL,
+    PRIMARY KEY (user_id, campus_id)
+);
+
 -- 阶段 SLA 快照（05_order_phase_sla.sql 的 H2 对应结构）
 CREATE TABLE IF NOT EXISTS order_phase_sla (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
@@ -106,3 +129,7 @@ ALTER TABLE worker_profile ADD COLUMN IF NOT EXISTS capacity INT NOT NULL DEFAUL
 ALTER TABLE worker_profile ADD COLUMN IF NOT EXISTS active_count INT NOT NULL DEFAULT 0;
 ALTER TABLE worker_profile ADD COLUMN IF NOT EXISTS proficiency INT NOT NULL DEFAULT 80;
 ALTER TABLE worker_profile ADD COLUMN IF NOT EXISTS last_assigned_at TIMESTAMP(3);
+-- M1 权威目录适配器读取的基础位置与审计时间列
+ALTER TABLE worker_profile ADD COLUMN IF NOT EXISTS base_location_id BIGINT;
+ALTER TABLE worker_profile ADD COLUMN IF NOT EXISTS created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE worker_profile ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP;
