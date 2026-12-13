@@ -12,6 +12,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.ActiveProfiles;
@@ -58,8 +59,30 @@ class MaintenanceAttachmentIT {
     private MaintenanceService maintenanceService;
     @Autowired
     private org.springframework.jdbc.core.JdbcTemplate jdbc;
+    @Value("${spring.datasource.url:}")
+    private String datasourceUrl;
 
     private final Actor worker101 = new Actor(2001L, Set.of(RoleCodes.WORKER), false);
+
+    /**
+     * M1 的 DispatchWorkerDirectoryAdapter 通过 sys_user/sys_role 校验账号。
+     * H2 测试 schema 里没有这些表，由本方法按方言补齐；MySQL 上迁移脚本已建好，直接跳过。
+     */
+    private void prepareAuthSchema() {
+        if (!datasourceUrl.startsWith("jdbc:h2")) {
+            return;
+        }
+        jdbc.execute("CREATE TABLE IF NOT EXISTS sys_user ("
+                + "id BIGINT PRIMARY KEY, username VARCHAR(64) NOT NULL UNIQUE, password_hash VARCHAR(100), "
+                + "display_name VARCHAR(100), status VARCHAR(16), created_at TIMESTAMP(3), updated_at TIMESTAMP(3))");
+        jdbc.execute("CREATE TABLE IF NOT EXISTS sys_role ("
+                + "id BIGINT PRIMARY KEY, role_code VARCHAR(32) NOT NULL UNIQUE, role_name VARCHAR(64))");
+        jdbc.execute("CREATE TABLE IF NOT EXISTS sys_user_role ("
+                + "user_id BIGINT NOT NULL, role_id BIGINT NOT NULL, UNIQUE (user_id, role_id))");
+        jdbc.execute("ALTER TABLE worker_profile ADD COLUMN IF NOT EXISTS base_location_id BIGINT");
+        jdbc.execute("ALTER TABLE worker_profile ADD COLUMN IF NOT EXISTS created_at TIMESTAMP(3)");
+        jdbc.execute("ALTER TABLE worker_profile ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP(3)");
+    }
 
     @DynamicPropertySource
     static void registerStorageRoot(DynamicPropertyRegistry registry) {
@@ -68,6 +91,7 @@ class MaintenanceAttachmentIT {
 
     @BeforeEach
     void setUp() {
+        prepareAuthSchema();
         // 按外键依赖顺序清理：MySQL 的迁移脚本带真实外键，顺序错误会触发 RESTRICT
         jdbc.update("DELETE FROM order_attachment");
         jdbc.update("DELETE FROM stock_record");
@@ -80,6 +104,15 @@ class MaintenanceAttachmentIT {
         jdbc.update("DELETE FROM material");
         jdbc.update("DELETE FROM material_category");
         jdbc.update("DELETE FROM file_metadata");
+
+        // M1 的 DispatchWorkerDirectoryAdapter 通过 sys_user/sys_role 校验账号，需提供种子数据
+        jdbc.update("DELETE FROM sys_user_role");
+        jdbc.update("DELETE FROM sys_role");
+        jdbc.update("DELETE FROM sys_user");
+        jdbc.update("INSERT INTO sys_user (id, username, password_hash, display_name, status, created_at, updated_at) "
+                + "VALUES (2001, 'worker2001', 'x', '维修员2001', 'ENABLED', '2026-12-01 00:00:00', '2026-12-01 00:00:00')");
+        jdbc.update("INSERT INTO sys_role (id, role_code, role_name) VALUES (1, 'WORKER', '维修工')");
+        jdbc.update("INSERT INTO sys_user_role (user_id, role_id) VALUES (2001, 1)");
 
         jdbc.update("INSERT INTO worker_profile (id, user_id, on_duty, capacity) VALUES (101, 2001, TRUE, 8)");
         jdbc.update("INSERT INTO repair_order (id, order_no, reporter_id, worker_id, category_id, location_id, title, priority, status, version, repair_round, created_at, updated_at) "
