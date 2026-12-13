@@ -8,6 +8,7 @@ import com.dhu.fix.modules.workorder.entity.RepairOrder;
 import com.dhu.fix.modules.workorder.mapper.OrderAttachmentMapper;
 import com.dhu.fix.modules.workorder.mapper.RepairOrderMapper;
 import com.dhu.fix.modules.workorder.service.impl.WorkOrderAttachmentServiceImpl;
+import com.dhu.fix.modules.workorder.spi.AdminCampusScopePort;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -44,6 +45,8 @@ class WorkOrderAttachmentServiceImplTest {
     @Mock
     private OrderAttachmentMapper orderAttachmentMapper;
     @Mock
+    private AdminCampusScopePort adminCampusScopePort;
+    @Mock
     private ObjectProvider<WorkerDirectoryPort> workerDirectoryPortProvider;
     @Mock
     private WorkerDirectoryPort workerDirectoryPort;
@@ -58,7 +61,7 @@ class WorkOrderAttachmentServiceImplTest {
     void setUp() {
         Clock clock = Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC);
         service = new WorkOrderAttachmentServiceImpl(repairOrderMapper, orderAttachmentMapper,
-                workerDirectoryPortProvider, fileStorageServiceProvider, clock);
+                adminCampusScopePort, workerDirectoryPortProvider, fileStorageServiceProvider, clock);
     }
 
     @Test
@@ -105,6 +108,18 @@ class WorkOrderAttachmentServiceImplTest {
         service.attach(ORDER_ID, FILE_ID, 1, "RESULT", ADMIN);
 
         verify(fileStorageService).bind(FILE_ID, ORDER_ID, ADMIN);
+    }
+
+    @Test
+    void logisticsAdminOutsideCampusIsRejected() {
+        givenOrder(1L, 2L);
+        Actor logisticsAdmin = new Actor(5L, Set.of("LOGISTICS_ADMIN"), false);
+        when(adminCampusScopePort.hasCampusAccess(5L, null)).thenReturn(false);
+
+        assertThatThrownBy(() -> service.attach(ORDER_ID, FILE_ID, 1, "RESULT", logisticsAdmin))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getCode()).isEqualTo(403));
+        verify(orderAttachmentMapper, never()).insert(any());
     }
 
     @Test

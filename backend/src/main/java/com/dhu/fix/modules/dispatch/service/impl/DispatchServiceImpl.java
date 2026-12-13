@@ -2,9 +2,12 @@ package com.dhu.fix.modules.dispatch.service.impl;
 
 import com.dhu.fix.common.contract.Actor;
 import com.dhu.fix.common.contract.OrderAction;
+import com.dhu.fix.common.contract.RoleCodes;
 import com.dhu.fix.common.contract.RoleGuard;
 import com.dhu.fix.common.exception.BusinessException;
 import com.dhu.fix.modules.audit.annotation.OperationLog;
+import com.dhu.fix.modules.maintenance.contracts.MaintenanceQueryService;
+import com.dhu.fix.modules.workorder.spi.AdminCampusScopePort;
 import com.dhu.fix.modules.sla.contracts.SlaDeadline;
 import com.dhu.fix.modules.dispatch.contracts.DispatchResult;
 import com.dhu.fix.modules.dispatch.contracts.DispatchService;
@@ -29,6 +32,7 @@ import com.dhu.fix.modules.workorder.enums.OrderStatus;
 import com.dhu.fix.modules.workorder.mapper.RepairOrderMapper;
 import com.dhu.fix.modules.workorder.service.OrderStateWriter;
 import com.dhu.fix.modules.workorder.spi.SlaDeadlinePort;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.dhu.fix.modules.dispatch.service.DispatchTransactionService;
@@ -71,6 +75,8 @@ public class DispatchServiceImpl implements DispatchService {
     private final SlaDeadlinePort slaDeadlinePort;
     private final OrderLockService orderLockService;
     private final DispatchTransactionService dispatchTransactionService;
+    private final AdminCampusScopePort adminCampusScopePort;
+    private final ObjectProvider<MaintenanceQueryService> maintenanceQueryServiceProvider;
     private final Clock clock;
 
     public DispatchServiceImpl(RepairOrderMapper repairOrderMapper,
@@ -85,6 +91,8 @@ public class DispatchServiceImpl implements DispatchService {
                                SlaDeadlinePort slaDeadlinePort,
                                OrderLockService orderLockService,
                                DispatchTransactionService dispatchTransactionService,
+                               AdminCampusScopePort adminCampusScopePort,
+                               ObjectProvider<MaintenanceQueryService> maintenanceQueryServiceProvider,
                                Clock clock) {
         this.repairOrderMapper = repairOrderMapper;
         this.orderStateWriter = orderStateWriter;
@@ -98,6 +106,8 @@ public class DispatchServiceImpl implements DispatchService {
         this.slaDeadlinePort = slaDeadlinePort;
         this.orderLockService = orderLockService;
         this.dispatchTransactionService = dispatchTransactionService;
+        this.adminCampusScopePort = adminCampusScopePort;
+        this.maintenanceQueryServiceProvider = maintenanceQueryServiceProvider;
         this.clock = clock;
     }
 
@@ -118,6 +128,7 @@ public class DispatchServiceImpl implements DispatchService {
     private DispatchResult doAutoAssign(long orderId, long expectedVersion, Actor actor) {
         requireDispatchAuthority(actor);
         RepairOrder order = lockOrder(orderId);
+        requireAdminCampus(order, actor);
         requireVersion(order, expectedVersion);
         if (!OrderStatus.TO_ASSIGN.name().equals(order.getStatus())) {
             return DispatchResult.conflict(order.getWorkerId(), order.getVersion());
@@ -189,6 +200,7 @@ public class DispatchServiceImpl implements DispatchService {
     private DispatchResult doManualAssign(long orderId, long expectedVersion, long targetWorkerId, Actor actor) {
         RoleGuard.requireAdmin(actor);
         RepairOrder order = lockOrder(orderId);
+        requireAdminCampus(order, actor);
         requireVersion(order, expectedVersion);
         if (!OrderStatus.TO_ASSIGN.name().equals(order.getStatus())) {
             return DispatchResult.conflict(order.getWorkerId(), order.getVersion());
@@ -211,9 +223,19 @@ public class DispatchServiceImpl implements DispatchService {
     private DispatchResult doTransfer(long orderId, long expectedVersion, long targetWorkerId, Actor actor) {
         RoleGuard.requireAdmin(actor);
         RepairOrder order = lockOrder(orderId);
+        requireAdminCampus(order, actor);
         requireVersion(order, expectedVersion);
         if (!OrderStatus.PROCESSING.name().equals(order.getStatus())) {
             throw new BusinessException(409, "仅维修中的工单可转派");
+        }
+        // 转派前必须完成当前轮次领料结算，校验失败不得释放容量或变更状态
+        MaintenanceQueryService maintenance = maintenanceQueryServiceProvider.getIfAvailable();
+        if (maintenance == null) {
+            throw new BusinessException(503, "物料结算服务未接入，暂停转派");
+        }
+        int round = order.getRepairRound() == null ? 1 : order.getRepairRound();
+        if (!maintenance.isSettled(orderId, round)) {
+            throw new BusinessException(409, "存在未结算领料，暂不能转派");
         }
         Long oldWorkerId = order.getWorkerId();
         if (oldWorkerId != null) {
@@ -247,6 +269,7 @@ public class DispatchServiceImpl implements DispatchService {
         }
 
         RepairOrder order = lockOrder(orderId);
+        requireAdminCampus(order, actor);
         Instant now = Instant.now(clock);
         DispatchResult result;
         if (!OrderStatus.ASSIGNED.name().equals(order.getStatus())
@@ -288,6 +311,7 @@ public class DispatchServiceImpl implements DispatchService {
         }
 
         RepairOrder order = lockOrder(orderId);
+        requireAdminCampus(order, actor);
         requireVersion(order, expectedVersion);
         if (!OrderStatus.REWORK.name().equals(order.getStatus())) {
             throw new BusinessException(409, "仅返修状态（REWORK）的工单可重新派单");
@@ -409,6 +433,17 @@ public class DispatchServiceImpl implements DispatchService {
     private static void requireVersion(RepairOrder order, long expectedVersion) {
         if (order.getVersion() == null || order.getVersion() != expectedVersion) {
             throw new BusinessException(409, "工单版本已变更，请刷新后重试");
+        }
+    }
+
+    /** 后勤管理员只能操作授权校区工单；校区缺失或授权异常按拒绝处理。 */
+    private void requireAdminCampus(RepairOrder order, Actor actor) {
+        if (actor == null || actor.system() || RoleGuard.hasAny(actor, RoleCodes.SYS_ADMIN)) {
+            return;
+        }
+        if (RoleGuard.isAdmin(actor)
+                && !adminCampusScopePort.hasCampusAccess(actor.userId(), order.getCampusId())) {
+            throw new BusinessException(403, "无权操作该校区工单");
         }
     }
 
