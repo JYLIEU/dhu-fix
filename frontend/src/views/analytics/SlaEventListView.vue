@@ -12,10 +12,12 @@ import {
 
 const router = useRouter()
 const loading = ref(false)
+const loadError = ref<string | null>(null)
 const total = ref(0)
 const records = ref<SlaEventItem[]>([])
 const drawerVisible = ref(false)
 const activeEvent = ref<SlaEventItem | null>(null)
+let loadSeq = 0
 
 const query = reactive({
   orderId: undefined as number | undefined,
@@ -27,7 +29,9 @@ const query = reactive({
 })
 
 async function fetchEvents() {
+  const seq = ++loadSeq
   loading.value = true
+  loadError.value = null
   try {
     const res = await listSlaEvents({
       orderId: query.orderId,
@@ -37,10 +41,17 @@ async function fetchEvents() {
       page: query.page,
       size: query.size
     })
+    if (seq !== loadSeq) return
     records.value = res.records
     total.value = res.total
+  } catch {
+    if (seq !== loadSeq) return
+    records.value = []
+    loadError.value = '超时预警事件加载失败，请重试'
   } finally {
-    loading.value = false
+    if (seq === loadSeq) {
+      loading.value = false
+    }
   }
 }
 
@@ -55,8 +66,7 @@ function openDetail(row: SlaEventItem) {
 }
 
 function goDispatchOrder(orderId: number) {
-  // M2 人工调度/工单详情路由联调就位后切换至对应调度页面
-  router.push({ path: '/quality/workbench', query: { orderId: String(orderId) } })
+  router.push(`/m2/orders/${orderId}`)
 }
 
 onMounted(fetchEvents)
@@ -93,7 +103,12 @@ onMounted(fetchEvents)
       <el-button type="primary" :loading="loading" @click="search">查询</el-button>
     </div>
 
-    <el-empty v-if="!loading && records.length === 0" description="暂无超时预警记录" />
+    <el-alert v-if="loadError" type="error" show-icon :closable="false" :title="loadError" style="margin-bottom: 16px">
+      <template #default>
+        <el-button type="primary" link @click="fetchEvents">重新加载</el-button>
+      </template>
+    </el-alert>
+    <el-empty v-else-if="!loading && records.length === 0" description="暂无超时预警记录" />
     <el-table v-else v-loading="loading" :data="records" stripe>
       <el-table-column label="工单编号" width="100">
         <template #default="{ row }">#{{ row.orderId }}</template>

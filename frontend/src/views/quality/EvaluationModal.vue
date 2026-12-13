@@ -12,6 +12,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'update:visible', value: boolean): void
   (e: 'submitted'): void
+  (e: 'conflict-refresh'): void
 }>()
 
 const formRef = ref<FormInstance>()
@@ -46,6 +47,7 @@ const rules: FormRules = {
 }
 
 async function handleSubmit() {
+  if (submitting.value) return
   if (!formRef.value) return
   const valid = await formRef.value.validate().catch(() => false)
   if (!valid) return
@@ -65,9 +67,9 @@ async function handleSubmit() {
   } catch (err: unknown) {
     const status = (err as { response?: { status?: number } })?.response?.status
     if (status === 409) {
-      ElMessage.warning('您已评价过该工单，页面将同步最新状态')
+      ElMessage.warning('您已评价过该工单或状态已更新，页面将同步最新状态')
       emit('update:visible', false)
-      emit('submitted')
+      emit('conflict-refresh')
     } else {
       lastTraceId.value = extractErrorTraceId(err)
       ElMessage.error('评价提交失败，请稍后重试')
@@ -110,8 +112,8 @@ async function handleSubmit() {
       异常排查编号：{{ lastTraceId }}（如持续异常请提供给管理员）
     </div>
     <template #footer>
-      <el-button @click="emit('update:visible', false)">取消</el-button>
-      <el-button type="primary" :loading="submitting" @click="handleSubmit">提交评价</el-button>
+      <el-button :disabled="submitting" @click="emit('update:visible', false)">取消</el-button>
+      <el-button type="primary" :loading="submitting" :disabled="submitting" @click="handleSubmit">提交评价</el-button>
     </template>
   </el-dialog>
 </template>

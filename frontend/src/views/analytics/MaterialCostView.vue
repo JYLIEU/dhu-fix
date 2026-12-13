@@ -5,9 +5,11 @@ import { getMaterialCostStats, type MaterialCostStat } from '@/api/analytics'
 import { formatCurrency, getDefaultShanghaiDateRange } from '@/utils/m4Formatters'
 
 const loading = ref(false)
+const loadError = ref<string | null>(null)
 const rows = ref<MaterialCostStat[]>([])
 const chartEl = ref<HTMLElement | null>(null)
 let chart: echarts.ECharts | null = null
+let loadSeq = 0
 
 const filters = reactive({
   dateRange: getDefaultShanghaiDateRange(30) as [string, string],
@@ -36,17 +38,27 @@ function renderChart() {
 }
 
 async function loadData() {
+  const seq = ++loadSeq
   loading.value = true
+  loadError.value = null
   try {
-    rows.value = await getMaterialCostStats({
+    const res = await getMaterialCostStats({
       startDate: filters.dateRange?.[0],
       endDate: filters.dateRange?.[1],
       campusId: filters.campusId
     })
+    if (seq !== loadSeq) return
+    rows.value = res
     await nextTick()
     renderChart()
+  } catch {
+    if (seq !== loadSeq) return
+    rows.value = []
+    loadError.value = '物料成本数据加载失败，请重试'
   } finally {
-    loading.value = false
+    if (seq === loadSeq) {
+      loading.value = false
+    }
   }
 }
 
@@ -89,7 +101,12 @@ onBeforeUnmount(() => {
       <el-button type="primary" :loading="loading" @click="loadData">查询</el-button>
     </div>
 
-    <el-empty v-if="!loading && rows.length === 0" description="所选时间段内暂无物料消耗记录" />
+    <el-alert v-if="loadError" type="error" show-icon :closable="false" :title="loadError" style="margin-bottom: 16px">
+      <template #default>
+        <el-button type="primary" link @click="loadData">重新加载</el-button>
+      </template>
+    </el-alert>
+    <el-empty v-else-if="!loading && rows.length === 0" description="所选时间段内暂无物料消耗记录" />
     <template v-else>
       <div ref="chartEl" style="width: 100%; height: 260px; margin-bottom: 16px" />
       <el-table :data="rows" stripe>

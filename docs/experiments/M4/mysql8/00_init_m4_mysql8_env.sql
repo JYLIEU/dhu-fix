@@ -92,6 +92,22 @@ CREATE TABLE IF NOT EXISTS order_flow (
     KEY idx_order_flow_occurred (occurred_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='M2-工单流转记录表（实验前置）';
 
+CREATE TABLE IF NOT EXISTS order_phase_sla (
+    id               BIGINT      NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+    order_id         BIGINT      NOT NULL COMMENT '工单ID（逻辑关联 repair_order.id）',
+    repair_round     INT         NOT NULL COMMENT '维修轮次，与 repair_order.repair_round 对应',
+    phase            VARCHAR(32) NOT NULL COMMENT '阶段：REVIEW/DISPATCH/ACCEPT/REPAIR/ACCEPTANCE/REWORK',
+    phase_started_at DATETIME(3) NOT NULL COMMENT '阶段开始时间（UTC）',
+    phase_ended_at   DATETIME(3)     NULL COMMENT '阶段结束时间（UTC）；NULL 表示仍在进行',
+    deadline         DATETIME(3)     NULL COMMENT '进入阶段时按当时 SLA 规则计算的截止时间（UTC）',
+    rule_version     BIGINT          NULL COMMENT '计算 deadline 时使用的 SLA 规则版本号',
+    created_at       DATETIME(3) NOT NULL COMMENT '写入时间（UTC）',
+    PRIMARY KEY (id),
+    KEY idx_phase_sla_order (order_id, id),
+    KEY idx_phase_sla_order_round (order_id, repair_round, phase),
+    KEY idx_phase_sla_open (order_id, phase_ended_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='M2-工单阶段 SLA 快照表（与 05_order_phase_sla.sql 对齐）';
+
 -- ----------------------------------------------------------------------------
 -- M3 物料与维修表（严格对齐 03_inventory.sql 与 03b_maintenance.sql）
 -- ----------------------------------------------------------------------------

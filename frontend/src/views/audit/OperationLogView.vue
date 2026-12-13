@@ -12,10 +12,12 @@ import {
 } from '@/utils/m4Formatters'
 
 const loading = ref(false)
+const loadError = ref<string | null>(null)
 const total = ref(0)
 const records = ref<OperationLogItem[]>([])
 const drawerVisible = ref(false)
 const activeItem = ref<OperationLogItem | null>(null)
+let loadSeq = 0
 
 const query = reactive({
   actorUserId: undefined as number | undefined,
@@ -28,7 +30,9 @@ const query = reactive({
 })
 
 async function fetchLogs() {
+  const seq = ++loadSeq
   loading.value = true
+  loadError.value = null
   try {
     const startTime = query.timeRange?.[0] ? new Date(query.timeRange[0]).toISOString() : undefined
     const endTime = query.timeRange?.[1] ? new Date(query.timeRange[1]).toISOString() : undefined
@@ -42,10 +46,17 @@ async function fetchLogs() {
       page: query.page,
       size: query.size
     })
+    if (seq !== loadSeq) return
     records.value = res.records
     total.value = res.total
+  } catch {
+    if (seq !== loadSeq) return
+    records.value = []
+    loadError.value = '系统操作日志加载失败，请重试'
   } finally {
-    loading.value = false
+    if (seq === loadSeq) {
+      loading.value = false
+    }
   }
 }
 
@@ -130,7 +141,12 @@ onMounted(fetchLogs)
       <el-button type="primary" :loading="loading" @click="search">查询</el-button>
     </div>
 
-    <el-empty v-if="!loading && records.length === 0" description="暂无系统操作日志" />
+    <el-alert v-if="loadError" type="error" show-icon :closable="false" :title="loadError" style="margin-bottom: 16px">
+      <template #default>
+        <el-button type="primary" link @click="fetchLogs">重新加载</el-button>
+      </template>
+    </el-alert>
+    <el-empty v-else-if="!loading && records.length === 0" description="暂无系统操作日志" />
     <el-table v-else v-loading="loading" :data="records" stripe>
       <el-table-column label="操作类型" width="160">
         <template #default="{ row }">{{ formatAuditAction(row.action) }}</template>

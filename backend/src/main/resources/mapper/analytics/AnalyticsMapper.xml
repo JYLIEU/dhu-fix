@@ -16,7 +16,7 @@
     </resultMap>
 
     <sql id="CampusResolveJoin">
-        INNER JOIN campus_location loc_self ON loc_self.id = o.location_id
+        LEFT JOIN campus_location loc_self ON loc_self.id = o.location_id
         LEFT JOIN campus_location loc_p1 ON loc_p1.id = loc_self.parent_id
         LEFT JOIN campus_location loc_p2 ON loc_p2.id = loc_p1.parent_id
     </sql>
@@ -103,16 +103,21 @@
         </where>
     </select>
 
-    <!-- 4. 平均接单耗时与接单阶段 SLA 达标（方案B：关联不可变 sla_rule 版本快照） -->
+    <!-- 4. 平均接单耗时与接单阶段历史 SLA 达标（基于 order_phase_sla 不可变阶段快照，与耗时解耦） -->
     <select id="selectAcceptDurationAndSla" resultType="com.dhu.fix.modules.analytics.vo.PhaseDurationSlaRawVO">
         SELECT
             COUNT(accept_phase.order_id) AS finished_phase_count,
             AVG(accept_phase.duration_sec) AS avg_duration_seconds,
-            COALESCE(SUM(CASE WHEN accept_phase.duration_sec &lt;= (sr.accept_minutes * 60) THEN 1 ELSE 0 END), 0) AS compliant_phase_count
+            COUNT(ops.id) AS sla_evaluated_count,
+            COALESCE(SUM(CASE
+                    WHEN ops.id IS NOT NULL AND ops.phase_ended_at &lt;= ops.deadline THEN 1
+                    ELSE 0
+                END), 0) AS compliant_phase_count
         FROM (
             SELECT
                 f_assign.order_id,
                 f_assign.repair_round,
+                MIN(f_accept.occurred_at) AS accept_at,
                 TIMESTAMPDIFF(SECOND, MAX(f_assign.occurred_at), MIN(f_accept.occurred_at)) AS duration_sec
             FROM order_flow f_assign
             INNER JOIN order_flow f_accept
@@ -124,25 +129,52 @@
             GROUP BY f_assign.order_id, f_assign.repair_round
         ) accept_phase
         INNER JOIN repair_order o ON o.id = accept_phase.order_id
-        INNER JOIN sla_rule sr ON sr.priority = o.priority AND sr.version = o.sla_rule_version
+        LEFT JOIN (
+            SELECT
+                s.order_id,
+                s.repair_round,
+                s.phase_ended_at,
+                MAX(s.id) AS id,
+                MAX(s.deadline) AS deadline
+            FROM order_phase_sla s
+            WHERE s.phase = 'ACCEPT'
+              AND s.phase_ended_at IS NOT NULL
+              AND s.deadline IS NOT NULL
+            GROUP BY s.order_id, s.repair_round, s.phase_ended_at
+        ) ops ON ops.order_id = accept_phase.order_id
+             AND ops.repair_round = accept_phase.repair_round
+             AND ops.phase_ended_at = accept_phase.accept_at
         <include refid="CampusResolveJoin"/>
         <where>
             <include refid="OrderScopeConditions"/>
         </where>
     </select>
 
-    <!-- 5. 平均维修耗时与维修阶段 SLA 达标（基于 repair_record，不含 TO_ACCEPT 等待时间） -->
+    <!-- 5. 平均维修耗时与维修阶段历史 SLA 达标（基于 repair_record 与 order_phase_sla，不含 TO_ACCEPT 等待时间） -->
     <select id="selectRepairDurationAndSla" resultType="com.dhu.fix.modules.analytics.vo.PhaseDurationSlaRawVO">
         SELECT
             COUNT(rr.id) AS finished_phase_count,
             AVG(TIMESTAMPDIFF(SECOND, rr.started_at, rr.finished_at)) AS avg_duration_seconds,
+            COUNT(ops.id) AS sla_evaluated_count,
             COALESCE(SUM(CASE
-                    WHEN TIMESTAMPDIFF(SECOND, rr.started_at, rr.finished_at) &lt;= (sr.repair_minutes * 60) THEN 1
+                    WHEN ops.id IS NOT NULL AND ops.phase_ended_at &lt;= ops.deadline THEN 1
                     ELSE 0
                 END), 0) AS compliant_phase_count
         FROM repair_record rr
         INNER JOIN repair_order o ON o.id = rr.order_id
-        INNER JOIN sla_rule sr ON sr.priority = o.priority AND sr.version = o.sla_rule_version
+        LEFT JOIN (
+            SELECT s1.id, s1.order_id, s1.repair_round, s1.phase_ended_at, s1.deadline
+            FROM order_phase_sla s1
+            INNER JOIN (
+                SELECT order_id, repair_round, MAX(id) AS max_id
+                FROM order_phase_sla
+                WHERE phase = 'REPAIR'
+                  AND phase_ended_at IS NOT NULL
+                  AND deadline IS NOT NULL
+                GROUP BY order_id, repair_round
+            ) latest_s ON latest_s.max_id = s1.id
+        ) ops ON ops.order_id = rr.order_id
+             AND ops.repair_round = rr.repair_round
         <include refid="CampusResolveJoin"/>
         <where>
             rr.finished_at IS NOT NULL
@@ -171,16 +203,17 @@
         SELECT
         <choose>
             <when test="query.granularity == 'WEEK'">
-                CONCAT(YEAR(TIMESTAMPADD(HOUR, 8, o.created_at)), '-W', LPAD(CAST(WEEK(TIMESTAMPADD(HOUR, 8, o.created_at)) AS CHAR), 2, '0')) AS time_bucket,
+                CONCAT(YEAR(TIMESTAMPADD(HOUR, 8, o.created_at)), '-W', LPAD(CAST(WEEK(TIMESTAMPADD(HOUR, 8, o.created_at)) AS CHAR(4)), 2, '0')) AS time_bucket,
             </when>
             <when test="query.granularity == 'MONTH'">
-                SUBSTRING(CAST(TIMESTAMPADD(HOUR, 8, o.created_at) AS CHAR), 1, 7) AS time_bucket,
+                SUBSTRING(CAST(TIMESTAMPADD(HOUR, 8, o.created_at) AS CHAR(32)), 1, 7) AS time_bucket,
             </when>
             <otherwise>
-                SUBSTRING(CAST(TIMESTAMPADD(HOUR, 8, o.created_at) AS CHAR), 1, 10) AS time_bucket,
+                SUBSTRING(CAST(TIMESTAMPADD(HOUR, 8, o.created_at) AS CHAR(32)), 1, 10) AS time_bucket,
             </otherwise>
         </choose>
             COUNT(o.id) AS total_count,
+            COALESCE(SUM(CASE WHEN o.status NOT IN ('CANCELLED', 'REJECTED') THEN 1 ELSE 0 END), 0) AS valid_count,
             COALESCE(SUM(CASE WHEN o.status = 'COMPLETED' THEN 1 ELSE 0 END), 0) AS completed_count,
             CAST(NULL AS DECIMAL(5,2)) AS completion_rate
         FROM repair_order o

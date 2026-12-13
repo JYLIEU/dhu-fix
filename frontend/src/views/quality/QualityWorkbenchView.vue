@@ -1,57 +1,155 @@
 <script setup lang="ts">
-import { reactive, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { getOrder, listOrders, type OrderView } from '@/api/orders'
+import { useAuthStore } from '@/stores/auth'
+import { formatOrderStatus } from '@/utils/m4Formatters'
 import QualityActionPanel from './QualityActionPanel.vue'
 
 const route = useRoute()
+const router = useRouter()
+const authStore = useAuthStore()
 
-function parseOrderId(raw: unknown): number {
+const currentUserId = computed(() => authStore.currentUser?.userId ?? 0)
+const currentUserRoles = computed(() => authStore.currentUser?.roles ?? [])
+const isAuthenticated = computed(() => authStore.isAuthenticated)
+
+const inputOrderId = ref<number | undefined>(undefined)
+const order = ref<OrderView | null>(null)
+const myOrders = ref<OrderView[]>([])
+const loadingOrder = ref(false)
+const loadingList = ref(false)
+const loadError = ref<string | null>(null)
+let loadSeq = 0
+
+const routeOrderError = computed(() => {
+  const raw = route.query.orderId
+  if (raw === undefined || raw === null || raw === '') return null
   const num = Number(raw)
-  return Number.isInteger(num) && num > 0 ? num : 1024
-}
-
-type RolePreset = 'REPORTER' | 'WORKER' | 'LOGISTICS_ADMIN' | 'SYS_ADMIN'
-
-const ROLE_PRESET_MAP: Record<RolePreset, { userId: number; roles: string[] }> = {
-  REPORTER: { userId: 2001, roles: ['REPORTER'] },
-  WORKER: { userId: 3001, roles: ['WORKER'] },
-  LOGISTICS_ADMIN: { userId: 1002, roles: ['LOGISTICS_ADMIN'] },
-  SYS_ADMIN: { userId: 1001, roles: ['SYS_ADMIN'] }
-}
-
-const activeRolePreset = ref<RolePreset>('REPORTER')
-
-const demoOrder = reactive({
-  orderId: parseOrderId(route.query.orderId),
-  status: 'TO_ACCEPT',
-  version: 3,
-  repairRound: 2,
-  reporterId: 2001,
-  currentUserId: 2001,
-  currentUserRoles: ['REPORTER']
+  return Number.isInteger(num) && num > 0
+    ? null
+    : '工单编号格式无效，请从工单列表或消息提醒选择有效工单'
 })
 
-function handleRolePresetChange(preset: RolePreset) {
-  const next = ROLE_PRESET_MAP[preset]
-  demoOrder.currentUserId = next.userId
-  demoOrder.currentUserRoles = [...next.roles]
+function parsePositiveOrderId(raw: unknown): number | null {
+  if (raw === undefined || raw === null || raw === '') return null
+  const num = Number(raw)
+  return Number.isInteger(num) && num > 0 ? num : -1
 }
 
+async function fetchOrderList() {
+  if (!isAuthenticated.value) {
+    myOrders.value = []
+    return
+  }
+  loadingList.value = true
+  try {
+    const res = await listOrders({ page: 1, size: 20 })
+    myOrders.value = res.records
+  } catch {
+    myOrders.value = []
+  } finally {
+    loadingList.value = false
+  }
+}
+
+async function loadOrder(targetId: number) {
+  if (!isAuthenticated.value) {
+    order.value = null
+    loadError.value = '请先登录后再加载真实工单'
+    return
+  }
+  const seq = ++loadSeq
+  loadingOrder.value = true
+  loadError.value = null
+  try {
+    const detail = await getOrder(targetId)
+    if (seq !== loadSeq) return
+    order.value = detail
+    inputOrderId.value = detail.id
+  } catch (err: unknown) {
+    if (seq !== loadSeq) return
+    order.value = null
+    const status = (err as { response?: { status?: number } })?.response?.status
+    if (status === 403) {
+      loadError.value = '您无权查看该工单的质量与验收信息'
+    } else if (status === 404) {
+      loadError.value = '工单不存在或您无权访问该工单'
+    } else if (status === 401) {
+      loadError.value = '登录状态已失效，请重新登录'
+    } else {
+      loadError.value = '加载工单详情失败，请稍后重试'
+    }
+  } finally {
+    if (seq === loadSeq) {
+      loadingOrder.value = false
+    }
+  }
+}
+
+function handleManualSearch() {
+  if (!inputOrderId.value || !Number.isInteger(inputOrderId.value) || inputOrderId.value <= 0) {
+    loadError.value = '请输入有效的正整数工单编号'
+    order.value = null
+    return
+  }
+  router.replace({ path: '/quality/workbench', query: { orderId: String(inputOrderId.value) } })
+}
+
+function handleSelectOrder(selectedId: number) {
+  if (!selectedId) return
+  router.replace({ path: '/quality/workbench', query: { orderId: String(selectedId) } })
+}
+
+function reloadCurrent() {
+  const parsed = parsePositiveOrderId(route.query.orderId)
+  if (parsed && parsed > 0) {
+    loadOrder(parsed)
+  } else if (order.value) {
+    loadOrder(order.value.id)
+  }
+}
+
+function syncFromRoute() {
+  const parsed = parsePositiveOrderId(route.query.orderId)
+  if (parsed === null) {
+    loadSeq++
+    order.value = null
+    loadError.value = null
+    inputOrderId.value = undefined
+    return
+  }
+  if (parsed < 0) {
+    loadSeq++
+    order.value = null
+    inputOrderId.value = undefined
+    loadError.value = '工单编号格式无效，请从工单列表或消息提醒选择有效工单'
+    return
+  }
+  inputOrderId.value = parsed
+  loadOrder(parsed)
+}
+
+watch(() => route.query.orderId, syncFromRoute)
 watch(
-  () => route.query.orderId,
-  (val) => {
-    if (val !== undefined) {
-      demoOrder.orderId = parseOrderId(val)
+  () => [authStore.isAuthenticated, authStore.sessionVersion],
+  ([authed]) => {
+    if (authed) {
+      fetchOrderList()
+      syncFromRoute()
+    } else {
+      loadSeq++
+      order.value = null
+      myOrders.value = []
+      loadError.value = null
     }
   }
 )
 
-function handleStateChanged(passed?: boolean) {
-  if (demoOrder.status === 'TO_ACCEPT') {
-    demoOrder.status = passed === false ? 'REWORK' : 'COMPLETED'
-    demoOrder.version += 1
-  }
-}
+onMounted(() => {
+  fetchOrderList()
+  syncFromRoute()
+})
 </script>
 
 <template>
@@ -60,60 +158,92 @@ function handleStateChanged(passed?: boolean) {
       <template #header>
         <div class="workbench-header">
           <span>验收与评价工作台</span>
-          <el-tag size="small" type="info" effect="plain">独立联调预览入口</el-tag>
+          <el-tag size="small" type="success" effect="plain">真实工单与身份</el-tag>
         </div>
       </template>
 
-      <div class="workbench-tip">
-        当前为独立验收、催办与评价功能预览页，待工单详情页联调完成后将直接嵌入工单详情。可切换不同角色与工单状态体验对应权限视图。
-      </div>
+      <el-alert
+        v-if="!isAuthenticated"
+        type="warning"
+        show-icon
+        :closable="false"
+        title="当前未登录"
+        description="请先使用真实账号登录系统后，再选择工单进行验收、返修或评价操作。"
+        style="margin-bottom: 12px"
+      >
+        <template #default>
+          <el-button type="primary" size="small" @click="router.push('/login')">前往登录</el-button>
+        </template>
+      </el-alert>
 
-      <el-form inline>
+      <el-form v-else inline class="toolbar-form">
+        <el-form-item label="我的相关工单">
+          <el-select
+            :model-value="order?.id"
+            placeholder="从最近工单中选择"
+            clearable
+            :loading="loadingList"
+            style="width: 260px"
+            @change="handleSelectOrder"
+          >
+            <el-option
+              v-for="item in myOrders"
+              :key="item.id"
+              :label="`#${item.id} · ${item.title}（${formatOrderStatus(item.status).label}）`"
+              :value="item.id"
+            />
+          </el-select>
+        </el-form-item>
+
         <el-form-item label="工单编号">
-          <el-input-number v-model="demoOrder.orderId" :min="1" />
+          <el-input-number v-model="inputOrderId" :min="1" :precision="0" controls-position="right" />
         </el-form-item>
-        <el-form-item label="体验身份">
-          <el-select v-model="activeRolePreset" style="width: 170px" @change="handleRolePresetChange">
-            <el-option label="普通报修用户（本人）" value="REPORTER" />
-            <el-option label="维修人员" value="WORKER" />
-            <el-option label="后勤管理员" value="LOGISTICS_ADMIN" />
-            <el-option label="系统管理员" value="SYS_ADMIN" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="工单状态">
-          <el-select v-model="demoOrder.status" style="width: 150px">
-            <el-option label="待审核" value="PENDING_REVIEW" />
-            <el-option label="待派单" value="TO_ASSIGN" />
-            <el-option label="待接单" value="ASSIGNED" />
-            <el-option label="维修中" value="PROCESSING" />
-            <el-option label="待验收" value="TO_ACCEPT" />
-            <el-option label="待返修协调" value="REWORK" />
-            <el-option label="已完成" value="COMPLETED" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="维修轮次">
-          <el-input-number v-model="demoOrder.repairRound" :min="1" />
-        </el-form-item>
+
         <el-form-item>
-          <template #label>
-            <el-tooltip content="仅用于测试并发冲突拦截（乐观锁版本）" placement="top">
-              <span class="version-label">数据版本</span>
-            </el-tooltip>
-          </template>
-          <el-input-number v-model="demoOrder.version" :min="1" />
+          <el-button type="primary" :loading="loadingOrder" @click="handleManualSearch">加载工单</el-button>
+          <el-button v-if="order" @click="router.push(`/m2/orders/${order.id}`)">前往工单详情</el-button>
         </el-form-item>
       </el-form>
+
+      <div v-if="order" class="order-brief">
+        <span>工单号：{{ order.orderNo }}</span>
+        <span>标题：{{ order.title }}</span>
+        <span>报修人：#{{ order.reporterId }}</span>
+      </div>
     </el-card>
 
+    <el-skeleton v-if="loadingOrder" :rows="4" animated />
+
+    <el-alert
+      v-else-if="routeOrderError || loadError"
+      type="error"
+      show-icon
+      :closable="false"
+      :title="routeOrderError || loadError || ''"
+      style="margin-bottom: 16px"
+    >
+      <template #default>
+        <el-button type="primary" link @click="reloadCurrent">重新加载</el-button>
+        <el-button type="info" link @click="router.push('/m2/orders')">返回工单列表</el-button>
+      </template>
+    </el-alert>
+
+    <el-empty
+      v-else-if="!order"
+      description="请选择工单或输入工单编号查看验收历史与服务评价"
+    />
+
     <QualityActionPanel
-      :order-id="demoOrder.orderId"
-      :status="demoOrder.status"
-      :version="demoOrder.version"
-      :repair-round="demoOrder.repairRound"
-      :reporter-id="demoOrder.reporterId"
-      :current-user-id="demoOrder.currentUserId"
-      :current-user-roles="demoOrder.currentUserRoles"
-      @state-changed="handleStateChanged"
+      v-else
+      :order-id="order.id"
+      :status="order.status"
+      :version="order.version"
+      :repair-round="order.repairRound"
+      :reporter-id="order.reporterId"
+      :current-user-id="currentUserId"
+      :current-user-roles="currentUserRoles"
+      @state-changed="loadOrder(order.id)"
+      @conflict-refresh="loadOrder(order.id)"
     />
   </div>
 </template>
@@ -124,13 +254,16 @@ function handleStateChanged(passed?: boolean) {
   justify-content: space-between;
   align-items: center;
 }
-.workbench-tip {
-  margin-bottom: 14px;
+.toolbar-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.order-brief {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
   font-size: 13px;
   color: #606266;
-}
-.version-label {
-  border-bottom: 1px dashed #909399;
-  cursor: help;
 }
 </style>

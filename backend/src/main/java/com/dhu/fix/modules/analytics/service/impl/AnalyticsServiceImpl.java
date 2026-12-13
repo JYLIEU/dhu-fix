@@ -72,6 +72,8 @@ public class AnalyticsServiceImpl implements AnalyticsService {
 
         long finishedSlaPhases = safeCount(acceptSla == null ? 0 : acceptSla.finishedPhaseCount())
                 + safeCount(repairSla == null ? 0 : repairSla.finishedPhaseCount());
+        long evaluatedSlaPhases = safeCount(acceptSla == null ? 0 : acceptSla.slaEvaluatedCount())
+                + safeCount(repairSla == null ? 0 : repairSla.slaEvaluatedCount());
         long compliantSlaPhases = safeCount(acceptSla == null ? 0 : acceptSla.compliantPhaseCount())
                 + safeCount(repairSla == null ? 0 : repairSla.compliantPhaseCount());
 
@@ -83,7 +85,9 @@ public class AnalyticsServiceImpl implements AnalyticsService {
                 dispatch == null ? null : percent(dispatch.successRequests(), dispatch.totalRequests()),
                 toMinutes(acceptSla == null ? null : acceptSla.avgDurationSeconds()),
                 toMinutes(repairSla == null ? null : repairSla.avgDurationSeconds()),
-                percent(compliantSlaPhases, finishedSlaPhases),
+                percent(compliantSlaPhases, evaluatedSlaPhases),
+                evaluatedSlaPhases,
+                finishedSlaPhases,
                 percent(base.reworkOrderCount(), base.acceptedOrderCount()),
                 base.avgSatisfactionStar(),
                 base.evaluationCount(),
@@ -103,8 +107,9 @@ public class AnalyticsServiceImpl implements AnalyticsService {
                 .map(p -> new TrendPointVO(
                         p.timeBucket(),
                         p.totalCount(),
+                        p.validCount(),
                         p.completedCount(),
-                        percent(p.completedCount(), p.totalCount())
+                        percent(p.completedCount(), p.validCount())
                 ))
                 .toList();
     }
@@ -213,7 +218,7 @@ public class AnalyticsServiceImpl implements AnalyticsService {
     private OverviewStatisticsVO emptyOverview() {
         return new OverviewStatisticsVO(
                 0L, 0L, 0L,
-                null, null, null, null, null, null, null,
+                null, null, null, null, null, 0L, 0L, null, null,
                 0L,
                 BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP),
                 List.of()

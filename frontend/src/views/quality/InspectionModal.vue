@@ -69,6 +69,7 @@ const rules = computed<FormRules>(() => ({
 }))
 
 async function handleSubmit() {
+  if (submitting.value || conflictError.value) return
   if (!formRef.value) return
   const valid = await formRef.value.validate().catch(() => false)
   if (!valid) return
@@ -154,10 +155,11 @@ function handleRefresh() {
     </div>
 
     <template #footer>
-      <el-button @click="emit('update:visible', false)">取消</el-button>
+      <el-button :disabled="submitting" @click="emit('update:visible', false)">取消</el-button>
       <el-button
         :type="form.passed ? 'success' : 'warning'"
         :loading="submitting"
+        :disabled="submitting || conflictError"
         @click="handleSubmit"
       >
         {{ form.passed ? '确认验收通过' : '提交返修申请' }}

@@ -56,6 +56,7 @@ class AnalyticsMapperIT {
         jdbc.update("DELETE FROM repair_evaluation");
         jdbc.update("DELETE FROM repair_acceptance");
         jdbc.update("DELETE FROM dispatch_record");
+        jdbc.update("DELETE FROM order_phase_sla");
         jdbc.update("DELETE FROM order_flow");
         jdbc.update("DELETE FROM repair_order");
         jdbc.update("DELETE FROM material");
@@ -148,6 +149,16 @@ class AnalyticsMapperIT {
         assertThat(dayTrends).isNotEmpty();
         assertThat(analyticsController.trends(START, END, null, "WEEK").data()).isNotEmpty();
         assertThat(analyticsController.trends(START, END, null, "MONTH").data()).isNotEmpty();
+        // 验证趋势分母与总览一致：2026-12-04 含 1 单 PROCESSING(O4) + 1 单 CANCELLED(O5) -> validCount=1, completed=0, rate=0.00
+        // 2026-12-05 仅 1 单 REJECTED(O6) -> validCount=0, completionRate=null（零分母不返回 0.00）
+        var dec04 = dayTrends.stream().filter(t -> "2026-12-04".equals(t.timeBucket())).findFirst().orElseThrow();
+        assertThat(dec04.totalCount()).isEqualTo(2L);
+        assertThat(dec04.validCount()).isEqualTo(1L);
+        assertThat(dec04.completionRate()).isEqualByComparingTo("0.00");
+        var dec05 = dayTrends.stream().filter(t -> "2026-12-05".equals(t.timeBucket())).findFirst().orElseThrow();
+        assertThat(dec05.totalCount()).isEqualTo(1L);
+        assertThat(dec05.validCount()).isZero();
+        assertThat(dec05.completionRate()).isNull();
 
         var workers = analyticsController.workers(START, END, null).data();
         assertThat(workers).hasSize(2);
@@ -177,6 +188,17 @@ class AnalyticsMapperIT {
         var worker102 = workers.stream().filter(w -> w.workerId() == 102L).findFirst().orElseThrow();
         assertThat(worker101.reworkRate()).isEqualByComparingTo("0.00");
         assertThat(worker102.reworkRate()).isEqualByComparingTo("50.00");
+    }
+
+    @Test
+    void shouldDecoupleActualDurationsFromMissingSlaSnapshotsAndKeepHistoricalSlaImmutable() {
+        jdbc.update("DELETE FROM order_phase_sla");
+        OverviewStatisticsVO withoutSnapshots = analyticsController.overview(START, END, null).data();
+        assertThat(withoutSnapshots.avgAcceptMinutes()).isEqualTo(34.17);
+        assertThat(withoutSnapshots.avgRepairMinutes()).isEqualTo(152.00);
+        assertThat(withoutSnapshots.slaComplianceRate()).isNull();
+        assertThat(withoutSnapshots.slaEvaluatedPhaseCount()).isZero();
+        assertThat(withoutSnapshots.slaFinishedPhaseCount()).isEqualTo(11L);
     }
 
     private void seedGoldenDataset() {
@@ -253,6 +275,19 @@ class AnalyticsMapperIT {
         insertEvaluation(1, 101, 5);
         insertEvaluation(2, 101, 4);
         insertEvaluation(8, 101, 3);
+
+        // 阶段 SLA 快照（11 个已完成阶段：6 ACCEPT + 5 REPAIR；O4 接单 90m>60m、O8 维修 300m>120m 超时，9/11=81.82%）
+        insertPhaseSla(1, 1, "ACCEPT", "2026-12-01T02:00:00Z", 10, 60);
+        insertPhaseSla(1, 1, "REPAIR", "2026-12-01T02:10:00Z", 120, 480);
+        insertPhaseSla(2, 1, "ACCEPT", "2026-12-02T02:00:00Z", 20, 60);
+        insertPhaseSla(2, 1, "REPAIR", "2026-12-02T02:20:00Z", 60, 480);
+        insertPhaseSla(2, 2, "ACCEPT", "2026-12-02T05:00:00Z", 40, 60);
+        insertPhaseSla(2, 2, "REPAIR", "2026-12-02T05:40:00Z", 180, 480);
+        insertPhaseSla(3, 1, "ACCEPT", "2026-12-03T02:00:00Z", 30, 240);
+        insertPhaseSla(3, 1, "REPAIR", "2026-12-03T02:30:00Z", 100, 2880);
+        insertPhaseSla(4, 1, "ACCEPT", "2026-12-04T02:00:00Z", 90, 60);
+        insertPhaseSla(8, 1, "ACCEPT", "2026-12-07T02:00:00Z", 15, 15);
+        insertPhaseSla(8, 1, "REPAIR", "2026-12-07T02:15:00Z", 300, 120);
     }
 
     private void insertOrder(long id, String no, Integer workerId, long catId, long locId, String prio, String status, int round, String createdIso) {
@@ -297,5 +332,15 @@ class AnalyticsMapperIT {
 
     private java.sql.Timestamp ts(String iso) {
         return java.sql.Timestamp.from(java.time.Instant.parse(iso));
+    }
+
+    private void insertPhaseSla(long orderId, int round, String phase, String startIso, long actualMinutes, long limitMinutes) {
+        java.time.Instant startAt = java.time.Instant.parse(startIso);
+        java.time.Instant endAt = startAt.plusSeconds(actualMinutes * 60);
+        java.time.Instant deadline = startAt.plusSeconds(limitMinutes * 60);
+        jdbc.update("INSERT INTO order_phase_sla (order_id, repair_round, phase, phase_started_at, phase_ended_at, deadline, rule_version, created_at) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, 1, ?)",
+                orderId, round, phase, java.sql.Timestamp.from(startAt), java.sql.Timestamp.from(endAt),
+                java.sql.Timestamp.from(deadline), java.sql.Timestamp.from(startAt));
     }
 }

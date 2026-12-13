@@ -35,6 +35,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'state-changed', passed?: boolean): void
+  (e: 'conflict-refresh'): void
 }>()
 
 const loading = ref(false)
@@ -43,15 +44,22 @@ const urgeCooldown = ref(false)
 const inspectVisible = ref(false)
 const evalVisible = ref(false)
 const acceptances = ref<AcceptanceRecord[]>([])
+const acceptancesError = ref<string | null>(null)
 const evaluation = ref<EvaluationRecord | null>(null)
+const evaluationError = ref<string | null>(null)
+const evaluationLoaded = ref(false)
+let loadSeq = 0
 
 const statusMeta = computed(() => formatOrderStatus(props.status))
 
 const isReporterOwner = computed(() => props.reporterId === props.currentUserId)
 const showUrge = computed(() => canReporterUrge(props.status, props.reporterId, props.currentUserId))
 const showInspect = computed(() => canReporterInspect(props.status, props.reporterId, props.currentUserId))
-const showEvaluate = computed(() =>
-  canReporterEvaluate(props.status, props.reporterId, props.currentUserId, evaluation.value !== null)
+const showEvaluate = computed(
+  () =>
+    evaluationLoaded.value &&
+    !evaluationError.value &&
+    canReporterEvaluate(props.status, props.reporterId, props.currentUserId, evaluation.value !== null)
 )
 
 const roleGuidance = computed(() => {
@@ -59,7 +67,7 @@ const roleGuidance = computed(() => {
     if (props.status === 'TO_ACCEPT') {
       return '维修人员已完成处理，请核实维修效果后选择验收通过或申请返修。'
     }
-    if (props.status === 'COMPLETED' && !evaluation.value) {
+    if (props.status === 'COMPLETED' && evaluationLoaded.value && !evaluationError.value && !evaluation.value) {
       return '工单已验收完成，欢迎对本次维修服务进行评分与反馈。'
     }
     if (showUrge.value) {
@@ -78,20 +86,42 @@ const roleGuidance = computed(() => {
 
 async function loadQualityData() {
   if (!props.orderId) return
+  const seq = ++loadSeq
   loading.value = true
+  acceptancesError.value = null
+  evaluationError.value = null
+  evaluationLoaded.value = false
   try {
-    const [accList, evalItem] = await Promise.all([
-      listAcceptances(props.orderId).catch(() => []),
-      props.status === 'COMPLETED' ? getEvaluation(props.orderId).catch(() => null) : Promise.resolve(null)
+    const [accResult, evalResult] = await Promise.allSettled([
+      listAcceptances(props.orderId),
+      props.status === 'COMPLETED' ? getEvaluation(props.orderId) : Promise.resolve(null)
     ])
-    acceptances.value = accList
-    evaluation.value = evalItem
+    if (seq !== loadSeq) return
+
+    if (accResult.status === 'fulfilled') {
+      acceptances.value = accResult.value
+    } else {
+      acceptances.value = []
+      acceptancesError.value = '验收历史加载失败，请重试'
+    }
+
+    if (evalResult.status === 'fulfilled') {
+      evaluation.value = evalResult.value
+      evaluationLoaded.value = true
+    } else {
+      evaluation.value = null
+      evaluationLoaded.value = false
+      evaluationError.value = '服务评价加载失败，暂不可确认评价状态，请重试'
+    }
   } finally {
-    loading.value = false
+    if (seq === loadSeq) {
+      loading.value = false
+    }
   }
 }
 
 async function handleUrge() {
+  if (urging.value || urgeCooldown.value) return
   urging.value = true
   try {
     await urgeOrder(props.orderId)
@@ -116,6 +146,12 @@ function onEvaluationSubmitted() {
   loadQualityData()
 }
 
+function onConflictRefresh() {
+  loadQualityData()
+  emit('conflict-refresh')
+  emit('state-changed')
+}
+
 onMounted(loadQualityData)
 watch(
   () => props.orderId,
@@ -133,9 +169,7 @@ watch(() => [props.orderId, props.status, props.version], loadQualityData)
         <div class="status-summary">
           <span>当前状态：</span>
           <el-tag :type="statusMeta.tagType">{{ statusMeta.label }}</el-tag>
-          <el-tooltip :content="`当前工单数据版本：v${version}`" placement="top">
-            <span class="round-chip">第 {{ repairRound }} 轮维修</span>
-          </el-tooltip>
+          <span class="round-chip">第 {{ repairRound }} 轮维修</span>
         </div>
 
         <div class="action-buttons">
@@ -166,6 +200,19 @@ watch(() => [props.orderId, props.status, props.version], loadQualityData)
 
       <div class="role-guidance">{{ roleGuidance }}</div>
 
+      <el-alert
+        v-if="evaluationError"
+        type="error"
+        show-icon
+        :closable="false"
+        :title="evaluationError"
+        style="margin-top: 12px"
+      >
+        <template #default>
+          <el-button type="primary" link @click="loadQualityData">重新加载</el-button>
+        </template>
+      </el-alert>
+
       <div v-if="evaluation" class="eval-readonly">
         <el-descriptions :column="3" size="small" border>
           <el-descriptions-item label="响应速度">{{ evaluation.speedScore }} 分</el-descriptions-item>
@@ -181,7 +228,13 @@ watch(() => [props.orderId, props.status, props.version], loadQualityData)
       </div>
     </el-card>
 
-    <ReworkTimeline :records="acceptances" :loading="loading" />
+    <ReworkTimeline
+      :records="acceptances"
+      :loading="loading"
+      :error="acceptancesError"
+      :current-round="repairRound"
+      @retry="loadQualityData"
+    />
 
     <InspectionModal
       v-model:visible="inspectVisible"
@@ -189,13 +242,14 @@ watch(() => [props.orderId, props.status, props.version], loadQualityData)
       :expected-version="version"
       :repair-round="repairRound"
       @submitted="onInspectionSubmitted"
-      @conflict-refresh="emit('state-changed')"
+      @conflict-refresh="onConflictRefresh"
     />
 
     <EvaluationModal
       v-model:visible="evalVisible"
       :order-id="orderId"
       @submitted="onEvaluationSubmitted"
+      @conflict-refresh="onConflictRefresh"
     />
   </div>
 </template>
@@ -219,9 +273,8 @@ watch(() => [props.orderId, props.status, props.version], loadQualityData)
   gap: 8px;
 }
 .round-chip {
-  color: #909399;
+  color: #606266;
   font-size: 13px;
-  cursor: help;
 }
 .role-guidance {
   margin-top: 10px;

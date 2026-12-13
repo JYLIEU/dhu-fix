@@ -1,41 +1,66 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import { getUnreadCount, listNotifications, markNotificationRead, type NotificationItem } from '@/api/notification'
+import { useAuthStore } from '@/stores/auth'
+import { emitNotificationSync, onNotificationSync } from '@/utils/m4NotificationSync'
 import { formatNotificationType, formatShanghaiTime } from '@/utils/m4Formatters'
 
 const router = useRouter()
+const authStore = useAuthStore()
 const unreadCount = ref(0)
 const recentItems = ref<NotificationItem[]>([])
+const loadError = ref<string | null>(null)
 let pollTimer: ReturnType<typeof setInterval> | null = null
+let removeSyncListener: (() => void) | null = null
+let requestSeq = 0
 
 async function fetchUnreadCount() {
+  if (!authStore.isAuthenticated) {
+    unreadCount.value = 0
+    return
+  }
+  const seq = ++requestSeq
   try {
     const res = await getUnreadCount()
+    if (seq !== requestSeq) return
     unreadCount.value = res.unreadCount
   } catch {
-    // 静默容错：认证未接入或网络瞬时波动时不打断用户当前页面
+    // 轮询静默容错，不打断用户当前主页面
   }
 }
 
 async function loadRecent() {
+  if (!authStore.isAuthenticated) {
+    recentItems.value = []
+    return
+  }
+  loadError.value = null
   try {
     const page = await listNotifications({ page: 1, size: 5 })
     recentItems.value = page.records
   } catch {
     recentItems.value = []
+    loadError.value = '消息列表加载失败，请重试'
   }
 }
 
 async function handleItemClick(item: NotificationItem) {
   if (!item.read) {
-    await markNotificationRead(item.id).catch(() => undefined)
-    item.read = true
-    if (unreadCount.value > 0) unreadCount.value -= 1
+    try {
+      const updated = await markNotificationRead(item.id)
+      item.read = updated.read
+      item.readAt = updated.readAt
+      if (unreadCount.value > 0) unreadCount.value -= 1
+      emitNotificationSync()
+    } catch {
+      ElMessage.error('标记已读失败，请稍后重试')
+      return
+    }
   }
   if (item.orderId) {
-    // M2 工单详情页接入后可切换为工单详情路由
-    router.push({ path: '/quality/workbench', query: { orderId: String(item.orderId) } })
+    router.push(`/m2/orders/${item.orderId}`)
   } else {
     router.push('/notifications')
   }
@@ -43,8 +68,9 @@ async function handleItemClick(item: NotificationItem) {
 
 function startPolling() {
   stopPolling()
+  if (!authStore.isAuthenticated) return
   pollTimer = setInterval(() => {
-    if (document.visibilityState === 'visible') {
+    if (typeof document === 'undefined' || document.visibilityState === 'visible') {
       fetchUnreadCount()
     }
   }, 30_000)
@@ -58,20 +84,46 @@ function stopPolling() {
 }
 
 function onVisibilityChange() {
-  if (document.visibilityState === 'visible') {
+  if (document.visibilityState === 'visible' && authStore.isAuthenticated) {
     fetchUnreadCount()
   }
 }
 
+watch(
+  () => [authStore.isAuthenticated, authStore.sessionVersion],
+  ([authed]) => {
+    requestSeq++
+    if (authed) {
+      fetchUnreadCount()
+      startPolling()
+    } else {
+      stopPolling()
+      unreadCount.value = 0
+      recentItems.value = []
+      loadError.value = null
+    }
+  }
+)
+
 onMounted(() => {
-  fetchUnreadCount()
-  startPolling()
-  document.addEventListener('visibilitychange', onVisibilityChange)
+  if (authStore.isAuthenticated) {
+    fetchUnreadCount()
+    startPolling()
+  }
+  removeSyncListener = onNotificationSync(() => {
+    fetchUnreadCount()
+  })
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', onVisibilityChange)
+  }
 })
 
 onBeforeUnmount(() => {
   stopPolling()
-  document.removeEventListener('visibilitychange', onVisibilityChange)
+  removeSyncListener?.()
+  if (typeof document !== 'undefined') {
+    document.removeEventListener('visibilitychange', onVisibilityChange)
+  }
 })
 </script>
 
@@ -90,7 +142,12 @@ onBeforeUnmount(() => {
           查看全部
         </el-button>
       </div>
-      <el-empty v-if="recentItems.length === 0" description="暂无最新消息" :image-size="48" />
+      <el-alert v-if="loadError" type="error" :title="loadError" show-icon :closable="false">
+        <template #default>
+          <el-button type="primary" link size="small" @click="loadRecent">重试</el-button>
+        </template>
+      </el-alert>
+      <el-empty v-else-if="recentItems.length === 0" description="暂无最新消息" :image-size="48" />
       <div v-else class="popover-list">
         <div
           v-for="item in recentItems"

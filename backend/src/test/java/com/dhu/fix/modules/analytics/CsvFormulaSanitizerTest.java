@@ -15,6 +15,9 @@ class CsvFormulaSanitizerTest {
         assertThat(CsvFormulaSanitizer.escapeCell("@SUM(1,1)")).isEqualTo("\"'@SUM(1,1)\"");
         assertThat(CsvFormulaSanitizer.escapeCell("\t=1")).isEqualTo("\"'\t=1\"");
         assertThat(CsvFormulaSanitizer.escapeCell("\r=1")).isEqualTo("\"'\r=1\"");
+        assertThat(CsvFormulaSanitizer.escapeCell("\n=1")).isEqualTo("\"'\n=1\"");
+        assertThat(CsvFormulaSanitizer.escapeCell("  =SUM(1,2)")).isEqualTo("\"'  =SUM(1,2)\"");
+        assertThat(CsvFormulaSanitizer.escapeCell(" \u00A0+1")).isEqualTo("\"' \u00A0+1\"");
         assertThat(CsvFormulaSanitizer.escapeCell("水电\"主管道\"")).isEqualTo("\"水电\"\"主管道\"\"\"");
         assertThat(CsvFormulaSanitizer.escapeCell(null)).isEmpty();
     }
