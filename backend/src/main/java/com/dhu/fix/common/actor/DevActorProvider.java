@@ -4,6 +4,7 @@ import com.dhu.fix.common.contract.Actor;
 import com.dhu.fix.common.contract.CurrentActorProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Component;
 
 import java.util.Arrays;
@@ -13,8 +14,11 @@ import java.util.stream.Collectors;
 /**
  * 仅用于 M1 认证服务接入前的本地联调，不是生产实现。
  * 必须显式设置 dhu-fix.dev-actor.enabled=true 才会注册；生产环境保持关闭。
+ *
+ * <p>与 M1 的 IdentityServiceImpl 同时存在时优先使用开发身份，避免按类型注入二义。</p>
  */
 @Component
+@Primary
 @ConditionalOnProperty(prefix = "dhu-fix.dev-actor", name = "enabled", havingValue = "true")
 public class DevActorProvider implements CurrentActorProvider {
 
