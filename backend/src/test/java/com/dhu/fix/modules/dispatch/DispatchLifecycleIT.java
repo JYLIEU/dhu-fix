@@ -17,6 +17,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.jdbc.Sql;
 
 import java.sql.Timestamp;
 import java.time.Clock;
@@ -35,8 +36,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * M2-B / M2-A / M2-E / M2-C / M2-D 集成测试：
  * 容量释放、返修重新派单、超时重派幂等与锁内复验、周期提醒候选、阶段 SLA 快照。
  */
-@SpringBootTest(properties = "dhu-fix.m4.scheduling.enabled=false")
+@SpringBootTest(properties = {
+        "dhu-fix.m4.scheduling.enabled=false",
+        "spring.datasource.url=jdbc:h2:mem:dispatch_lifecycle_${random.uuid};MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=10000"
+})
 @ActiveProfiles("test")
+@Sql(scripts = "classpath:assignment-directory-h2.sql", executionPhase = Sql.ExecutionPhase.BEFORE_TEST_CLASS)
 class DispatchLifecycleIT {
 
     private static final Actor REPORTER = new Actor(1L, Set.of(RoleCodes.REPORTER), false);
@@ -61,6 +66,8 @@ class DispatchLifecycleIT {
         jdbc.update("DELETE FROM dispatch_record");
         jdbc.update("DELETE FROM order_flow");
         jdbc.update("DELETE FROM repair_order");
+        jdbc.update("DELETE FROM worker_area");
+        jdbc.update("DELETE FROM worker_skill");
         jdbc.update("DELETE FROM worker_profile");
         jdbc.update("DELETE FROM dispatch_config");
         jdbc.update("INSERT INTO dispatch_config (strategy) VALUES ('WEIGHTED')");
@@ -261,9 +268,15 @@ class DispatchLifecycleIT {
     // ---------------------------------------------------------------- helpers
 
     private long insertWorker(long userId, int activeCount) {
+        // M1 的权威目录按账号、角色、技能与服务区域联合筛选，这里补齐对应关系
+        jdbc.update("MERGE INTO sys_user (id, status) KEY (id) VALUES (?, 'ENABLED')", userId);
+        jdbc.update("MERGE INTO sys_user_role (user_id, role_id) KEY (user_id, role_id) VALUES (?, 1)", userId);
         jdbc.update("INSERT INTO worker_profile (user_id, on_duty, category_id, location_id, capacity, active_count, proficiency) "
                 + "VALUES (?, TRUE, 1, 1, 5, ?, 90)", userId, activeCount);
-        return jdbc.queryForObject("SELECT id FROM worker_profile WHERE user_id = ?", Long.class, userId);
+        long workerId = jdbc.queryForObject("SELECT id FROM worker_profile WHERE user_id = ?", Long.class, userId);
+        jdbc.update("INSERT INTO worker_skill (worker_id, category_id, proficiency) VALUES (?, 1, 90)", workerId);
+        jdbc.update("INSERT INTO worker_area (worker_id, location_id) VALUES (?, 1)", workerId);
+        return workerId;
     }
 
     private long insertOrder(String orderNo, String status, int round, Long workerId, long version,
