@@ -1,14 +1,18 @@
 package com.dhu.fix.modules.workorder.service.impl;
 
 import com.dhu.fix.common.contract.Actor;
+import com.dhu.fix.common.contract.RoleCodes;
 import com.dhu.fix.common.contract.RoleGuard;
 import com.dhu.fix.common.exception.BusinessException;
 import com.dhu.fix.modules.audit.annotation.OperationLog;
+import com.dhu.fix.modules.dispatch.spi.WorkerDirectoryPort;
+import com.dhu.fix.modules.files.contracts.FileStorageService;
 import com.dhu.fix.modules.workorder.contracts.WorkOrderAttachmentService;
 import com.dhu.fix.modules.workorder.entity.OrderAttachment;
 import com.dhu.fix.modules.workorder.entity.RepairOrder;
 import com.dhu.fix.modules.workorder.mapper.OrderAttachmentMapper;
 import com.dhu.fix.modules.workorder.mapper.RepairOrderMapper;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,13 +31,19 @@ public class WorkOrderAttachmentServiceImpl implements WorkOrderAttachmentServic
 
     private final RepairOrderMapper repairOrderMapper;
     private final OrderAttachmentMapper orderAttachmentMapper;
+    private final ObjectProvider<WorkerDirectoryPort> workerDirectoryPortProvider;
+    private final ObjectProvider<FileStorageService> fileStorageServiceProvider;
     private final Clock clock;
 
     public WorkOrderAttachmentServiceImpl(RepairOrderMapper repairOrderMapper,
                                           OrderAttachmentMapper orderAttachmentMapper,
+                                          ObjectProvider<WorkerDirectoryPort> workerDirectoryPortProvider,
+                                          ObjectProvider<FileStorageService> fileStorageServiceProvider,
                                           Clock clock) {
         this.repairOrderMapper = repairOrderMapper;
         this.orderAttachmentMapper = orderAttachmentMapper;
+        this.workerDirectoryPortProvider = workerDirectoryPortProvider;
+        this.fileStorageServiceProvider = fileStorageServiceProvider;
         this.clock = clock;
     }
 
@@ -56,11 +66,16 @@ public class WorkOrderAttachmentServiceImpl implements WorkOrderAttachmentServic
             throw new BusinessException(404, "工单不存在");
         }
         boolean isReporter = actor.userId().equals(order.getReporterId());
-        if (!isReporter && !RoleGuard.isAdmin(actor) && !RoleGuard.hasAny(actor, com.dhu.fix.common.contract.RoleCodes.WORKER)) {
+        if (!isReporter && !RoleGuard.isAdmin(actor) && !isAssignedWorker(order, actor)) {
             throw new BusinessException(403, "无权为该工单绑定附件");
         }
         if (orderAttachmentMapper.countByOrderFileType(orderId, fileId, normalizedType) > 0) {
             throw new BusinessException(409, "该文件已绑定到当前工单");
+        }
+        // 文件绑定与附件关联同事务提交/回滚，避免附件已写入而文件仍为 UNBOUND
+        FileStorageService fileStorageService = fileStorageServiceProvider.getIfAvailable();
+        if (fileStorageService != null) {
+            fileStorageService.bind(fileId, orderId, actor);
         }
         OrderAttachment attachment = new OrderAttachment();
         attachment.setOrderId(orderId);
@@ -69,5 +84,19 @@ public class WorkOrderAttachmentServiceImpl implements WorkOrderAttachmentServic
         attachment.setType(normalizedType);
         attachment.setCreatedAt(Instant.now(clock));
         orderAttachmentMapper.insert(attachment);
+    }
+
+    /** 维修人员必须是当前实际派工人员，仅持有 WORKER 角色不允许操作。 */
+    private boolean isAssignedWorker(RepairOrder order, Actor actor) {
+        if (!RoleGuard.hasAny(actor, RoleCodes.WORKER) || order.getWorkerId() == null) {
+            return false;
+        }
+        WorkerDirectoryPort directory = workerDirectoryPortProvider.getIfAvailable();
+        if (directory == null) {
+            return false;
+        }
+        return directory.findWorkerIdByUserId(actor.userId())
+                .filter(workerId -> workerId.equals(order.getWorkerId()))
+                .isPresent();
     }
 }

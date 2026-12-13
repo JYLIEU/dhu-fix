@@ -19,4 +19,7 @@ public interface OrderAttachmentMapper {
                              @Param("type") String type);
 
     List<OrderAttachment> selectByOrderId(@Param("orderId") long orderId);
+
+    /** 同一文件可能存在多条业务关联，授权判断需逐条核对。 */
+    List<OrderAttachment> selectByFileId(@Param("fileId") long fileId);
 }

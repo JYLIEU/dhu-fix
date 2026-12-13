@@ -9,6 +9,7 @@ import com.dhu.fix.common.contract.TransitionCommand;
 import com.dhu.fix.common.exception.BusinessException;
 import com.dhu.fix.modules.audit.annotation.OperationLog;
 import com.dhu.fix.modules.dispatch.spi.WorkerDirectoryPort;
+import com.dhu.fix.modules.files.contracts.FileStorageService;
 import com.dhu.fix.modules.sla.contracts.SlaDeadline;
 import com.dhu.fix.modules.workorder.contracts.WorkOrderService;
 import com.dhu.fix.modules.workorder.dto.CreateOrderDTO;
@@ -23,6 +24,7 @@ import com.dhu.fix.modules.workorder.service.WorkOrderCommandService;
 import com.dhu.fix.modules.workorder.spi.CampusResolverPort;
 import com.dhu.fix.modules.workorder.spi.SlaDeadlinePort;
 import com.dhu.fix.modules.workorder.state.WorkOrderStateMachine;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -59,6 +61,7 @@ public class WorkOrderServiceImpl implements WorkOrderService, WorkOrderCommandS
     private final WorkerDirectoryPort workerDirectoryPort;
     private final SlaDeadlinePort slaDeadlinePort;
     private final CampusResolverPort campusResolverPort;
+    private final ObjectProvider<FileStorageService> fileStorageServiceProvider;
     private final Clock clock;
 
     public WorkOrderServiceImpl(RepairOrderMapper repairOrderMapper,
@@ -67,6 +70,7 @@ public class WorkOrderServiceImpl implements WorkOrderService, WorkOrderCommandS
                                 WorkerDirectoryPort workerDirectoryPort,
                                 SlaDeadlinePort slaDeadlinePort,
                                 CampusResolverPort campusResolverPort,
+                                ObjectProvider<FileStorageService> fileStorageServiceProvider,
                                 Clock clock) {
         this.repairOrderMapper = repairOrderMapper;
         this.orderAttachmentMapper = orderAttachmentMapper;
@@ -74,6 +78,7 @@ public class WorkOrderServiceImpl implements WorkOrderService, WorkOrderCommandS
         this.workerDirectoryPort = workerDirectoryPort;
         this.slaDeadlinePort = slaDeadlinePort;
         this.campusResolverPort = campusResolverPort;
+        this.fileStorageServiceProvider = fileStorageServiceProvider;
         this.clock = clock;
     }
 
@@ -121,6 +126,11 @@ public class WorkOrderServiceImpl implements WorkOrderService, WorkOrderCommandS
             for (Long fileId : fileIds) {
                 if (fileId == null || orderAttachmentMapper.countByOrderFileType(order.getId(), fileId, "REPORT") > 0) {
                     continue;
+                }
+                // 文件绑定与附件关联同事务提交/回滚，避免附件已写入而文件仍为 UNBOUND
+                FileStorageService fileStorageService = fileStorageServiceProvider.getIfAvailable();
+                if (fileStorageService != null) {
+                    fileStorageService.bind(fileId, order.getId(), actor);
                 }
                 OrderAttachment attachment = new OrderAttachment();
                 attachment.setOrderId(order.getId());
