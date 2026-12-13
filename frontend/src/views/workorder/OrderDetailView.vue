@@ -38,7 +38,8 @@ const reworkDispatchLoading = ref(false)
 const attachments = ref<OrderAttachmentView[]>([])
 const attachmentsLoading = ref(false)
 const previewingFileId = ref<number>()
-const objectUrls = new Map<number, string>()
+const previewVisible = ref(false)
+const previewUrl = ref('')
 const currentUserId = computed(() => authStore.currentUser?.userId ?? 0)
 const currentUserRoles = computed(() => authStore.currentUser?.roles ?? [])
 const isAdmin = computed(() =>
@@ -100,13 +101,11 @@ async function loadAttachments() {
 
 async function previewAttachment(attachment: OrderAttachmentView) {
   previewingFileId.value = attachment.fileId
+  previewVisible.value = true
   try {
     const blob = await downloadFileContent(attachment.fileId)
-    const cached = objectUrls.get(attachment.fileId)
-    if (cached) URL.revokeObjectURL(cached)
-    const url = URL.createObjectURL(blob)
-    objectUrls.set(attachment.fileId, url)
-    window.open(url, '_blank', 'noopener')
+    revokePreview()
+    previewUrl.value = URL.createObjectURL(blob)
   } finally {
     previewingFileId.value = undefined
   }
@@ -127,10 +126,14 @@ async function downloadAttachment(attachment: OrderAttachmentView) {
   }
 }
 
-onBeforeUnmount(() => {
-  objectUrls.forEach((url) => URL.revokeObjectURL(url))
-  objectUrls.clear()
-})
+function revokePreview() {
+  if (previewUrl.value) {
+    URL.revokeObjectURL(previewUrl.value)
+    previewUrl.value = ''
+  }
+}
+
+onBeforeUnmount(revokePreview)
 
 async function refresh() {
   await Promise.all([loadOrder(), loadFlows(), loadAttachments(), loadRecords()])
@@ -343,6 +346,17 @@ onMounted(refresh)
       />
     </el-card>
 
+    <el-dialog
+      v-model="previewVisible"
+      title="附件预览"
+      width="720px"
+      @closed="revokePreview"
+    >
+      <div v-loading="!!previewingFileId" class="preview-box">
+        <img v-if="previewUrl" :src="previewUrl" class="preview-image" alt="附件预览" />
+      </div>
+    </el-dialog>
+
     <el-dialog v-model="transferVisible" title="管理员转派" width="480px">
       <el-form label-width="120px">
         <el-form-item label="目标维修人员ID" required>
@@ -411,5 +425,17 @@ onMounted(refresh)
 .pager {
   margin-top: 16px;
   justify-content: flex-end;
+}
+
+.preview-box {
+  display: flex;
+  justify-content: center;
+  min-height: 120px;
+}
+
+.preview-image {
+  max-width: 100%;
+  max-height: 60vh;
+  object-fit: contain;
 }
 </style>
