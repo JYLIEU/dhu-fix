@@ -1,6 +1,6 @@
 # M1 文件服务集成说明（供 M2/M3）
 
-2026-12-12 在 `b9a8ae7` 工作区复核。**M1 已支持绑定，M2 两条写入路径尚未调用绑定。请保持清理关闭。** 历史关联可能仍标记为 UNBOUND。
+2026-12-13 基于 `983a18c` 接入附件授权。启用文件模块后 M2 两条写入路径会调用绑定。历史关联仍可能标记为 UNBOUND，核对前保持清理关闭。
 
 ## 1. 生产 Bean 和责任边界
 
@@ -10,7 +10,7 @@
 |---|---|
 | `upload` | 委托已有 `FileUploadService`，保留图片验证、重编码、私有磁盘和补偿处理。现有 HTTP 入口继续调用相同上传服务。 |
 | `bind` | 锁定 M1 元数据并核实 owner、磁盘对象、未绑定期限和目标工单 ID。M2 负责工单真实性、操作者权限和附件关联。 |
-| `accessUrl` | 缺少 M2 正式授权查询，拒绝签发任何 URL。没有开放 HTTP 读取路由。 |
+| `accessUrl` | 授权后返回受保护的相对路径，GET 实际读取时再次授权。 |
 
 M1 只维护 `file_metadata` 与私有磁盘。M2 维护 `order_attachment`。M3 通过 M2 提交维修轮次及附件用途。业务模块不得直接读取对象键、调用存储客户端或写 M1 元数据。
 
@@ -41,7 +41,7 @@ void attach(long orderId, long fileId, int round, String type, Actor actor);
 
 1. 在独立上传请求中取得 fileId，工单事务开始后不得再调用上传。
 2. M2 在同一 Spring 事务中先校验工单和操作者、实际派工、用途、轮次及重复附件，再调用 `files.bind(fileId, orderId, actor)`，随后写入附件关联并提交。任一步失败均需抛出异常回滚。M1 抛出的业务异常不可吞掉。双方使用同一数据源及事务管理器。
-3. 当前 `WorkOrderServiceImpl.create` 和 `WorkOrderAttachmentServiceImpl.attach` 仍直接插入关联，均须接入上述流程。前者可统一走后者。当前 M2 的角色判断仍需复核实际派工归属。文件绑定幂等不代表 M2 应重复插入关联。
+3. `WorkOrderServiceImpl.create` 和 `WorkOrderAttachmentServiceImpl.attach` 通过 ObjectProvider 获取文件服务。Bean 缺失时 M2 会跳过绑定，部署时需启用 `dhu-fix.files.enabled=true` 并确认 Bean 可用。
 4. M3 提交 `REPAIR_PROGRESS`、`REPAIR_RESULT`，M2 接受 `REPORT`、`REPAIR_BEFORE`、`REPAIR_AFTER`、`RESULT`。两方须确认映射与重试语义。M1 不转换用途。
 
 ## 3. HTTP 上传请求
@@ -91,13 +91,13 @@ MySQL 8.0.16+ 的原始 `01d_file_metadata.sql` 只允许 UNBOUND。新增 [01f_
 - 绑定使用默认 `REQUIRED`。按主键 `SELECT ... FOR UPDATE`，对象键只来自元数据。新绑定的 UPDATE 再次限制 owner、UNBOUND、空目标及有效期限。绑定不移动文件，M1 不查询工单表。相同 owner 与工单重复调用成功，跨工单冲突返回 409。
 - 非真实用户 401，非正编号 400，非 owner 403（含管理员），缺失文件 404，过期 410，存储异常 503。M1 只接受从服务端认证上下文取得的 Actor。
 
-## 6. 授权读取的阻塞项
+## 6. 私有附件读取
 
-当前 `accessUrl` 拒绝非法 Actor（401），缺失或未绑定的附件返回 404。已绑定文件也会返回 503，包括 owner 和管理员。没有可公开访问的物理路径、签名 URL 或文件内容路由。
+`accessUrl(fileId, actor)` 返回 `/api/files/{fileId}/content`。客户端用携带 Bearer Token 的 GET 请求获取图片二进制。URL 不含凭证，不能凭链接独立读取。响应禁止缓存。
 
-M2 尚需交付 `M2AttachmentQueryAdapter.findByFileId(long)` 与 `canAccess(long, Actor)` 的正式 Java 类型、返回结构及异常约定。现有 `WorkOrderQueryService.requireVisible(orderId, actor)` 无法由 fileId 确认附件归属。M1 不直查 M2 Mapper。
+获取路径与读取内容均校验可信 Actor、BOUND 和非空 bound_order_id，再调用 M2 的 `AttachmentAccessService.canAccess(fileId, actor)`。非法身份 401，缺失或未绑定 404，授权返回 false 为 403，授权 Bean 缺失或调用抛错为 503。M2 内部捕获异常返回 false 时按 403 处理。
 
-接入后须用可信查询核对关联工单与 `bound_order_id`、附件用途和轮次，按 Actor 进行对象级授权。只有授权成功才能签发短期访问能力，实际内容请求还应校验有效期与权限。当前没有实现此正向链路。内部 `ReadableObjectStorageClient.open` 不作为客户端入口。
+只有授权通过后才由 M1 使用内部对象键读取私有存储并核对长度。M2 按 fileId 的关联判定可见性，布尔接口不返回工单号。历史冲突关联需联合核对。
 
 ## 7. 过期清理
 
@@ -109,6 +109,6 @@ M2 尚需交付 `M2AttachmentQueryAdapter.findByFileId(long)` 与 `canAccess(lon
 
 ## 8. 验收范围
 
-本轮使用 JDK 17、JUnit Platform、真实 Spring 事务代理、MyBatis、隔离 H2 内存库和临时私有目录。文件包 87 项，84 项通过、0 项失败，2 项符号链接测试及 1 项 POSIX 权限测试因 Windows 环境中止。新增 `FileBindingTest` 14 项通过，包括事务参与、两种清理竞争顺序、状态约束和失败重试。后续业务失败为测试事务抛错模拟，没有执行 M2 真实插入。自动化测试调用清理方法，未在生产调度周期执行。
+此前绑定专项使用 JDK 17、JUnit Platform、真实 Spring 事务代理、MyBatis、隔离 H2 内存库和临时私有目录。文件包 87 项，84 项通过、0 项失败，2 项符号链接测试及 1 项 POSIX 权限测试因 Windows 环境中止。新增 `FileBindingTest` 14 项通过，包括事务参与、两种清理竞争顺序、状态约束和失败重试。后续业务失败为测试事务抛错模拟，没有执行 M2 真实插入。自动化测试调用清理方法，未在生产调度周期执行。
 
-未执行 MySQL 迁移、真实 MySQL 并发验收、真实 MinIO 联调或浏览器验证。当前方案使用单机私有磁盘，无需部署 MinIO。仍需 M2/M3 联合验证报修创建、维修照片类型、跨工单冲突、关联写入失败回滚、越权拒绝、合法读取及短期访问失效。
+未执行 MySQL 迁移、真实 MySQL 并发验收、真实 MinIO 联调或浏览器验证。当前方案使用单机私有磁盘，无需部署 MinIO。仍需 M2/M3 联合验证报修创建、维修照片类型、跨工单冲突、关联写入失败回滚、越权拒绝、合法读取及权限撤销后重新请求。
