@@ -24,6 +24,9 @@ import java.util.function.Supplier;
  *   <li>Redis 不可用时<b>拒绝服务</b>（503），不降级为无锁派单；</li>
  *   <li>数据库行锁与 version 条件更新仍然保留，作为最终一致性兜底。</li>
  * </ul>
+ *
+ * <p>默认关闭：当前项目按单机部署，不要求 Redis；并发安全由 MySQL 行锁与 version 条件更新保证。
+ * 多实例部署时才开启 {@code dhu-fix.dispatch.redis-lock.enabled} 并配置 spring.data.redis.*。</p>
  */
 @Service
 public class OrderLockService {
@@ -37,11 +40,11 @@ public class OrderLockService {
     private final boolean enabled;
 
     public OrderLockService(ObjectProvider<RedissonClient> redissonClientProvider,
-                            @Value("${dhu-fix.dispatch.redis-lock.enabled:true}") boolean enabled) {
+                            @Value("${dhu-fix.dispatch.redis-lock.enabled:false}") boolean enabled) {
         this.redissonClientProvider = redissonClientProvider;
         this.enabled = enabled;
         if (!enabled) {
-            log.warn("工单调度分布式锁已关闭，仅适用于单机开发环境");
+            log.info("工单调度分布式锁未启用，按单机模式运行，并发安全由数据库行锁与 version 条件更新保证");
         }
     }
 
