@@ -20,14 +20,14 @@ public class SlaRuleDeadlineAdapter implements SlaDeadlinePort {
     }
 
     @Override
-    public Instant resolveDeadline(String priority, String phase, Instant start) {
+    public SlaDeadline resolveDeadline(String priority, String phase, Instant start) {
         SlaRuleService service = slaRuleServiceProvider.getIfAvailable();
         if (service == null || start == null) {
             return null;
         }
         try {
-            SlaDeadline deadline = service.resolve(priority, phase, start);
-            return deadline == null ? null : deadline.deadline();
+            // 完整透传 deadline + ruleVersion，供工单阶段快照留存历史规则依据
+            return service.resolve(priority, phase, start);
         } catch (RuntimeException ex) {
             // SLA 规则未初始化或阶段未支持时降级为无截止时间，保证工单主流程不被运维模块阻塞。
             return null;

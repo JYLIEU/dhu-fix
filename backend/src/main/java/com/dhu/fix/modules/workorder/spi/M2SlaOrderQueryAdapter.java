@@ -33,7 +33,11 @@ public class M2SlaOrderQueryAdapter implements SlaOrderQueryGateway {
         }
         int safePage = Math.max(page, 1);
         int offset = (safePage - 1) * size;
-        List<RepairOrder> rows = repairOrderMapper.selectSlaCandidates(status, deadlineBeforeOrNull, offset, size);
+        // deadlineBefore 非空表示按 deadline 的超时扫描；为空表示按阶段开始时间的周期提醒扫描，
+        // 此时必须允许 deadline 为空的工单（如维修完成进入 TO_ACCEPT 后 deadline 被清空）。
+        boolean requireDeadline = deadlineBeforeOrNull != null;
+        List<RepairOrder> rows = repairOrderMapper.selectSlaCandidates(
+                status, deadlineBeforeOrNull, requireDeadline, offset, size);
         List<SlaOrderCandidate> result = new ArrayList<>(rows.size());
         for (RepairOrder row : rows) {
             result.add(toCandidate(row));

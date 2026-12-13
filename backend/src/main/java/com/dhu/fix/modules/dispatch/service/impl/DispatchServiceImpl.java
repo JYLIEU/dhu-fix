@@ -5,6 +5,7 @@ import com.dhu.fix.common.contract.OrderAction;
 import com.dhu.fix.common.contract.RoleGuard;
 import com.dhu.fix.common.exception.BusinessException;
 import com.dhu.fix.modules.audit.annotation.OperationLog;
+import com.dhu.fix.modules.sla.contracts.SlaDeadline;
 import com.dhu.fix.modules.dispatch.contracts.DispatchResult;
 import com.dhu.fix.modules.dispatch.contracts.DispatchService;
 import com.dhu.fix.modules.dispatch.contracts.WorkerCandidate;
@@ -239,18 +240,21 @@ public class DispatchServiceImpl implements DispatchService {
     }
 
     private DispatchResult doReassignExpired(long orderId, long expectedVersion, String commandId, Actor actor) {
-        if (commandId != null) {
-            DispatchCommand existing = dispatchCommandMapper.selectByCommandId(commandId);
-            if (existing != null) {
-                return new DispatchResult("ASSIGNED".equals(existing.getOutcome()),
-                        existing.getResultWorkerId(), existing.getResultVersion(), existing.getOutcome());
-            }
+        requireDispatchAuthority(actor);
+        DispatchResult replayed = replayCommand(commandId, orderId, expectedVersion);
+        if (replayed != null) {
+            return replayed;
         }
 
         RepairOrder order = lockOrder(orderId);
+        Instant now = Instant.now(clock);
         DispatchResult result;
         if (!OrderStatus.ASSIGNED.name().equals(order.getStatus())
                 || order.getVersion() == null || order.getVersion() != expectedVersion) {
+            // 已被接单或版本已推进，旧扫描不得再次重派
+            result = DispatchResult.alreadyAccepted(order.getWorkerId(), order.getVersion());
+        } else if (order.getDeadline() == null || order.getDeadline().isAfter(now)) {
+            // 锁内复验接单截止时间，未真正超时则不改派
             result = DispatchResult.alreadyAccepted(order.getWorkerId(), order.getVersion());
         } else {
             int consecutive = order.getConsecutiveTimeoutReassigns() == null ? 0 : order.getConsecutiveTimeoutReassigns();
@@ -260,8 +264,97 @@ public class DispatchServiceImpl implements DispatchService {
                 result = doReassign(order, actor, consecutive);
             }
         }
-        persistCommand(commandId, orderId, result);
+        persistCommand(commandId, orderId, expectedVersion, result);
         return result;
+    }
+
+    @Override
+    @OperationLog(action = "ORDER_REDISPATCH_REWORK", targetType = "REPAIR_ORDER", targetIdSpel = "#orderId")
+    public DispatchResult redispatchAfterRework(long orderId, long expectedVersion, String commandId, Actor actor) {
+        return orderLockService.executeWithLock(orderId,
+                () -> dispatchTransactionService.execute(
+                        () -> doRedispatchAfterRework(orderId, expectedVersion, commandId, actor)));
+    }
+
+    /**
+     * 返修重新派单：REWORK → TO_ASSIGN → ASSIGNED 在同一事务内完成。
+     * 维修轮次已在 REQUEST_REWORK 时递增，这里不重复递增，也不覆盖历史维修/验收记录。
+     */
+    private DispatchResult doRedispatchAfterRework(long orderId, long expectedVersion, String commandId, Actor actor) {
+        requireDispatchAuthority(actor);
+        DispatchResult replayed = replayCommand(commandId, orderId, expectedVersion);
+        if (replayed != null) {
+            return replayed;
+        }
+
+        RepairOrder order = lockOrder(orderId);
+        requireVersion(order, expectedVersion);
+        if (!OrderStatus.REWORK.name().equals(order.getStatus())) {
+            throw new BusinessException(409, "仅返修状态（REWORK）的工单可重新派单");
+        }
+
+        Long oldWorkerId = order.getWorkerId();
+        if (oldWorkerId != null) {
+            workerDirectoryPort.release(oldWorkerId);
+        }
+        Instant now = Instant.now(clock);
+        int consecutive = order.getConsecutiveTimeoutReassigns() == null ? 0 : order.getConsecutiveTimeoutReassigns();
+        RepairOrder requeued = orderStateWriter.apply(order, OrderStatus.TO_ASSIGN, OrderAction.REQUEUE_REWORK,
+                actor, "返修重新派单", null, now, null, consecutive);
+
+        DispatchResult result = assignCandidate(requeued, "REWORK", actor);
+        persistCommand(commandId, orderId, expectedVersion, result);
+        return result;
+    }
+
+    /**
+     * 按当前策略抢占一个合格候选并分配；无候选时工单停留在 TO_ASSIGN，等待人工或下一轮调度。
+     */
+    private DispatchResult assignCandidate(RepairOrder order, String mode, Actor actor) {
+        DispatchConfig config = dispatchConfigMapper.selectCurrent();
+        DispatchStrategy strategy = resolveStrategy(config);
+        List<WorkerCandidate> candidates = new ArrayList<>(
+                workerDirectoryPort.findEligible(order.getCategoryId(), order.getLocationId()));
+        DispatchContext context = new DispatchContext(order.getId(), order.getPriority(),
+                order.getCategoryId(), order.getLocationId());
+        for (int attempt = 0; attempt < MAX_RESELECT && !candidates.isEmpty(); attempt++) {
+            Optional<WorkerCandidate> selected = strategy.select(context, candidates);
+            if (selected.isEmpty()) {
+                break;
+            }
+            WorkerCandidate candidate = selected.get();
+            if (workerDirectoryPort.lockAndReserve(candidate.workerId(),
+                    order.getCategoryId(), order.getLocationId())) {
+                RepairOrder assigned = assign(order, candidate.workerId(), OrderAction.ASSIGN, actor, "返修重新派单");
+                record(order, mode, strategy.name(), config, candidates.size(), candidate.workerId(),
+                        "ASSIGNED", actor, candidates);
+                return DispatchResult.assigned(candidate.workerId(), assigned.getVersion());
+            }
+            candidates.remove(candidate);
+        }
+        record(order, mode, strategy.name(), config, 0, null, "NO_CANDIDATE", actor, List.of());
+        return DispatchResult.noCandidate(order.getVersion());
+    }
+
+    /**
+     * 命令幂等重放：同一 commandId 且参数一致返回首次结果；参数不一致直接拒绝（409）。
+     */
+    private DispatchResult replayCommand(String commandId, long orderId, long expectedVersion) {
+        if (commandId == null) {
+            return null;
+        }
+        DispatchCommand existing = dispatchCommandMapper.selectByCommandId(commandId);
+        if (existing == null) {
+            return null;
+        }
+        Long storedOrderId = existing.getOrderId();
+        Long storedVersion = existing.getExpectedVersion();
+        if (storedOrderId == null || storedOrderId != orderId
+                || storedVersion == null || storedVersion != expectedVersion) {
+            throw new BusinessException(409, "同一调度命令标识不能用于不同工单或不同期望版本");
+        }
+        return new DispatchResult("ASSIGNED".equals(existing.getOutcome()),
+                existing.getResultWorkerId(), existing.getResultVersion(), existing.getOutcome());
     }
 
     private DispatchResult doReassign(RepairOrder order, Actor actor, int consecutive) {
@@ -271,7 +364,7 @@ public class DispatchServiceImpl implements DispatchService {
         }
         int nextRound = (order.getRepairRound() == null ? 1 : order.getRepairRound()) + 1;
         Instant now = Instant.now(clock);
-        Instant deadline = slaDeadlinePort.resolveDeadline(order.getPriority(), PHASE_ACCEPT, now);
+        SlaDeadline nextDeadline = slaDeadlinePort.resolveDeadline(order.getPriority(), PHASE_ACCEPT, now);
         order.setRepairRound(nextRound);
         RepairOrder released = orderStateWriter.apply(order, OrderStatus.TO_ASSIGN,
                 OrderAction.REQUEUE_TIMEOUT, actor, "接单超时自动重派", null, now, null, consecutive + 1);
@@ -286,7 +379,7 @@ public class DispatchServiceImpl implements DispatchService {
             if (workerDirectoryPort.lockAndReserve(candidate.workerId(),
                     released.getCategoryId(), released.getLocationId())) {
                 RepairOrder assigned = orderStateWriter.apply(released, OrderStatus.ASSIGNED,
-                        OrderAction.ASSIGN, actor, "超时重派", candidate.workerId(), now, deadline,
+                        OrderAction.ASSIGN, actor, "超时重派", candidate.workerId(), now, nextDeadline,
                         consecutive + 1);
                 record(order, "REASSIGN", "REASSIGN_EXPIRED", null, candidates.size(), candidate.workerId(),
                         "ASSIGNED", actor, List.of(candidate));
@@ -299,7 +392,7 @@ public class DispatchServiceImpl implements DispatchService {
 
     private RepairOrder assign(RepairOrder order, long workerId, OrderAction action, Actor actor, String reason) {
         Instant now = Instant.now(clock);
-        Instant deadline = slaDeadlinePort.resolveDeadline(order.getPriority(), PHASE_ACCEPT, now);
+        SlaDeadline deadline = slaDeadlinePort.resolveDeadline(order.getPriority(), PHASE_ACCEPT, now);
         int consecutive = order.getConsecutiveTimeoutReassigns() == null ? 0 : order.getConsecutiveTimeoutReassigns();
         return orderStateWriter.apply(order, OrderStatus.ASSIGNED, action, actor, reason,
                 workerId, now, deadline, consecutive);
@@ -426,13 +519,14 @@ public class DispatchServiceImpl implements DispatchService {
         return view;
     }
 
-    private void persistCommand(String commandId, long orderId, DispatchResult result) {
+    private void persistCommand(String commandId, long orderId, long expectedVersion, DispatchResult result) {
         if (commandId == null) {
             return;
         }
         DispatchCommand command = new DispatchCommand();
         command.setCommandId(commandId);
         command.setOrderId(orderId);
+        command.setExpectedVersion(expectedVersion);
         command.setOutcome(result.outcome());
         command.setResultWorkerId(result.workerId());
         command.setResultVersion(result.orderVersion());

@@ -73,15 +73,6 @@ public final class WorkOrderStateMachine {
     }
 
     /**
-     * 该动作是否会清空当前维修人员并释放容量（拒单、超时重派、转派）。
-     */
-    public static boolean releasesWorker(OrderAction action) {
-        return action == OrderAction.DECLINE
-                || action == OrderAction.REQUEUE_TIMEOUT
-                || action == OrderAction.TRANSFER;
-    }
-
-    /**
      * 该动作是否进入返修轮次并递增 repair_round。
      */
     public static boolean incrementsRound(OrderAction action) {

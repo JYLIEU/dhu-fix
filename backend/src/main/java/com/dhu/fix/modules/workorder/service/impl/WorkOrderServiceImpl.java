@@ -9,6 +9,7 @@ import com.dhu.fix.common.contract.TransitionCommand;
 import com.dhu.fix.common.exception.BusinessException;
 import com.dhu.fix.modules.audit.annotation.OperationLog;
 import com.dhu.fix.modules.dispatch.spi.WorkerDirectoryPort;
+import com.dhu.fix.modules.sla.contracts.SlaDeadline;
 import com.dhu.fix.modules.workorder.contracts.WorkOrderService;
 import com.dhu.fix.modules.workorder.dto.CreateOrderDTO;
 import com.dhu.fix.modules.workorder.entity.OrderAttachment;
@@ -155,36 +156,41 @@ public class WorkOrderServiceImpl implements WorkOrderService, WorkOrderCommandS
         int consecutive = order.getConsecutiveTimeoutReassigns() == null ? 0 : order.getConsecutiveTimeoutReassigns();
         Long workerId = order.getWorkerId();
         Instant phaseStartedAt = now;
-        Instant deadline = null;
+        SlaDeadline sla = null;
 
         switch (cmd.action()) {
             case ACCEPT -> {
                 consecutive = 0;
-                deadline = slaDeadlinePort.resolveDeadline(order.getPriority(), PHASE_REPAIR, now);
+                sla = slaDeadlinePort.resolveDeadline(order.getPriority(), PHASE_REPAIR, now);
             }
             case DECLINE -> {
                 workerId = null;
                 consecutive = consecutive + 1;
                 phaseStartedAt = now;
             }
-            case COMPLETE_REPAIR -> deadline = null;
             case REQUEST_REWORK -> {
                 round = round + 1;
                 consecutive = 0;
             }
             case REQUEUE_REWORK -> {
                 workerId = null;
-                deadline = slaDeadlinePort.resolveDeadline(order.getPriority(), PHASE_ACCEPT, now);
+                sla = slaDeadlinePort.resolveDeadline(order.getPriority(), PHASE_ACCEPT, now);
             }
-            case REVIEW_APPROVE -> deadline = slaDeadlinePort.resolveDeadline(order.getPriority(), PHASE_ACCEPT, now);
+            case REVIEW_APPROVE -> sla = slaDeadlinePort.resolveDeadline(order.getPriority(), PHASE_ACCEPT, now);
             default -> {
-                // 其余动作不改变截止时间语义
+                // 其余动作（含 COMPLETE_REPAIR）不设置时限，阶段快照如实留空
             }
+        }
+
+        // 容量释放与状态写入同一事务：离开占用产能的状态（拒单、验收通过关闭工单）必须归还占用，
+        // 行锁 + version 条件更新保证同一工单只释放一次。
+        if (current.holdsWorkerCapacity() && !target.holdsWorkerCapacity() && order.getWorkerId() != null) {
+            workerDirectoryPort.release(order.getWorkerId());
         }
 
         order.setRepairRound(round);
         RepairOrder updated = orderStateWriter.apply(order, target, cmd.action(), actor, reason,
-                workerId, phaseStartedAt, deadline, consecutive);
+                workerId, phaseStartedAt, sla, consecutive);
         return OrderStateWriter.toSnapshot(updated);
     }
 

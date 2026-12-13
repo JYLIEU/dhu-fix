@@ -92,6 +92,16 @@ public class DispatchController {
                 actorAccessor.requireActor()));
     }
 
+    /**
+     * 返修重新派单：验收不通过后 REWORK 工单的正式重新入队/分配入口（M2-A）。
+     */
+    @PostMapping("/orders/{id}/redispatch")
+    public ApiResponse<DispatchResult> redispatchAfterRework(@PathVariable long id,
+                                                             @Valid @RequestBody DispatchRequestDTO dto) {
+        return ApiResponse.success(dispatchService.redispatchAfterRework(id, dto.getExpectedVersion(),
+                dto.getCommandId(), actorAccessor.requireActor()));
+    }
+
     @PostMapping("/orders/{id}/transfer")
     public ApiResponse<DispatchResult> transfer(@PathVariable long id,
                                                 @Valid @RequestBody OrderActionDTO dto) {

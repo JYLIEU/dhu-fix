@@ -156,6 +156,7 @@
         SET status = #{status},
             worker_id = #{workerId},
             repair_round = #{repairRound},
+            sla_rule_version = COALESCE(#{slaRuleVersion}, sla_rule_version),
             phase_started_at = #{phaseStartedAt},
             deadline = #{deadline},
             consecutive_timeout_reassigns = #{consecutiveTimeoutReassigns},
@@ -224,15 +225,25 @@
         LIMIT #{limit}
     </select>
 
+    <!-- 超时扫描（requireDeadline=true）只取有 deadline 的工单；
+         周期提醒（false）按阶段开始时间排序，允许 deadline 为空的 TO_ASSIGN/TO_ACCEPT 工单。 -->
     <select id="selectSlaCandidates" resultMap="RepairOrderMap">
         SELECT <include refid="OrderColumns"/>
         FROM repair_order o
         WHERE o.status = #{status}
-          AND o.deadline IS NOT NULL
-        <if test="deadlineBefore != null">
-            AND o.deadline &lt;= #{deadlineBefore}
-        </if>
-        ORDER BY o.deadline ASC, o.id ASC
+        <choose>
+            <when test="requireDeadline">
+                AND o.deadline IS NOT NULL
+                <if test="deadlineBefore != null">
+                    AND o.deadline &lt;= #{deadlineBefore}
+                </if>
+                ORDER BY o.deadline ASC, o.id ASC
+            </when>
+            <otherwise>
+                AND o.phase_started_at IS NOT NULL
+                ORDER BY o.phase_started_at ASC, o.id ASC
+            </otherwise>
+        </choose>
         LIMIT #{size} OFFSET #{offset}
     </select>
 
@@ -240,9 +251,16 @@
         SELECT COUNT(1)
         FROM repair_order o
         WHERE o.status = #{status}
-          AND o.deadline IS NOT NULL
-        <if test="deadlineBefore != null">
-            AND o.deadline &lt;= #{deadlineBefore}
-        </if>
+        <choose>
+            <when test="requireDeadline">
+                AND o.deadline IS NOT NULL
+                <if test="deadlineBefore != null">
+                    AND o.deadline &lt;= #{deadlineBefore}
+                </if>
+            </when>
+            <otherwise>
+                AND o.phase_started_at IS NOT NULL
+            </otherwise>
+        </choose>
     </select>
 </mapper>

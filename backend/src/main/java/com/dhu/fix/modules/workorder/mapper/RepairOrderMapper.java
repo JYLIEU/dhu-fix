@@ -35,6 +35,7 @@ public interface RepairOrderMapper {
                      @Param("status") String status,
                      @Param("workerId") Long workerId,
                      @Param("repairRound") int repairRound,
+                     @Param("slaRuleVersion") Long slaRuleVersion,
                      @Param("phaseStartedAt") Instant phaseStartedAt,
                      @Param("deadline") Instant deadline,
                      @Param("consecutiveTimeoutReassigns") int consecutiveTimeoutReassigns,
@@ -62,14 +63,21 @@ public interface RepairOrderMapper {
                                                           @Param("locationId") long locationId,
                                                           @Param("limit") int limit);
 
-    /** SLA 扫描候选：按状态与截止时间批量分页（M2-A 契约）。 */
+    /**
+     * SLA 扫描候选：按状态与截止时间批量分页（M2-A/M2-C 契约）。
+     *
+     * @param requireDeadline true=按 deadline 的超时扫描（必须存在 deadline）；
+     *                        false=按阶段开始时间的周期提醒扫描（允许 deadline 为空）
+     */
     List<RepairOrder> selectSlaCandidates(@Param("status") String status,
                                           @Param("deadlineBefore") Instant deadlineBefore,
+                                          @Param("requireDeadline") boolean requireDeadline,
                                           @Param("offset") int offset,
                                           @Param("size") int size);
 
     long countSlaCandidates(@Param("status") String status,
-                            @Param("deadlineBefore") Instant deadlineBefore);
+                            @Param("deadlineBefore") Instant deadlineBefore,
+                            @Param("requireDeadline") boolean requireDeadline);
 
     /** 抢单大厅：待派单工单，按优先级从高到低、同优先级按创建时间升序。 */
     List<RepairOrder> selectClaimable(@Param("limit") int limit);

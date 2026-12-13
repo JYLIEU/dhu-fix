@@ -14,6 +14,8 @@ public class DispatchCommand {
     @TableId
     private String commandId;
     private Long orderId;
+    /** 首次执行时调用方传入的期望版本，用于识别“同一命令标识、不同参数”的非法重放。 */
+    private Long expectedVersion;
     private String outcome;
     private Long resultWorkerId;
     private Long resultVersion;
@@ -33,6 +35,14 @@ public class DispatchCommand {
 
     public void setOrderId(Long orderId) {
         this.orderId = orderId;
+    }
+
+    public Long getExpectedVersion() {
+        return expectedVersion;
+    }
+
+    public void setExpectedVersion(Long expectedVersion) {
+        this.expectedVersion = expectedVersion;
     }
 
     public String getOutcome() {
