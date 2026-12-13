@@ -10,6 +10,8 @@ import com.dhu.fix.modules.dispatch.contracts.DispatchResult;
 import com.dhu.fix.modules.dispatch.contracts.DispatchService;
 import com.dhu.fix.modules.sla.spi.SlaOrderCandidate;
 import com.dhu.fix.modules.workorder.contracts.WorkOrderService;
+import com.dhu.fix.modules.workorder.dto.CreateOrderDTO;
+import com.dhu.fix.modules.workorder.service.WorkOrderCommandService;
 import com.dhu.fix.modules.workorder.spi.M2SlaOrderQueryAdapter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -53,6 +55,8 @@ class DispatchLifecycleIT {
     @Autowired
     private WorkOrderService workOrderService;
     @Autowired
+    private WorkOrderCommandService workOrderCommandService;
+    @Autowired
     private M2SlaOrderQueryAdapter slaOrderQueryAdapter;
     @Autowired
     private JdbcTemplate jdbc;
@@ -74,6 +78,22 @@ class DispatchLifecycleIT {
     }
 
     // ---------------------------------------------------------------- M2-B
+
+    @Test
+    void createShouldPersistCampusResolvedByM1Directory() {
+        CreateOrderDTO dto = new CreateOrderDTO();
+        dto.setTitle("校区归属校验");
+        dto.setDescription("验证创建工单时按 M1 地点层级写入 campus_id");
+        dto.setCategoryId(1L);
+        dto.setLocationId(1L);
+        dto.setPriority("NORMAL");
+
+        OrderSnapshot created = workOrderCommandService.create(dto, REPORTER);
+
+        assertEquals(3L, jdbc.queryForObject(
+                "SELECT campus_id FROM repair_order WHERE id = ?", Long.class, created.id()),
+                "locationId=1 为三级地点，应解析到根校区 3");
+    }
 
     @Test
     void acceptResultShouldReleaseWorkerCapacityExactlyOnce() {
