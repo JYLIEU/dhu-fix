@@ -7,16 +7,22 @@ import com.dhu.fix.common.contract.TransitionCommand;
 import com.dhu.fix.common.exception.BusinessException;
 import com.dhu.fix.modules.audit.annotation.OperationLog;
 import com.dhu.fix.modules.evaluation.dto.InspectionSubmitRequest;
+import com.dhu.fix.modules.evaluation.entity.OrderAttachmentRow;
 import com.dhu.fix.modules.evaluation.entity.RepairAcceptance;
 import com.dhu.fix.modules.evaluation.mapper.RepairAcceptanceMapper;
 import com.dhu.fix.modules.evaluation.service.AcceptanceService;
 import com.dhu.fix.modules.evaluation.spi.WorkOrderLifecycleGateway;
 import com.dhu.fix.modules.evaluation.vo.AcceptanceRecordVO;
+import com.dhu.fix.modules.evaluation.vo.QualityAttachmentVO;
+import com.dhu.fix.modules.files.contracts.FileStorageService;
+import com.dhu.fix.modules.maintenance.contracts.MaintenanceQueryService;
+import com.dhu.fix.modules.maintenance.contracts.RepairRecordView;
 import com.dhu.fix.modules.notification.contracts.NotificationCommand;
 import com.dhu.fix.modules.notification.contracts.NotificationService;
 import com.dhu.fix.modules.notification.spi.IdentityDirectoryGateway;
 import com.dhu.fix.modules.workorder.contracts.WorkOrderService;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -35,6 +41,8 @@ public class AcceptanceServiceImpl implements AcceptanceService {
     private final ObjectProvider<WorkOrderService> workOrderServiceProvider;
     private final ObjectProvider<IdentityDirectoryGateway> directoryGatewayProvider;
     private final ObjectProvider<NotificationService> notificationServiceProvider;
+    private final ObjectProvider<MaintenanceQueryService> maintenanceQueryServiceProvider;
+    private final ObjectProvider<FileStorageService> fileStorageServiceProvider;
     private final RepairAcceptanceMapper acceptanceMapper;
     private final Clock clock;
 
@@ -44,10 +52,25 @@ public class AcceptanceServiceImpl implements AcceptanceService {
                                  ObjectProvider<NotificationService> notificationServiceProvider,
                                  RepairAcceptanceMapper acceptanceMapper,
                                  Clock clock) {
+        this(lifecycleGatewayProvider, workOrderServiceProvider, directoryGatewayProvider,
+                notificationServiceProvider, null, null, acceptanceMapper, clock);
+    }
+
+    @Autowired
+    public AcceptanceServiceImpl(ObjectProvider<WorkOrderLifecycleGateway> lifecycleGatewayProvider,
+                                 ObjectProvider<WorkOrderService> workOrderServiceProvider,
+                                 ObjectProvider<IdentityDirectoryGateway> directoryGatewayProvider,
+                                 ObjectProvider<NotificationService> notificationServiceProvider,
+                                 ObjectProvider<MaintenanceQueryService> maintenanceQueryServiceProvider,
+                                 ObjectProvider<FileStorageService> fileStorageServiceProvider,
+                                 RepairAcceptanceMapper acceptanceMapper,
+                                 Clock clock) {
         this.lifecycleGatewayProvider = lifecycleGatewayProvider;
         this.workOrderServiceProvider = workOrderServiceProvider;
         this.directoryGatewayProvider = directoryGatewayProvider;
         this.notificationServiceProvider = notificationServiceProvider;
+        this.maintenanceQueryServiceProvider = maintenanceQueryServiceProvider;
+        this.fileStorageServiceProvider = fileStorageServiceProvider;
         this.acceptanceMapper = acceptanceMapper;
         this.clock = clock;
     }
@@ -142,5 +165,67 @@ public class AcceptanceServiceImpl implements AcceptanceService {
                 .stream()
                 .map(AcceptanceRecordVO::from)
                 .toList();
+    }
+
+    @Override
+    public List<RepairRecordView> listRepairRecords(long orderId, Actor actor) {
+        if (actor == null || actor.userId() == null) {
+            throw new BusinessException(401, "未登录");
+        }
+        MaintenanceQueryService maintenanceQuery = maintenanceQueryServiceProvider == null
+                ? null
+                : maintenanceQueryServiceProvider.getIfAvailable();
+        if (maintenanceQuery == null) {
+            throw new BusinessException(503, "M3 维修记录查询服务尚未接入");
+        }
+        return maintenanceQuery.listRecords(orderId, actor);
+    }
+
+    @Override
+    public List<QualityAttachmentVO> listOrderAttachments(long orderId, Actor actor) {
+        if (actor == null || actor.userId() == null) {
+            throw new BusinessException(401, "未登录");
+        }
+        WorkOrderLifecycleGateway lifecycle = lifecycleGatewayProvider.getIfAvailable();
+        if (lifecycle == null) {
+            throw new BusinessException(503, "M2 工单查询服务尚未接入");
+        }
+        lifecycle.requireVisible(orderId, actor);
+
+        FileStorageService fileStorage = fileStorageServiceProvider == null
+                ? null
+                : fileStorageServiceProvider.getIfAvailable();
+
+        List<OrderAttachmentRow> rows = acceptanceMapper.selectOrderAttachmentsByOrderId(orderId);
+        return rows.stream().map(row -> toQualityAttachment(row, fileStorage, actor)).toList();
+    }
+
+    private QualityAttachmentVO toQualityAttachment(OrderAttachmentRow row,
+                                                      FileStorageService fileStorage,
+                                                      Actor actor) {
+        int round = row.getRepairRound() == null ? 1 : row.getRepairRound();
+        if (fileStorage == null) {
+            return new QualityAttachmentVO(
+                    row.getId(), row.getOrderId(), row.getFileId(), round, row.getType(), row.getCreatedAt(),
+                    null, "UNAVAILABLE", "文件存储服务未启用"
+            );
+        }
+        try {
+            String url = fileStorage.accessUrl(row.getFileId(), actor);
+            return new QualityAttachmentVO(
+                    row.getId(), row.getOrderId(), row.getFileId(), round, row.getType(), row.getCreatedAt(),
+                    url, "READY", null
+            );
+        } catch (BusinessException ex) {
+            return new QualityAttachmentVO(
+                    row.getId(), row.getOrderId(), row.getFileId(), round, row.getType(), row.getCreatedAt(),
+                    null, "BLOCKED_" + ex.getCode(), ex.getMessage()
+            );
+        } catch (RuntimeException ex) {
+            return new QualityAttachmentVO(
+                    row.getId(), row.getOrderId(), row.getFileId(), round, row.getType(), row.getCreatedAt(),
+                    null, "UNAVAILABLE", "附件访问暂时不可用"
+            );
+        }
     }
 }

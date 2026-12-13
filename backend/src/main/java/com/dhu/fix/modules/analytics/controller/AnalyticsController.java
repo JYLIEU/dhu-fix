@@ -36,8 +36,9 @@ public class AnalyticsController {
     public ApiResponse<OverviewStatisticsVO> overview(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
-            @RequestParam(required = false) Long campusId) {
-        return ApiResponse.success(analyticsService.getOverview(startDate, endDate, campusId, actorAccessor.requireActor()));
+            @RequestParam(required = false) Long campusId,
+            @RequestParam(required = false) Long categoryId) {
+        return ApiResponse.success(analyticsService.getOverview(startDate, endDate, campusId, categoryId, actorAccessor.requireActor()));
     }
 
     @GetMapping("/trends")
@@ -45,32 +46,36 @@ public class AnalyticsController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
             @RequestParam(required = false) Long campusId,
+            @RequestParam(required = false) Long categoryId,
             @RequestParam(required = false, defaultValue = "DAY") String granularity) {
-        return ApiResponse.success(analyticsService.getTrends(startDate, endDate, campusId, granularity, actorAccessor.requireActor()));
+        return ApiResponse.success(analyticsService.getTrends(startDate, endDate, campusId, categoryId, granularity, actorAccessor.requireActor()));
     }
 
     @GetMapping("/workers")
     public ApiResponse<List<WorkerEfficiencyVO>> workers(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
-            @RequestParam(required = false) Long campusId) {
-        return ApiResponse.success(analyticsService.getWorkerEfficiency(startDate, endDate, campusId, actorAccessor.requireActor()));
+            @RequestParam(required = false) Long campusId,
+            @RequestParam(required = false) Long categoryId) {
+        return ApiResponse.success(analyticsService.getWorkerEfficiency(startDate, endDate, campusId, categoryId, actorAccessor.requireActor()));
     }
 
     @GetMapping("/materials")
     public ApiResponse<List<MaterialCostStatVO>> materials(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
-            @RequestParam(required = false) Long campusId) {
-        return ApiResponse.success(analyticsService.getMaterialCosts(startDate, endDate, campusId, actorAccessor.requireActor()));
+            @RequestParam(required = false) Long campusId,
+            @RequestParam(required = false) Long categoryId) {
+        return ApiResponse.success(analyticsService.getMaterialCosts(startDate, endDate, campusId, categoryId, actorAccessor.requireActor()));
     }
 
     @GetMapping("/export")
     public ResponseEntity<byte[]> exportCsv(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
-            @RequestParam(required = false) Long campusId) {
-        String csv = analyticsService.exportOverviewCsv(startDate, endDate, campusId, actorAccessor.requireActor());
+            @RequestParam(required = false) Long campusId,
+            @RequestParam(required = false) Long categoryId) {
+        String csv = analyticsService.exportOverviewCsv(startDate, endDate, campusId, categoryId, actorAccessor.requireActor());
         byte[] bytes = csv.getBytes(StandardCharsets.UTF_8);
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"dhu-fix-statistics.csv\"")

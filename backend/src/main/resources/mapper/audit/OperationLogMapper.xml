@@ -49,4 +49,77 @@
         ORDER BY occurred_at DESC, id DESC
         LIMIT #{limit} OFFSET #{offset}
     </select>
+
+    <sql id="PerfTimeConditions">
+        <if test="startTime != null">
+            AND occurred_at &gt;= #{startTime}
+        </if>
+        <if test="endTime != null">
+            AND occurred_at &lt; #{endTime}
+        </if>
+    </sql>
+
+    <select id="selectPerformanceSummary" resultType="com.dhu.fix.modules.audit.vo.PerformanceSummaryVO">
+        SELECT
+            COUNT(id) AS total_count,
+            COALESCE(SUM(CASE WHEN outcome = 'SUCCESS' THEN 1 ELSE 0 END), 0) AS success_count,
+            COALESCE(SUM(CASE WHEN outcome = 'FAILED' THEN 1 ELSE 0 END), 0) AS failed_count,
+            COALESCE(SUM(CASE WHEN outcome = 'ROLLED_BACK' THEN 1 ELSE 0 END), 0) AS rolled_back_count,
+            CASE
+                WHEN COUNT(id) = 0 THEN NULL
+                ELSE ROUND(COALESCE(SUM(CASE WHEN outcome IN ('FAILED', 'ROLLED_BACK') THEN 1 ELSE 0 END), 0) * 100.0 / COUNT(id), 2)
+            END AS failure_rate_percent,
+            ROUND(AVG(duration_ms), 2) AS avg_duration_ms,
+            MAX(duration_ms) AS max_duration_ms,
+            COALESCE(SUM(CASE WHEN duration_ms &gt;= #{slowThresholdMs} THEN 1 ELSE 0 END), 0) AS slow_count
+        FROM operation_log
+        <where>
+            <include refid="PerfTimeConditions"/>
+        </where>
+    </select>
+
+    <select id="selectActionPerformanceStats" resultType="com.dhu.fix.modules.audit.vo.ActionPerformanceStatVO">
+        SELECT
+            action,
+            COUNT(id) AS total_count,
+            COALESCE(SUM(CASE WHEN outcome = 'SUCCESS' THEN 1 ELSE 0 END), 0) AS success_count,
+            COALESCE(SUM(CASE WHEN outcome IN ('FAILED', 'ROLLED_BACK') THEN 1 ELSE 0 END), 0) AS failed_or_rolled_back_count,
+            ROUND(COALESCE(SUM(CASE WHEN outcome IN ('FAILED', 'ROLLED_BACK') THEN 1 ELSE 0 END), 0) * 100.0 / COUNT(id), 2) AS failure_rate_percent,
+            ROUND(AVG(duration_ms), 2) AS avg_duration_ms,
+            MAX(duration_ms) AS max_duration_ms,
+            COALESCE(SUM(CASE WHEN duration_ms &gt;= #{slowThresholdMs} THEN 1 ELSE 0 END), 0) AS slow_count
+        FROM operation_log
+        <where>
+            <include refid="PerfTimeConditions"/>
+        </where>
+        GROUP BY action
+        ORDER BY avg_duration_ms DESC, total_count DESC, action ASC
+    </select>
+
+    <select id="selectPerformanceTrends" resultType="com.dhu.fix.modules.audit.vo.PerformanceTrendPointVO">
+        SELECT
+            SUBSTRING(CAST(TIMESTAMPADD(HOUR, 8, occurred_at) AS CHAR(32)), 1, 10) AS time_bucket,
+            COUNT(id) AS total_count,
+            COALESCE(SUM(CASE WHEN outcome IN ('FAILED', 'ROLLED_BACK') THEN 1 ELSE 0 END), 0) AS failed_or_rolled_back_count,
+            ROUND(AVG(duration_ms), 2) AS avg_duration_ms,
+            COALESCE(SUM(CASE WHEN duration_ms &gt;= #{slowThresholdMs} THEN 1 ELSE 0 END), 0) AS slow_count
+        FROM operation_log
+        <where>
+            <include refid="PerfTimeConditions"/>
+        </where>
+        GROUP BY time_bucket
+        ORDER BY time_bucket ASC
+    </select>
+
+    <select id="selectSlowOperations" resultType="com.dhu.fix.modules.audit.entity.OperationLogEntity">
+        SELECT id, actor_user_id, action, target_type, target_id, outcome,
+               duration_ms, trace_id, error_type, summary, occurred_at
+        FROM operation_log
+        <where>
+            duration_ms &gt;= #{slowThresholdMs}
+            <include refid="PerfTimeConditions"/>
+        </where>
+        ORDER BY duration_ms DESC, id DESC
+        LIMIT #{limit}
+    </select>
 </mapper>

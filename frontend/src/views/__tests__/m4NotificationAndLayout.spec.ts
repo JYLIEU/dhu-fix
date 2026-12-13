@@ -25,6 +25,7 @@ import { listSlaEvents, listSlaRules, publishSlaRule } from '@/api/sla'
 import { useAuthStore } from '@/stores/auth'
 import { emitNotificationSync, onNotificationSync } from '@/utils/m4NotificationSync'
 import M4Layout from '@/layouts/M4Layout.vue'
+import NotificationCenter from '@/views/notification/NotificationCenter.vue'
 
 function okResponse(config: InternalAxiosRequestConfig, data: unknown): AxiosResponse {
   return { config, data: { code: 200, message: '操作成功', data }, status: 200, statusText: 'OK', headers: new AxiosHeaders() }
@@ -100,6 +101,7 @@ describe('M4Layout 角色菜单过滤与通知同步', () => {
     expect(html).not.toContain('href="/statistics/overview"')
     expect(html).not.toContain('href="/admin/sla-rules"')
     expect(html).not.toContain('href="/admin/operation-logs"')
+    expect(html).not.toContain('href="/admin/performance"')
   })
 
   it('维修人员额外可见维修任务，不可见统计与系统审计', async () => {
@@ -107,6 +109,7 @@ describe('M4Layout 角色菜单过滤与通知同步', () => {
     expect(html).toContain('href="/maintenance/tasks"')
     expect(html).not.toContain('href="/statistics/overview"')
     expect(html).not.toContain('href="/admin/operation-logs"')
+    expect(html).not.toContain('href="/admin/performance"')
   })
 
   it('后勤管理员可见运营统计与 SLA 菜单，不可见系统操作日志', async () => {
@@ -117,6 +120,7 @@ describe('M4Layout 角色菜单过滤与通知同步', () => {
     expect(html).toContain('href="/admin/sla-rules"')
     expect(html).toContain('href="/admin/sla-events"')
     expect(html).not.toContain('href="/admin/operation-logs"')
+    expect(html).not.toContain('href="/admin/performance"')
   })
 
   it('系统管理员可见系统操作日志与全部运营菜单', async () => {
@@ -124,6 +128,7 @@ describe('M4Layout 角色菜单过滤与通知同步', () => {
     expect(html).toContain('href="/statistics/overview"')
     expect(html).toContain('href="/admin/sla-rules"')
     expect(html).toContain('href="/admin/operation-logs"')
+    expect(html).toContain('href="/admin/performance"')
   })
 
   it('通知同步事件总线支持订阅、触发与清理', () => {
@@ -164,5 +169,43 @@ describe('M4Layout 角色菜单过滤与通知同步', () => {
       'PUT /admin/sla-rules',
       'GET /admin/sla-events'
     ])
+  })
+
+  it('NotificationCenter 仅从服务端实时获取未读状态而不使用 localStorage 伪造已读', async () => {
+    const app = createSSRApp(NotificationCenter)
+    const pinia = createPinia()
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/:pathMatch(.*)*', component: { render: () => null }, meta: { title: '消息中心' } }]
+    })
+    app.use(pinia).use(router)
+    for (const [name, comp] of Object.entries({
+      ElTag,
+      ElButton,
+      ElAlert,
+      ElEmpty
+    })) {
+      app.component(name, comp)
+    }
+    const stubTag = (name: string) =>
+      defineComponent({
+        name,
+        setup: (_, { slots }) => () => h('div', { 'data-comp': name }, [slots.header?.(), slots.default?.()])
+      })
+    for (const name of ['ElCard', 'ElSelect', 'ElOption', 'ElCheckbox', 'ElSkeleton', 'ElTable', 'ElTableColumn', 'ElPagination']) {
+      app.component(name, stubTag(name))
+    }
+    app.provide(ID_INJECTION_KEY, { prefix: 310, current: 0 })
+    app.provide(ZINDEX_INJECTION_KEY, { current: 0 })
+    const auth = useAuthStore(pinia)
+    auth.currentUser = { userId: 2001, username: 'u', displayName: '用户', roles: ['REPORTER'] }
+    auth.accessToken = 'jwt'
+    await router.push('/notifications')
+    await router.isReady()
+
+    const html = await renderToString(app)
+    expect(html).toContain('我的消息中心')
+    expect(html).toContain('未读 0 条')
+    expect(html).toContain('仅看未读')
   })
 })

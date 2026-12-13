@@ -4,6 +4,7 @@ import com.dhu.fix.modules.analytics.dto.StatisticsQuery;
 import com.dhu.fix.modules.analytics.vo.DispatchRateRawVO;
 import com.dhu.fix.modules.analytics.vo.FaultCategoryStatVO;
 import com.dhu.fix.modules.analytics.vo.MaterialCostStatVO;
+import com.dhu.fix.modules.analytics.vo.OrderStatusStatVO;
 import com.dhu.fix.modules.analytics.vo.OverviewBaseRawVO;
 import com.dhu.fix.modules.analytics.vo.PhaseDurationSlaRawVO;
 import com.dhu.fix.modules.analytics.vo.TrendPointVO;
@@ -20,6 +21,8 @@ public interface AnalyticsMapper {
     OverviewBaseRawVO selectOrderQualityOverview(@Param("query") StatisticsQuery query);
 
     List<FaultCategoryStatVO> selectFaultCategoryDistribution(@Param("query") StatisticsQuery query);
+
+    List<OrderStatusStatVO> selectOrderStatusDistribution(@Param("query") StatisticsQuery query);
 
     DispatchRateRawVO selectAutoDispatchSuccessRate(@Param("query") StatisticsQuery query);
 

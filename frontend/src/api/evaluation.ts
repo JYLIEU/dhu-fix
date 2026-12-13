@@ -1,4 +1,19 @@
 import { request } from './http'
+import type { RepairRecordView } from './maintenance'
+
+export type { RepairRecordView }
+
+export interface QualityAttachment {
+  id: number
+  orderId: number
+  fileId: number
+  repairRound: number
+  type: 'REPORT' | 'REPAIR_BEFORE' | 'REPAIR_AFTER' | 'RESULT' | string
+  createdAt: string
+  accessUrl: string | null
+  accessStatus: 'READY' | 'UNAVAILABLE' | string
+  errorMessage: string | null
+}
 
 export interface InspectionSubmitPayload {
   expectedVersion: number
@@ -112,6 +127,37 @@ export async function getEvaluation(orderId: number): Promise<EvaluationRecord |
   }
   return request<EvaluationRecord | null>({
     url: `/orders/${orderId}/evaluation`,
+    method: 'GET'
+  })
+}
+
+export async function listOrderRepairRecords(orderId: number): Promise<RepairRecordView[]> {
+  if (USE_MOCK) {
+    return [
+      {
+        recordId: 1,
+        repairRound: 1,
+        workerId: 101,
+        progress: 'PROCESSING',
+        diagnosis: '水龙头阀芯磨损',
+        measures: '更换密封垫并试压',
+        startedAt: '2026-12-01T01:00:00Z',
+        finishedAt: '2026-12-01T01:50:00Z'
+      }
+    ]
+  }
+  return request<RepairRecordView[]>({
+    url: `/orders/${orderId}/repair-records`,
+    method: 'GET'
+  })
+}
+
+export async function listOrderAttachments(orderId: number): Promise<QualityAttachment[]> {
+  if (USE_MOCK) {
+    return []
+  }
+  return request<QualityAttachment[]>({
+    url: `/orders/${orderId}/quality-attachments`,
     method: 'GET'
   })
 }

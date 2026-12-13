@@ -27,6 +27,7 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalInt;
@@ -113,6 +114,7 @@ class M4RealLifecycleAndEvaluationIT {
         jdbc.update("DELETE FROM worker_profile");
         jdbc.update("DELETE FROM campus_location");
         jdbc.update("DELETE FROM fault_category");
+        jdbc.update("DELETE FROM sys_user_campus");
         jdbc.update("DELETE FROM sys_user_role");
         jdbc.update("DELETE FROM sys_user");
         jdbc.update("DELETE FROM sys_role");
@@ -351,6 +353,35 @@ class M4RealLifecycleAndEvaluationIT {
                 .andExpect(jsonPath("$.data").doesNotExist());
 
         // 9. 提交一次评价（5/4/5 -> 4.67 -> 93 分），验证反馈至 M2；重复评价 409；无评价人员返回 empty
+        // 无关报修人不可见工单 -> 404；可见工单的管理员/维修人员非报修人 -> 403
+        mvc.perform(post("/api/orders/" + orderId + "/evaluation")
+                        .header("Authorization", "Bearer " + reporterBToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of(
+                                "speedScore", 5, "attitudeScore", 5, "qualityScore", 5
+                        ))))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value(404));
+
+        mvc.perform(post("/api/orders/" + orderId + "/evaluation")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of(
+                                "speedScore", 5, "attitudeScore", 5, "qualityScore", 5
+                        ))))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(403));
+
+        // 评分超范围 -> 400
+        mvc.perform(post("/api/orders/" + orderId + "/evaluation")
+                        .header("Authorization", "Bearer " + reporterAToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of(
+                                "speedScore", 0, "attitudeScore", 5, "qualityScore", 5
+                        ))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(400));
+
         mvc.perform(post("/api/orders/" + orderId + "/evaluation")
                         .header("Authorization", "Bearer " + reporterAToken)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -373,6 +404,224 @@ class M4RealLifecycleAndEvaluationIT {
         assertThat(evaluationQualityScoreAdapter.workerQuality(unratedWorkerId)).isEqualTo(OptionalInt.empty());
     }
 
+    @Test
+    void shouldFind21stOrderViaServerPaginationAndReturnMultiRoundRepairRecordsAndAttachments() throws Exception {
+        String reporterAToken = login("reporter-a");
+        String reporterBToken = login("reporter-b");
+        String worker1Token = login("worker-1");
+        String adminToken = login("sys-admin");
+
+        // 构造 21 条报修工单，确保仅拉取 page=1&size=20 时第 21 条无法覆盖
+        long targetOrderId = 0L;
+        long targetVersion = 0L;
+        for (int i = 1; i <= 21; i++) {
+            JsonNode created = postJson("/api/orders", reporterAToken, Map.of(
+                    "title", "批量工单-" + i,
+                    "description", "批量分页验收验证 #" + i,
+                    "categoryId", 1,
+                    "locationId", 1,
+                    "priority", "NORMAL",
+                    "requestKey", "batch-order-" + i
+            )).path("data");
+            if (i == 1) {
+                // 最早创建的工单在 ORDER BY created_at DESC, id DESC 下位于第 2 页第 1 条（第 21 条）
+                targetOrderId = created.path("id").asLong();
+                targetVersion = created.path("version").asLong();
+            }
+        }
+
+        // 将第 21 条（最早）推进过两轮维修并带 REPAIR_BEFORE / REPAIR_AFTER 附件，进入 TO_ACCEPT
+        targetVersion = postJson("/api/orders/" + targetOrderId + "/review", adminToken,
+                Map.of("expectedVersion", targetVersion, "decision", "APPROVE")).path("data").path("version").asLong();
+        targetVersion = postJson("/api/orders/" + targetOrderId + "/manual-dispatch", adminToken,
+                Map.of("expectedVersion", targetVersion, "targetWorkerId", 1001)).path("data").path("orderVersion").asLong();
+        targetVersion = postJson("/api/orders/" + targetOrderId + "/accept", worker1Token,
+                Map.of("expectedVersion", targetVersion)).path("data").path("version").asLong();
+        postJson("/api/orders/" + targetOrderId + "/repair-progress", worker1Token, Map.of(
+                "expectedVersion", targetVersion,
+                "progress", "PROCESSING",
+                "diagnosis", "第1轮排查：接口松动",
+                "measures", "第1轮处理：重新紧固",
+                "fileIds", List.of(7001)
+        ));
+        targetVersion = postJson("/api/orders/" + targetOrderId + "/complete", worker1Token,
+                Map.of("expectedVersion", targetVersion, "fileIds", List.of(7002))).path("data").path("version").asLong();
+
+        // 非 TO_ACCEPT 前不可评价 -> 409
+        mvc.perform(post("/api/orders/" + targetOrderId + "/evaluation")
+                        .header("Authorization", "Bearer " + reporterAToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of(
+                                "speedScore", 5, "attitudeScore", 5, "qualityScore", 5
+                        ))))
+                .andExpect(status().isConflict());
+
+        // 1. 服务端分页第 2 页可检索到第 21 条工单，且按 status=TO_ACCEPT 筛选第 1 页即可精准命中
+        JsonNode page2 = getJson("/api/orders?page=2&size=20", reporterAToken).path("data");
+        assertThat(page2.path("total").asLong()).isEqualTo(21L);
+        assertThat(page2.path("records").size()).isEqualTo(1);
+        assertThat(page2.path("records").get(0).path("id").asLong()).isEqualTo(targetOrderId);
+
+        JsonNode toAcceptPage = getJson("/api/orders?status=TO_ACCEPT&page=1&size=20", reporterAToken).path("data");
+        assertThat(toAcceptPage.path("total").asLong()).isEqualTo(1L);
+        assertThat(toAcceptPage.path("records").get(0).path("id").asLong()).isEqualTo(targetOrderId);
+
+        // 2. 第 1 轮验收不通过 -> 返修第 2 轮并附带第 2 轮图片
+        postJson("/api/orders/" + targetOrderId + "/inspection", reporterAToken, Map.of(
+                "expectedVersion", targetVersion,
+                "passed", false,
+                "reason", "第1轮返修"
+        ));
+        JsonNode afterRework = getJson("/api/orders/" + targetOrderId, reporterAToken).path("data");
+        targetVersion = afterRework.path("version").asLong();
+        targetVersion = postJson("/api/orders/" + targetOrderId + "/redispatch", adminToken, Map.of(
+                "expectedVersion", targetVersion,
+                "commandId", "batch-redispatch-1"
+        )).path("data").path("orderVersion").asLong();
+        long assignedWorker2 = getJson("/api/orders/" + targetOrderId, adminToken).path("data").path("workerId").asLong();
+        String round2Token = assignedWorker2 == 1001L ? worker1Token : login("worker-2");
+        targetVersion = postJson("/api/orders/" + targetOrderId + "/accept", round2Token,
+                Map.of("expectedVersion", targetVersion)).path("data").path("version").asLong();
+        postJson("/api/orders/" + targetOrderId + "/repair-progress", round2Token, Map.of(
+                "expectedVersion", targetVersion,
+                "progress", "PROCESSING",
+                "diagnosis", "第2轮排查：垫片破损",
+                "measures", "第2轮处理：更换垫片",
+                "fileIds", List.of(7003)
+        ));
+        targetVersion = postJson("/api/orders/" + targetOrderId + "/complete", round2Token,
+                Map.of("expectedVersion", targetVersion, "fileIds", List.of(7004))).path("data").path("version").asLong();
+
+        // 3. M4 质量上下文接口：返回完整 2 轮维修记录（保留第 1 轮历史，区分档案 ID 与 userId）
+        JsonNode repairRecords = getJson("/api/orders/" + targetOrderId + "/repair-records", reporterAToken).path("data");
+        assertThat(repairRecords.size()).isEqualTo(2);
+        assertThat(repairRecords.get(0).path("repairRound").asInt()).isEqualTo(1);
+        assertThat(repairRecords.get(0).path("workerId").asLong()).isEqualTo(1001L);
+        assertThat(repairRecords.get(0).path("diagnosis").asText()).isEqualTo("第1轮排查：接口松动");
+        assertThat(repairRecords.get(1).path("repairRound").asInt()).isEqualTo(2);
+        assertThat(repairRecords.get(1).path("workerId").asLong()).isEqualTo(assignedWorker2);
+        assertThat(repairRecords.get(1).path("diagnosis").asText()).isEqualTo("第2轮排查：垫片破损");
+
+        // 4. M4 质量附件接口：返回多轮 REPAIR_BEFORE / REPAIR_AFTER 并诚实标注存储服务未启用（绝不伪造 URL）
+        JsonNode attachments = getJson("/api/orders/" + targetOrderId + "/quality-attachments", reporterAToken).path("data");
+        assertThat(attachments.size()).isEqualTo(4);
+        assertThat(attachments.get(0).path("repairRound").asInt()).isEqualTo(1);
+        assertThat(attachments.get(0).path("type").asText()).isEqualTo("REPAIR_BEFORE");
+        assertThat(attachments.get(0).path("accessStatus").asText()).isEqualTo("UNAVAILABLE");
+        assertThat(attachments.get(0).path("accessUrl").isNull()).isTrue();
+        assertThat(attachments.get(3).path("repairRound").asInt()).isEqualTo(2);
+        assertThat(attachments.get(3).path("type").asText()).isEqualTo("REPAIR_AFTER");
+
+        // 无关报修人无权查询维修记录与附件 -> 404
+        mvc.perform(get("/api/orders/" + targetOrderId + "/repair-records")
+                        .header("Authorization", "Bearer " + reporterBToken))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/api/orders/" + targetOrderId + "/quality-attachments")
+                        .header("Authorization", "Bearer " + reporterBToken))
+                .andExpect(status().isNotFound());
+
+        // 第 2 轮验收通过并完成评价
+        postJson("/api/orders/" + targetOrderId + "/inspection", reporterAToken, Map.of(
+                "expectedVersion", targetVersion,
+                "passed", true,
+                "reason", "第2轮验收通过"
+        ));
+    }
+
+    @Test
+    void shouldVerifyRealWorkerIdMappingTwoCampusUrgeNoBroadcastAndCooldown() throws Exception {
+        insertUser(302L, "logistics-c3", 3L);
+        insertUser(303L, "logistics-c4", 3L);
+        insertUser(304L, "logistics-none", 3L);
+        jdbc.update("INSERT INTO campus_location (id, parent_id, level, name) VALUES "
+                + "(4, NULL, 1, '延安路校区'), (12, 4, 2, '中心大楼'), (11, 12, 3, '201 室'), "
+                + "(5, NULL, 1, '无管理员校区'), (22, 5, 2, '实验楼'), (21, 22, 3, '301 室')");
+        jdbc.update("INSERT INTO sys_user_campus (user_id, campus_id, created_by, created_at) VALUES "
+                + "(302, 3, 301, CURRENT_TIMESTAMP), (303, 4, 301, CURRENT_TIMESTAMP)");
+
+        String reporterAToken = login("reporter-a");
+        String reporterBToken = login("reporter-b");
+        String adminToken = login("sys-admin");
+
+        // 1. 维修中工单催办：worker_profile.id=1001 必须精确映射为 sys_user.id=201，且 30 分钟冷却期拦截第 2 次
+        JsonNode o1 = postJson("/api/orders", reporterAToken, Map.of(
+                "title", "催办人员映射验证",
+                "description", "测试 workerId->userId",
+                "categoryId", 1,
+                "locationId", 1,
+                "priority", "HIGH",
+                "requestKey", "urge-worker-map"
+        )).path("data");
+        long o1Id = o1.path("id").asLong();
+        long o1Ver = o1.path("version").asLong();
+        o1Ver = postJson("/api/orders/" + o1Id + "/review", adminToken,
+                Map.of("expectedVersion", o1Ver, "decision", "APPROVE")).path("data").path("version").asLong();
+        postJson("/api/orders/" + o1Id + "/manual-dispatch", adminToken,
+                Map.of("expectedVersion", o1Ver, "targetWorkerId", 1001));
+
+        // 无关报修人催办 -> 404，管理员非本人催办 -> 403
+        mvc.perform(post("/api/orders/" + o1Id + "/urge")
+                        .header("Authorization", "Bearer " + reporterBToken))
+                .andExpect(status().isNotFound());
+        mvc.perform(post("/api/orders/" + o1Id + "/urge")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isForbidden());
+
+        postJson("/api/orders/" + o1Id + "/urge", reporterAToken, Map.of());
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(1) FROM notification WHERE order_id = ? AND type = 'URGE' AND receiver_id = 201",
+                Long.class, o1Id)).isEqualTo(1L);
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(1) FROM notification WHERE order_id = ? AND type = 'URGE' AND receiver_id = 1001",
+                Long.class, o1Id)).isZero();
+
+        // 30 分钟内重复催办 -> 429
+        mvc.perform(post("/api/orders/" + o1Id + "/urge")
+                        .header("Authorization", "Bearer " + reporterAToken))
+                .andExpect(status().isTooManyRequests());
+
+        // 2. TO_ASSIGN 催办按根校区定向通知：仅校区 3 管理员 302 收到，校区 4 (303) 与无授权管理员 (304) 零通知
+        JsonNode o2 = postJson("/api/orders", reporterAToken, Map.of(
+                "title", "校区3待派单催办",
+                "description", "定向通知验证",
+                "categoryId", 1,
+                "locationId", 1,
+                "priority", "NORMAL",
+                "requestKey", "urge-campus-3"
+        )).path("data");
+        long o2Id = o2.path("id").asLong();
+        postJson("/api/orders/" + o2Id + "/review", adminToken,
+                Map.of("expectedVersion", o2.path("version").asLong(), "decision", "APPROVE"));
+
+        postJson("/api/orders/" + o2Id + "/urge", reporterAToken, Map.of());
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(1) FROM notification WHERE order_id = ? AND type = 'URGE' AND receiver_id = 302",
+                Long.class, o2Id)).isEqualTo(1L);
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(1) FROM notification WHERE order_id = ? AND type = 'URGE' AND receiver_id IN (303, 304)",
+                Long.class, o2Id)).isZero();
+
+        // 3. 无管理员配置校区（校区 5）-> 409 拒绝且不回退为全局广播
+        JsonNode o3 = postJson("/api/orders", reporterAToken, Map.of(
+                "title", "无管理员校区催办",
+                "description", "禁止全局广播",
+                "categoryId", 1,
+                "locationId", 21,
+                "priority", "NORMAL",
+                "requestKey", "urge-campus-5-empty"
+        )).path("data");
+        long o3Id = o3.path("id").asLong();
+        postJson("/api/orders/" + o3Id + "/review", adminToken,
+                Map.of("expectedVersion", o3.path("version").asLong(), "decision", "APPROVE"));
+
+        mvc.perform(post("/api/orders/" + o3Id + "/urge")
+                        .header("Authorization", "Bearer " + reporterAToken))
+                .andExpect(status().isConflict());
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(1) FROM notification WHERE order_id = ? AND type = 'URGE'",
+                Long.class, o3Id)).isZero();
+    }
+
     private void insertUser(long id, String username, long roleId) {
         jdbc.update("INSERT INTO sys_user (id, username, password_hash, display_name, status, auth_version, created_at, updated_at) "
                         + "VALUES (?, ?, ?, ?, 'ENABLED', 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
@@ -385,7 +634,7 @@ class M4RealLifecycleAndEvaluationIT {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(json.writeValueAsString(Map.of("username", username, "password", PASSWORD))))
                 .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
         return json.readTree(body).path("data").path("accessToken").asText();
     }
 
@@ -396,7 +645,7 @@ class M4RealLifecycleAndEvaluationIT {
                         .content(json.writeValueAsString(body)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(200))
-                .andReturn().getResponse().getContentAsString();
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
         return json.readTree(raw);
     }
 
@@ -405,7 +654,7 @@ class M4RealLifecycleAndEvaluationIT {
                         .header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(200))
-                .andReturn().getResponse().getContentAsString();
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
         return json.readTree(raw);
     }
 

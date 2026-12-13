@@ -11,13 +11,33 @@ import java.util.List;
 
 public interface AnalyticsService {
 
-    OverviewStatisticsVO getOverview(LocalDate startDate, LocalDate endDate, Long campusId, Actor actor);
+    default OverviewStatisticsVO getOverview(LocalDate startDate, LocalDate endDate, Long campusId, Actor actor) {
+        return getOverview(startDate, endDate, campusId, null, actor);
+    }
 
-    List<TrendPointVO> getTrends(LocalDate startDate, LocalDate endDate, Long campusId, String granularity, Actor actor);
+    OverviewStatisticsVO getOverview(LocalDate startDate, LocalDate endDate, Long campusId, Long categoryId, Actor actor);
 
-    List<WorkerEfficiencyVO> getWorkerEfficiency(LocalDate startDate, LocalDate endDate, Long campusId, Actor actor);
+    default List<TrendPointVO> getTrends(LocalDate startDate, LocalDate endDate, Long campusId, String granularity, Actor actor) {
+        return getTrends(startDate, endDate, campusId, null, granularity, actor);
+    }
 
-    List<MaterialCostStatVO> getMaterialCosts(LocalDate startDate, LocalDate endDate, Long campusId, Actor actor);
+    List<TrendPointVO> getTrends(LocalDate startDate, LocalDate endDate, Long campusId, Long categoryId, String granularity, Actor actor);
 
-    String exportOverviewCsv(LocalDate startDate, LocalDate endDate, Long campusId, Actor actor);
+    default List<WorkerEfficiencyVO> getWorkerEfficiency(LocalDate startDate, LocalDate endDate, Long campusId, Actor actor) {
+        return getWorkerEfficiency(startDate, endDate, campusId, null, actor);
+    }
+
+    List<WorkerEfficiencyVO> getWorkerEfficiency(LocalDate startDate, LocalDate endDate, Long campusId, Long categoryId, Actor actor);
+
+    default List<MaterialCostStatVO> getMaterialCosts(LocalDate startDate, LocalDate endDate, Long campusId, Actor actor) {
+        return getMaterialCosts(startDate, endDate, campusId, null, actor);
+    }
+
+    List<MaterialCostStatVO> getMaterialCosts(LocalDate startDate, LocalDate endDate, Long campusId, Long categoryId, Actor actor);
+
+    default String exportOverviewCsv(LocalDate startDate, LocalDate endDate, Long campusId, Actor actor) {
+        return exportOverviewCsv(startDate, endDate, campusId, null, actor);
+    }
+
+    String exportOverviewCsv(LocalDate startDate, LocalDate endDate, Long campusId, Long categoryId, Actor actor);
 }

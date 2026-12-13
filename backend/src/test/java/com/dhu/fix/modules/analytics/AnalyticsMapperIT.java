@@ -77,11 +77,19 @@ class AnalyticsMapperIT {
 
     @Test
     void shouldMatchManualGoldenCalculationsAndM3NetCostExactly() {
-        OverviewStatisticsVO vo = analyticsController.overview(START, END, null).data();
+        OverviewStatisticsVO vo = analyticsController.overview(START, END, null, null).data();
 
         assertThat(vo.totalOrders()).isEqualTo(8L);
         assertThat(vo.completedOrders()).isEqualTo(4L);
         assertThat(vo.validOrders()).isEqualTo(6L);
+        assertThat(vo.pendingOrders()).isEqualTo(1L);
+        assertThat(vo.processingOrders()).isEqualTo(1L);
+        assertThat(vo.toAcceptOrders()).isZero();
+        assertThat(vo.reworkOrders()).isZero();
+        assertThat(vo.cancelledOrders()).isEqualTo(1L);
+        assertThat(vo.rejectedOrders()).isEqualTo(1L);
+        assertThat(vo.statusDistribution()).extracting(s -> s.status() + ":" + s.orderCount())
+                .containsExactlyInAnyOrder("COMPLETED:4", "PROCESSING:1", "TO_ASSIGN:1", "CANCELLED:1", "REJECTED:1");
         assertThat(vo.completionRate()).isEqualByComparingTo("66.67");
         assertThat(vo.autoDispatchSuccessRate()).isEqualByComparingTo("83.33");
         assertThat(vo.avgAcceptMinutes()).isEqualTo(34.17);
@@ -108,13 +116,22 @@ class AnalyticsMapperIT {
         assertThat(vo.faultCategoryDistribution().get(1).ratioPercent()).isEqualByComparingTo("37.50");
         assertThat(vo.faultCategoryDistribution().get(2).orderCount()).isEqualTo(1L);
         assertThat(vo.faultCategoryDistribution().get(2).ratioPercent()).isEqualByComparingTo("12.50");
+
+        // 按故障类别筛选：Cat-1 水电（O1, O2, O5, O8 -> 总量4、有效3、完成3、完成率100%、成本175.00）
+        OverviewStatisticsVO cat1 = analyticsController.overview(START, END, null, 1L).data();
+        assertThat(cat1.totalOrders()).isEqualTo(4L);
+        assertThat(cat1.validOrders()).isEqualTo(3L);
+        assertThat(cat1.completedOrders()).isEqualTo(3L);
+        assertThat(cat1.cancelledOrders()).isEqualTo(1L);
+        assertThat(cat1.completionRate()).isEqualByComparingTo("100.00");
+        assertThat(cat1.totalMaterialCost()).isEqualByComparingTo("175.00");
     }
 
     @Test
     void shouldFilterCampusASubsetZeroDenominatorCampusCAndEnforceFailClosed() {
         // 1. 仅管辖校区 A 的 LOGISTICS_ADMIN
         identityStub.setActor(901L, RoleCodes.LOGISTICS_ADMIN);
-        OverviewStatisticsVO campusA = analyticsController.overview(START, END, null).data();
+        OverviewStatisticsVO campusA = analyticsController.overview(START, END, null, null).data();
         assertThat(campusA.totalOrders()).isEqualTo(6L);
         assertThat(campusA.completionRate()).isEqualByComparingTo("75.00");
         assertThat(campusA.reworkRate()).isEqualByComparingTo("33.33");
@@ -122,33 +139,39 @@ class AnalyticsMapperIT {
         assertThat(campusA.evaluationCount()).isEqualTo(2L);
         assertThat(campusA.totalMaterialCost()).isEqualByComparingTo("175.00");
 
-        // 越界请求校区 B -> 403
-        assertThatThrownBy(() -> analyticsController.overview(START, END, 2L))
+        // 越界请求校区 B -> 403（看板与 CSV 导出保持同一 Fail-Closed 权限）
+        assertThatThrownBy(() -> analyticsController.overview(START, END, 2L, null))
+                .isInstanceOf(BusinessException.class)
+                .extracting("code").isEqualTo(403);
+        assertThatThrownBy(() -> analyticsController.exportCsv(START, END, 2L, null))
                 .isInstanceOf(BusinessException.class)
                 .extracting("code").isEqualTo(403);
 
         // 2. 空校区权限管理员 -> Fail-Closed 返回 0/null，绝不泄漏全校 8 单
         identityStub.setActor(902L, RoleCodes.LOGISTICS_ADMIN);
-        OverviewStatisticsVO emptyScope = analyticsController.overview(START, END, null).data();
+        OverviewStatisticsVO emptyScope = analyticsController.overview(START, END, null, null).data();
         assertThat(emptyScope.totalOrders()).isZero();
         assertThat(emptyScope.completionRate()).isNull();
         assertThat(emptyScope.totalMaterialCost()).isEqualByComparingTo("0.00");
+        String emptyCsv = new String(analyticsController.exportCsv(START, END, null, null).getBody(), StandardCharsets.UTF_8);
+        assertThat(emptyCsv).contains("\"报修总量\",\"0\"").doesNotContain("175.00");
 
         // 3. 校区 C（0 单）零分母边界
         identityStub.setActor(1L, RoleCodes.SYS_ADMIN);
-        OverviewStatisticsVO campusC = analyticsController.overview(START, END, 3L).data();
+        OverviewStatisticsVO campusC = analyticsController.overview(START, END, 3L, null).data();
         assertThat(campusC.totalOrders()).isZero();
         assertThat(campusC.completionRate()).isNull();
         assertThat(campusC.slaComplianceRate()).isNull();
         assertThat(campusC.faultCategoryDistribution()).isEmpty();
+        assertThat(campusC.statusDistribution()).isEmpty();
     }
 
     @Test
     void shouldSupportTrendsWorkerEfficiencyMaterialCostsAndSafeCsvExport() {
-        List<TrendPointVO> dayTrends = analyticsController.trends(START, END, null, "DAY").data();
+        List<TrendPointVO> dayTrends = analyticsController.trends(START, END, null, null, "DAY").data();
         assertThat(dayTrends).isNotEmpty();
-        assertThat(analyticsController.trends(START, END, null, "WEEK").data()).isNotEmpty();
-        assertThat(analyticsController.trends(START, END, null, "MONTH").data()).isNotEmpty();
+        assertThat(analyticsController.trends(START, END, null, null, "WEEK").data()).isNotEmpty();
+        assertThat(analyticsController.trends(START, END, null, null, "MONTH").data()).isNotEmpty();
         // 验证趋势分母与总览一致：2026-12-04 含 1 单 PROCESSING(O4) + 1 单 CANCELLED(O5) -> validCount=1, completed=0, rate=0.00
         // 2026-12-05 仅 1 单 REJECTED(O6) -> validCount=0, completionRate=null（零分母不返回 0.00）
         var dec04 = dayTrends.stream().filter(t -> "2026-12-04".equals(t.timeBucket())).findFirst().orElseThrow();
@@ -160,30 +183,33 @@ class AnalyticsMapperIT {
         assertThat(dec05.validCount()).isZero();
         assertThat(dec05.completionRate()).isNull();
 
-        var workers = analyticsController.workers(START, END, null).data();
+        var workers = analyticsController.workers(START, END, null, null).data();
         assertThat(workers).hasSize(2);
         var worker101 = workers.stream().filter(w -> w.workerId() == 101L).findFirst().orElseThrow();
         var worker102 = workers.stream().filter(w -> w.workerId() == 102L).findFirst().orElseThrow();
         assertThat(worker101.reworkRate()).isEqualByComparingTo("33.33");
         assertThat(worker102.reworkRate()).isEqualByComparingTo("0.00");
 
-        var materials = analyticsController.materials(START, END, null).data();
+        var materials = analyticsController.materials(START, END, null, null).data();
         assertThat(materials).hasSize(2);
         assertThat(materials.get(0).netCost()).isEqualByComparingTo("100.00");
         assertThat(materials.get(1).netCost()).isEqualByComparingTo("75.00");
 
-        byte[] csvBytes = analyticsController.exportCsv(START, END, null).getBody();
+        // 含中文、逗号、双引号、换行及公式前缀的 CSV 转义与空值验证
+        jdbc.update("UPDATE material SET name = ? WHERE id = 2", "=水,管\"A\"\n二行");
+        byte[] csvBytes = analyticsController.exportCsv(START, END, null, null).getBody();
         assertThat(csvBytes).isNotNull();
         String csv = new String(csvBytes, StandardCharsets.UTF_8);
         assertThat(csv).startsWith("\uFEFF");
-        assertThat(csv).contains("报修总量").contains("175.00").contains("\"'=公式测试\"");
+        assertThat(csv).contains("报修总量").contains("\"待处理工单数\",\"1\"").contains("175.00")
+                .contains("\"'=水,管\"\"A\"\"\n二行\"");
     }
 
     @Test
     void shouldAttributeReworkRateToRoundWorkerWhenReassignedAcrossWorkers() {
         // 第1轮由 worker 102 维修且验收不通过，第2轮改派给 worker 101 维修并通过，返修责任应归属 102 而非最终 101
         jdbc.update("UPDATE repair_record SET worker_id = 102 WHERE id = 2");
-        var workers = analyticsController.workers(START, END, null).data();
+        var workers = analyticsController.workers(START, END, null, null).data();
         var worker101 = workers.stream().filter(w -> w.workerId() == 101L).findFirst().orElseThrow();
         var worker102 = workers.stream().filter(w -> w.workerId() == 102L).findFirst().orElseThrow();
         assertThat(worker101.reworkRate()).isEqualByComparingTo("0.00");
@@ -193,12 +219,26 @@ class AnalyticsMapperIT {
     @Test
     void shouldDecoupleActualDurationsFromMissingSlaSnapshotsAndKeepHistoricalSlaImmutable() {
         jdbc.update("DELETE FROM order_phase_sla");
-        OverviewStatisticsVO withoutSnapshots = analyticsController.overview(START, END, null).data();
+        OverviewStatisticsVO withoutSnapshots = analyticsController.overview(START, END, null, null).data();
         assertThat(withoutSnapshots.avgAcceptMinutes()).isEqualTo(34.17);
         assertThat(withoutSnapshots.avgRepairMinutes()).isEqualTo(152.00);
         assertThat(withoutSnapshots.slaComplianceRate()).isNull();
         assertThat(withoutSnapshots.slaEvaluatedPhaseCount()).isZero();
         assertThat(withoutSnapshots.slaFinishedPhaseCount()).isEqualTo(11L);
+    }
+
+    @Test
+    void shouldKeepHistoricalCampusSnapshotWhenLocationTreeChangesAndIsolateNullCampus() {
+        // 地点树变更：将教学楼 11 从校区 1 改挂到校区 2
+        jdbc.update("UPDATE campus_location SET parent_id = 2 WHERE id = 11");
+        OverviewStatisticsVO campusA = analyticsController.overview(START, END, 1L, null).data();
+        assertThat(campusA.totalOrders()).isEqualTo(6L);
+
+        // 历史未回填（campus_id IS NULL）的工单：全局可见（9单），但不隐式归属局部校区（校区1仍为6单）
+        jdbc.update("INSERT INTO repair_order (id, order_no, reporter_id, worker_id, category_id, location_id, campus_id, title, priority, status, version, repair_round, sla_rule_version, created_at) "
+                + "VALUES (9, 'O9-NULL', 2001, NULL, 1, 101, NULL, 'O9', 'NORMAL', 'TO_ASSIGN', 1, 1, 1, ?)", ts("2026-12-06T03:00:00Z"));
+        assertThat(analyticsController.overview(START, END, null, null).data().totalOrders()).isEqualTo(9L);
+        assertThat(analyticsController.overview(START, END, 1L, null).data().totalOrders()).isEqualTo(6L);
     }
 
     private void seedGoldenDataset() {
@@ -220,14 +260,14 @@ class AnalyticsMapperIT {
                 + "VALUES (2, 'SKU-2', 1, '=公式测试', '米', 25.00, 100.00, 5.00, 1)");
 
         // O1 ~ O8
-        insertOrder(1, "O1", 101, 1, 101, "HIGH", "COMPLETED", 1, "2026-12-01T02:00:00Z");
-        insertOrder(2, "O2", 101, 1, 1, "HIGH", "COMPLETED", 2, "2026-12-02T02:00:00Z");
-        insertOrder(3, "O3", 102, 2, 1, "NORMAL", "COMPLETED", 1, "2026-12-03T02:00:00Z");
-        insertOrder(4, "O4", 102, 2, 1, "HIGH", "PROCESSING", 1, "2026-12-04T02:00:00Z");
-        insertOrder(5, "O5", null, 1, 1, "NORMAL", "CANCELLED", 1, "2026-12-04T03:00:00Z");
-        insertOrder(6, "O6", null, 3, 1, "NORMAL", "REJECTED", 1, "2026-12-05T02:00:00Z");
-        insertOrder(7, "O7", null, 2, 2, "NORMAL", "TO_ASSIGN", 1, "2026-12-06T02:00:00Z");
-        insertOrder(8, "O8", 101, 1, 2, "URGENT", "COMPLETED", 1, "2026-12-07T02:00:00Z");
+        insertOrder(1, "O1", 101, 1, 101, 1L, "HIGH", "COMPLETED", 1, "2026-12-01T02:00:00Z");
+        insertOrder(2, "O2", 101, 1, 1, 1L, "HIGH", "COMPLETED", 2, "2026-12-02T02:00:00Z");
+        insertOrder(3, "O3", 102, 2, 1, 1L, "NORMAL", "COMPLETED", 1, "2026-12-03T02:00:00Z");
+        insertOrder(4, "O4", 102, 2, 1, 1L, "HIGH", "PROCESSING", 1, "2026-12-04T02:00:00Z");
+        insertOrder(5, "O5", null, 1, 1, 1L, "NORMAL", "CANCELLED", 1, "2026-12-04T03:00:00Z");
+        insertOrder(6, "O6", null, 3, 1, 1L, "NORMAL", "REJECTED", 1, "2026-12-05T02:00:00Z");
+        insertOrder(7, "O7", null, 2, 2, 2L, "NORMAL", "TO_ASSIGN", 1, "2026-12-06T02:00:00Z");
+        insertOrder(8, "O8", 101, 1, 2, 2L, "URGENT", "COMPLETED", 1, "2026-12-07T02:00:00Z");
 
         // dispatch_record (R1 重试去重计1次成功，R2,R3,R4,R6 成功，R5 失败，O3 为 MANUAL)
         insertDispatch(1, "R1", 101L, "AUTO", "NO_CANDIDATE");
@@ -290,10 +330,10 @@ class AnalyticsMapperIT {
         insertPhaseSla(8, 1, "REPAIR", "2026-12-07T02:15:00Z", 300, 120);
     }
 
-    private void insertOrder(long id, String no, Integer workerId, long catId, long locId, String prio, String status, int round, String createdIso) {
-        jdbc.update("INSERT INTO repair_order (id, order_no, reporter_id, worker_id, category_id, location_id, title, priority, status, version, repair_round, sla_rule_version, created_at) "
-                + "VALUES (?, ?, 2001, ?, ?, ?, ?, ?, ?, 1, ?, 1, ?)",
-                id, no, workerId, catId, locId, no, prio, status, round, ts(createdIso));
+    private void insertOrder(long id, String no, Integer workerId, long catId, long locId, Long campusId, String prio, String status, int round, String createdIso) {
+        jdbc.update("INSERT INTO repair_order (id, order_no, reporter_id, worker_id, category_id, location_id, campus_id, title, priority, status, version, repair_round, sla_rule_version, created_at) "
+                + "VALUES (?, ?, 2001, ?, ?, ?, ?, ?, ?, ?, 1, ?, 1, ?)",
+                id, no, workerId, catId, locId, campusId, no, prio, status, round, ts(createdIso));
     }
 
     private void insertDispatch(long orderId, String reqId, Long workerId, String mode, String outcome) {

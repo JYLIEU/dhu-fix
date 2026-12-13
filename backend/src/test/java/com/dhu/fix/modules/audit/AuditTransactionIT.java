@@ -204,6 +204,59 @@ class AuditTransactionIT {
                 .extracting("code").isEqualTo(400);
     }
 
+    @Test
+    void shouldComputeRealPerformanceDashboardWithEmptyNullSemanticsAndSysAdminGuard() {
+        identityStub.setActor(2002L, RoleCodes.LOGISTICS_ADMIN);
+        assertThatThrownBy(() -> operationLogController.performance(null, null, null))
+                .isInstanceOf(BusinessException.class)
+                .extracting("code").isEqualTo(403);
+
+        identityStub.setActor(1L, RoleCodes.SYS_ADMIN);
+        var emptyDashboard = operationLogController.performance(null, null, 300L).data();
+        assertThat(emptyDashboard.slowThresholdMs()).isEqualTo(300L);
+        assertThat(emptyDashboard.summary().totalCount()).isZero();
+        assertThat(emptyDashboard.summary().failureRatePercent()).isNull();
+        assertThat(emptyDashboard.summary().avgDurationMs()).isNull();
+        assertThat(emptyDashboard.summary().maxDurationMs()).isNull();
+        assertThat(emptyDashboard.actionStats()).isEmpty();
+        assertThat(emptyDashboard.dailyTrends()).isEmpty();
+        assertThat(emptyDashboard.slowOperations()).isEmpty();
+
+        assertThatThrownBy(() -> operationLogController.performance(null, null, -1L))
+                .isInstanceOf(BusinessException.class)
+                .extracting("code").isEqualTo(400);
+        Instant t1 = Instant.parse("2026-12-10T10:00:00Z");
+        Instant t0 = Instant.parse("2026-12-10T08:00:00Z");
+        assertThatThrownBy(() -> operationLogController.performance(t1, t0, 300L))
+                .isInstanceOf(BusinessException.class)
+                .extracting("code").isEqualTo(400);
+
+        jdbc.update("INSERT INTO operation_log (actor_user_id, action, target_type, target_id, outcome, duration_ms, trace_id, error_type, summary, occurred_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                1L, "ORDER_INSPECTION", "REPAIR_ORDER", "101", "SUCCESS", 50L, "t-1", null, "ok", java.sql.Timestamp.from(Instant.parse("2026-12-10T01:00:00Z")));
+        jdbc.update("INSERT INTO operation_log (actor_user_id, action, target_type, target_id, outcome, duration_ms, trace_id, error_type, summary, occurred_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                1L, "ORDER_INSPECTION", "REPAIR_ORDER", "102", "FAILED", 600L, "t-2", "BusinessException", "fail", java.sql.Timestamp.from(Instant.parse("2026-12-10T02:00:00Z")));
+        jdbc.update("INSERT INTO operation_log (actor_user_id, action, target_type, target_id, outcome, duration_ms, trace_id, error_type, summary, occurred_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                1L, "ORDER_EVALUATE", "REPAIR_ORDER", "103", "SUCCESS", 350L, "t-3", null, "ok", java.sql.Timestamp.from(Instant.parse("2026-12-11T03:00:00Z")));
+        jdbc.update("INSERT INTO operation_log (actor_user_id, action, target_type, target_id, outcome, duration_ms, trace_id, error_type, summary, occurred_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                1L, "ORDER_EVALUATE", "REPAIR_ORDER", "104", "ROLLED_BACK", 100L, "t-4", "TxRollback", "rollback", java.sql.Timestamp.from(Instant.parse("2026-12-11T04:00:00Z")));
+
+        var dashboard = operationLogController.performance(
+                Instant.parse("2026-12-10T00:00:00Z"),
+                Instant.parse("2026-12-11T23:59:59Z"),
+                300L).data();
+        assertThat(dashboard.summary().totalCount()).isEqualTo(4L);
+        assertThat(dashboard.summary().successCount()).isEqualTo(2L);
+        assertThat(dashboard.summary().failedCount()).isEqualTo(1L);
+        assertThat(dashboard.summary().rolledBackCount()).isEqualTo(1L);
+        assertThat(dashboard.summary().failureRatePercent()).isEqualTo(50.0);
+        assertThat(dashboard.summary().avgDurationMs()).isEqualTo(275.0);
+        assertThat(dashboard.summary().maxDurationMs()).isEqualTo(600L);
+        assertThat(dashboard.summary().slowCount()).isEqualTo(2L);
+        assertThat(dashboard.actionStats()).hasSize(2);
+        assertThat(dashboard.dailyTrends()).hasSize(2);
+        assertThat(dashboard.slowOperations()).extracting("targetId").containsExactly("102", "103");
+    }
+
     private OperationLogEntity mapEntity(java.sql.ResultSet rs) throws java.sql.SQLException {
         OperationLogEntity e = new OperationLogEntity();
         e.setId(rs.getLong("id"));

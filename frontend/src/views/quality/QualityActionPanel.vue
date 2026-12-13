@@ -4,8 +4,12 @@ import { ElMessage } from 'element-plus'
 import {
   getEvaluation,
   listAcceptances,
+  listOrderAttachments,
+  listOrderRepairRecords,
   type AcceptanceRecord,
-  type EvaluationRecord
+  type EvaluationRecord,
+  type QualityAttachment,
+  type RepairRecordView
 } from '@/api/evaluation'
 import { urgeOrder } from '@/api/notification'
 import {
@@ -45,6 +49,10 @@ const inspectVisible = ref(false)
 const evalVisible = ref(false)
 const acceptances = ref<AcceptanceRecord[]>([])
 const acceptancesError = ref<string | null>(null)
+const repairRecords = ref<RepairRecordView[]>([])
+const repairRecordsError = ref<string | null>(null)
+const attachments = ref<QualityAttachment[]>([])
+const attachmentsError = ref<string | null>(null)
 const evaluation = ref<EvaluationRecord | null>(null)
 const evaluationError = ref<string | null>(null)
 const evaluationLoaded = ref(false)
@@ -62,10 +70,48 @@ const showEvaluate = computed(
     canReporterEvaluate(props.status, props.reporterId, props.currentUserId, evaluation.value !== null)
 )
 
+const PROGRESS_LABELS: Record<string, string> = {
+  INSPECTING: '现场勘察中',
+  WAITING_MATERIAL: '等待领料',
+  PROCESSING: '维修施工中'
+}
+
+const ATTACHMENT_TYPE_LABELS: Record<string, string> = {
+  REPORT: '报修现场图',
+  REPAIR_BEFORE: '维修前照片',
+  REPAIR_AFTER: '维修后照片',
+  RESULT: '处理结果附件'
+}
+
+const groupedRounds = computed(() => {
+  const roundNums = new Set<number>()
+  for (const rec of repairRecords.value) {
+    roundNums.add(rec.repairRound)
+  }
+  for (const att of attachments.value) {
+    roundNums.add(att.repairRound)
+  }
+  return Array.from(roundNums)
+    .sort((a, b) => a - b)
+    .map((round) => {
+      const record = repairRecords.value.find((r) => r.repairRound === round) ?? null
+      const roundAttachments = attachments.value.filter((a) => a.repairRound === round)
+      const readyUrls = roundAttachments
+        .filter((a) => a.accessStatus === 'READY' && Boolean(a.accessUrl))
+        .map((a) => a.accessUrl as string)
+      return {
+        round,
+        record,
+        attachments: roundAttachments,
+        readyUrls
+      }
+    })
+})
+
 const roleGuidance = computed(() => {
   if (isReporterOwner.value) {
     if (props.status === 'TO_ACCEPT') {
-      return '维修人员已完成处理，请核实维修效果后选择验收通过或申请返修。'
+      return '维修人员已完成处理，请核实维修记录、现场照片与效果后选择验收通过或申请返修。'
     }
     if (props.status === 'COMPLETED' && evaluationLoaded.value && !evaluationError.value && !evaluation.value) {
       return '工单已验收完成，欢迎对本次维修服务进行评分与反馈。'
@@ -73,13 +119,13 @@ const roleGuidance = computed(() => {
     if (showUrge.value) {
       return '若工单处理进度较慢，您可发起催办提醒（30 分钟内限催办 1 次）。'
     }
-    return '您可在此查看本工单的各轮验收历史与服务评价记录。'
+    return '您可在此查看本工单的各轮维修记录、验收历史与服务评价记录。'
   }
   if (isAdmin(props.currentUserRoles)) {
-    return '当前为管理视角：可查看该工单各轮验收与评价记录，协助跟进返修协调。'
+    return '当前为管理视角：可查看该工单各轮维修记录、验收与评价记录，协助跟进返修协调。'
   }
   if (props.currentUserRoles.includes('WORKER')) {
-    return '当前为维修人员视角：可查看本工单的验收结论、返修要求及服务评价，验收与评价由报修人操作。'
+    return '当前为维修人员视角：可查看本工单的维修历史、验收结论及服务评价，验收与评价由报修人操作。'
   }
   return '当前为只读视图，仅报修本人可发起催办、验收确认或服务评价。'
 })
@@ -89,11 +135,15 @@ async function loadQualityData() {
   const seq = ++loadSeq
   loading.value = true
   acceptancesError.value = null
+  repairRecordsError.value = null
+  attachmentsError.value = null
   evaluationError.value = null
   evaluationLoaded.value = false
   try {
-    const [accResult, evalResult] = await Promise.allSettled([
+    const [accResult, recResult, attResult, evalResult] = await Promise.allSettled([
       listAcceptances(props.orderId),
+      listOrderRepairRecords(props.orderId),
+      listOrderAttachments(props.orderId),
       props.status === 'COMPLETED' ? getEvaluation(props.orderId) : Promise.resolve(null)
     ])
     if (seq !== loadSeq) return
@@ -103,6 +153,20 @@ async function loadQualityData() {
     } else {
       acceptances.value = []
       acceptancesError.value = '验收历史加载失败，请重试'
+    }
+
+    if (recResult.status === 'fulfilled') {
+      repairRecords.value = recResult.value
+    } else {
+      repairRecords.value = []
+      repairRecordsError.value = '维修记录加载失败，请重试'
+    }
+
+    if (attResult.status === 'fulfilled') {
+      attachments.value = attResult.value
+    } else {
+      attachments.value = []
+      attachmentsError.value = '附件授权信息加载失败，请重试'
     }
 
     if (evalResult.status === 'fulfilled') {
@@ -228,6 +292,110 @@ watch(() => [props.orderId, props.status, props.version], loadQualityData)
       </div>
     </el-card>
 
+    <el-card shadow="never" class="repair-records-card">
+      <template #header>
+        <div class="header-row">
+          <span>维修记录与现场照片</span>
+          <el-tag size="small" type="info">共 {{ groupedRounds.length }} 轮记录</el-tag>
+        </div>
+      </template>
+
+      <el-skeleton v-if="loading" :rows="3" animated />
+      <template v-else>
+        <el-alert
+          v-if="repairRecordsError"
+          type="error"
+          show-icon
+          :closable="false"
+          :title="repairRecordsError"
+          style="margin-bottom: 12px"
+        >
+          <template #default>
+            <el-button type="primary" link @click="loadQualityData">重试</el-button>
+          </template>
+        </el-alert>
+
+        <el-alert
+          v-if="attachmentsError"
+          type="warning"
+          show-icon
+          :closable="false"
+          :title="attachmentsError"
+          style="margin-bottom: 12px"
+        >
+          <template #default>
+            <el-button type="primary" link @click="loadQualityData">重试</el-button>
+          </template>
+        </el-alert>
+
+        <el-empty
+          v-if="!repairRecordsError && groupedRounds.length === 0"
+          description="暂无维修过程记录与现场附件"
+          :image-size="64"
+        />
+
+        <div v-else class="rounds-list">
+          <div v-for="item in groupedRounds" :key="item.round" class="round-block">
+            <div class="round-block-head">
+              <strong>第 {{ item.round }} 轮维修</strong>
+              <el-tag v-if="item.record" size="small" effect="plain">
+                {{ PROGRESS_LABELS[item.record.progress] ?? item.record.progress }}
+              </el-tag>
+            </div>
+
+            <el-descriptions v-if="item.record" :column="2" size="small" border style="margin-bottom: 10px">
+              <el-descriptions-item label="维修人员档案 ID">
+                #{{ item.record.workerId }}（业务档案编号）
+              </el-descriptions-item>
+              <el-descriptions-item label="维修时段">
+                {{ formatShanghaiTime(item.record.startedAt) }} ~
+                {{ item.record.finishedAt ? formatShanghaiTime(item.record.finishedAt) : '进行中' }}
+              </el-descriptions-item>
+              <el-descriptions-item label="故障诊断">
+                {{ item.record.diagnosis || '未填写诊断说明' }}
+              </el-descriptions-item>
+              <el-descriptions-item label="处理措施">
+                {{ item.record.measures || '未填写处理措施' }}
+              </el-descriptions-item>
+            </el-descriptions>
+
+            <div v-if="item.attachments.length > 0" class="attachment-grid">
+              <div v-for="att in item.attachments" :key="att.id" class="attachment-item">
+                <div class="attachment-meta">
+                  <el-tag size="small" type="info" effect="plain">
+                    {{ ATTACHMENT_TYPE_LABELS[att.type] ?? att.type }}
+                  </el-tag>
+                  <span class="file-id">文件 #{{ att.fileId }}</span>
+                </div>
+
+                <el-image
+                  v-if="att.accessStatus === 'READY' && att.accessUrl"
+                  :src="att.accessUrl"
+                  :preview-src-list="item.readyUrls"
+                  fit="cover"
+                  class="attachment-thumb"
+                >
+                  <template #placeholder>
+                    <div class="attachment-state">加载中...</div>
+                  </template>
+                  <template #error>
+                    <div class="attachment-state error">图片加载失败</div>
+                  </template>
+                </el-image>
+
+                <div v-else class="attachment-blocked">
+                  <el-tag size="small" type="warning">{{ att.accessStatus }}</el-tag>
+                  <div class="blocked-msg">
+                    {{ att.errorMessage || '附件暂不可访问，需服务端文件授权' }}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </template>
+    </el-card>
+
     <ReworkTimeline
       :records="acceptances"
       :loading="loading"
@@ -288,5 +456,79 @@ watch(() => [props.orderId, props.status, props.version], loadQualityData)
 }
 .eval-readonly {
   margin-top: 16px;
+}
+.header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.rounds-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.round-block {
+  padding: 12px;
+  border: 1px solid #ebeef5;
+  border-radius: 6px;
+  background: #fafafa;
+}
+.round-block-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.attachment-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.attachment-item {
+  width: 210px;
+  padding: 8px;
+  border: 1px solid #e4e7ed;
+  border-radius: 6px;
+  background: #fff;
+}
+.attachment-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.file-id {
+  font-size: 12px;
+  color: #909399;
+}
+.attachment-thumb {
+  width: 100%;
+  height: 120px;
+  border-radius: 4px;
+}
+.attachment-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  font-size: 12px;
+  color: #909399;
+  background: #f5f7fa;
+}
+.attachment-state.error {
+  color: #f56c6c;
+}
+.attachment-blocked {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 4px;
+  background: #fdf6ec;
+}
+.blocked-msg {
+  font-size: 12px;
+  color: #b88230;
+  line-height: 1.4;
 }
 </style>
