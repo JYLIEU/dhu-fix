@@ -1,34 +1,18 @@
 # M1 文件服务集成说明（供 M2/M3）
 
-核对日期：2026-12-10。当前实现采用 **Java NIO 本地私有磁盘存储**，不依赖 MinIO、Redis 或其他对象存储服务。本文以现有源码及总体契约 §5.2.4、§9.2/9.4 为准；不把尚未实现的完整跨模块 Bean、绑定或授权读取描述为已交付。
+2026-12-12 在 `b9a8ae7` 工作区复核。**M1 已支持绑定，M2 两条写入路径尚未调用绑定。请保持清理关闭。** 历史关联可能仍标记为 UNBOUND。
 
-## 1. 架构与职责
+## 1. 生产 Bean 和责任边界
 
-```text
-M2 / M3
-   │ 仅依赖冻结的 FileStorageService 契约
-   ▼
-M1 FileStorageService（完整生产 Bean 尚待 M2 归属/事务协议）
-   │
-   ├── 文件验证与重编码（ImageValidationService）
-   ├── 元数据（MySQL file_metadata）
-   └── ObjectStorageClient（M1 内部端口）
-          └── LocalDiskObjectStorageClient
-                 └── FILE_STORAGE_ROOT/uploads/
-```
+启用文件模块后，Spring 扫描 `modules/files/service/FileStorageServiceImpl.java`，M2 可按 `FileStorageService` 类型构造器注入。关闭模块时不注册该 Bean 和上传路由。若 M2 需要在关闭文件模块时仍支持无附件工单，可通过 `ObjectProvider<FileStorageService>` 获取服务。有附件而服务缺失时必须拒绝并回滚，禁止只写关联表。
 
-| 能力 | 当前状态 |
+| 方法 | 当前行为 |
 |---|---|
-| 本地私有磁盘适配器 | 已实现：`LocalDiskObjectStorageClient`，实现写入、私有流读取和删除；随机对象键只允许 `uploads/{64位小写十六进制}.{jpg|png}` |
-| 图片处理 | 已实现：只接收有效 JPEG/PNG，检查原始大小及像素，重新编码去除来源元数据，最长边限制 1600px |
-| 文件元数据 | 已实现：MyBatis 写入 `file_metadata`，记录可信 owner、objectKey、媒体类型、实际存储大小、绑定状态和过期时间 |
-| 上传补偿 | 已实现：元数据提交失败时按随机对象键尝试删除；补偿删除再次失败会记录可追踪错误日志 |
-| HTTP 上传 | 已实现：`POST /api/files/upload`，模块显式启用且请求用户已认证时注册；返回现有 `ApiResponse<FileInfo>` |
-| 完整 `FileStorageService` 生产 Bean | **尚未实现**：接口声明保留，但目前没有实现 `upload/bind/accessUrl` 三个方法的完整生产 Bean；内部 `FileUploadService` 不等于跨模块服务 |
-| 工单附件绑定及业务授权读取 | **待跨模块实现**：依赖 M2 的附件归属/可见性查询、真实 `WorkOrderAttachmentService` 实现，以及 G1 对绑定状态、同事务写入和并发清理的确认 |
-| 过期清理及缩略图持久化 | **尚未实现**：当前只有 `expires_at` 和内存缩略图生成能力，没有自动删除任务、缩略图对象持久化或授权读取 HTTP |
+| `upload` | 委托已有 `FileUploadService`，保留图片验证、重编码、私有磁盘和补偿处理。现有 HTTP 入口继续调用相同上传服务。 |
+| `bind` | 锁定 M1 元数据并核实 owner、磁盘对象、未绑定期限和目标工单 ID。M2 负责工单真实性、操作者权限和附件关联。 |
+| `accessUrl` | 缺少 M2 正式授权查询，拒绝签发任何 URL。没有开放 HTTP 读取路由。 |
 
-M1 负责文件验证、私有存储和元数据。M2 拥有 `order_attachment` 及工单附件业务；M3 按维修轮次和用途调用 M2 的附件服务。M2/M3 **不需要引入对象存储 SDK、不需要配置存储目录，也不得直接调用 `ObjectStorageClient`、读取物理路径、直查 M1 Mapper 或修改 `file_metadata`**。正式跨模块接入应调用冻结的 `FileStorageService`，但完整生产 Bean 尚未交付，当前不要直接 `@Autowired` 该接口并假定可用。
+M1 只维护 `file_metadata` 与私有磁盘。M2 维护 `order_attachment`。M3 通过 M2 提交维修轮次及附件用途。业务模块不得直接读取对象键、调用存储客户端或写 M1 元数据。
 
 ## 2. 冻结的 Java 契约
 
@@ -53,7 +37,12 @@ M2 现有契约声明：
 void attach(long orderId, long fileId, int round, String type, Actor actor);
 ```
 
-当前仓库只有接口声明，尚无完整生产实现和 `fileId → 工单/用途/轮次/可见性` 查询。M1 不读取 M2 Mapper、不反向写 `order_attachment`，也不以 SYS_ADMIN 角色替代业务资源授权。绑定与附件关联须按冻结协议在同一 MySQL 事务内完成；G1/M2 未确认前，不实现假绑定、解绑或清理逻辑。
+### 调用顺序
+
+1. 在独立上传请求中取得 fileId，工单事务开始后不得再调用上传。
+2. M2 在同一 Spring 事务中先校验工单和操作者、实际派工、用途、轮次及重复附件，再调用 `files.bind(fileId, orderId, actor)`，随后写入附件关联并提交。任一步失败均需抛出异常回滚。M1 抛出的业务异常不可吞掉。双方使用同一数据源及事务管理器。
+3. 当前 `WorkOrderServiceImpl.create` 和 `WorkOrderAttachmentServiceImpl.attach` 仍直接插入关联，均须接入上述流程。前者可统一走后者。当前 M2 的角色判断仍需复核实际派工归属。文件绑定幂等不代表 M2 应重复插入关联。
+4. M3 提交 `REPAIR_PROGRESS`、`REPAIR_RESULT`，M2 接受 `REPORT`、`REPAIR_BEFORE`、`REPAIR_AFTER`、`RESULT`。两方须确认映射与重试语义。M1 不转换用途。
 
 ## 3. HTTP 上传请求
 
@@ -87,52 +76,39 @@ void attach(long orderId, long fileId, int round, String type, Actor actor);
 
 对象键由服务端随机生成，存储适配器仅接受严格格式 `uploads/{64位小写十六进制}.{jpg|png}`，拒绝路径穿越和符号链接。写入先落同目录临时文件，再执行原子移动；当前文件系统不支持原子移动时，上传失败关闭，不降级为非原子写入。读取使用不跟随符号链接的文件通道。该方案面向当前单实例课程部署；多实例部署必须另行提供共享持久卷和一致的访问权限，不保证多节点共享。
 
-## 5. 文件校验、事务与错误
+## 5. 表结构与绑定事务
 
-- 只接受真实 JPEG/PNG 内容；文件扩展名和浏览器 MIME 不能作为安全依据。
-- 原始单张文件不超过 5 MiB；先读取图片尺寸并按 `FILE_MAX_PIXELS` 检查，再完整解码。
-- 重新绘制并编码新像素画布，不复制来源 EXIF/PNG 文本元数据；最长边不超过 1600px，小图不放大。
-- 所有者来自可信 `Actor.userId`；初始 `binding_state=UNBOUND`，过期时间由 UTC Clock 与 `FILE_UNBOUND_TTL` 计算。
-- 上传是独立请求，`FileUploadService` 使用 `Propagation.NEVER`，禁止加入工单/库存/验收事务；`FileMetadataWriter` 使用独立 `REQUIRES_NEW` 事务。文件系统与 MySQL 不共享事务，元数据失败时执行对象删除补偿；补偿失败会记录 `FILE_UPLOAD_COMPENSATION_FAILED`，不代表后台自动清理已完成。
-- 单文件 5 MiB、单请求 6 MiB multipart 限制由条件启用的配置 Bean 注册。
+MySQL 8.0.16+ 的原始 `01d_file_metadata.sql` 只允许 UNBOUND。新增 [01f_file_binding.sql](../sql/migrations/01f_file_binding.sql) 在 01d 之后、部署新 Mapper 前执行一次。本次未执行。迁移前停写、停清理、备份并确认原表与 01d 一致，无额外触发器、外键或定制列。预留完整副本空间，确认临时表与备份表名未占用。遇错立即停止，DDL 不提供整段事务回滚。
 
-主要 HTTP 状态：未登录 401、权限不足 403、空文件/损坏内容 400、非支持内容 415、文件或像素超限 413、存储或元数据写入失败 503。未知异常仍按全局异常处理器返回 500，不泄露本地绝对路径或底层异常详情。
+脚本在新表上建立完整检查约束，复制原行、保留自增高水位，用一次 RENAME TABLE 切换两张表。原表及原 CHECK 留在 `file_metadata_m1_before_binding`。核对行数、ID、对象键、期限和自增值后再恢复写入。切换后已有新写入时不可直接把旧表换回。原表备份不能恢复磁盘对象。
 
-## 6. 读取、绑定和清理边界
+| 状态 | bound_order_id | expires_at |
+|---|---|---|
+| UNBOUND | 必须为空 | 原始 UTC 到期时间，等于当前时间即过期 |
+| BOUND | 必须为正数 | 保留原始期限用于追溯，绑定后不据此删除或拒绝幂等重试 |
 
-`ReadableObjectStorageClient.open(objectKey)` 只是 M1 内部存储层能力，不是授权入口。当前没有生产 `GET /api/files/{id}/content` 或 `/url` 控制器，不能凭 `fileId` 直接生成公开路径。未来授权读取必须先通过 M2 的工单归属和可见性校验，再由 M1 受控输出文件流；浏览器应通过带认证的请求读取，不把磁盘路径暴露给前端。
+- 上传和委托层均为 `NEVER`。图片经真实内容校验、像素限制和重新编码后落盘。元数据写入由 `FileMetadataWriter` 使用 `REQUIRES_NEW` 提交。失败补偿删除若再失败，记录 `FILE_UPLOAD_COMPENSATION_FAILED`。没有元数据的孤立对象不在定时扫描范围内。
+- 绑定使用默认 `REQUIRED`。按主键 `SELECT ... FOR UPDATE`，对象键只来自元数据。新绑定的 UPDATE 再次限制 owner、UNBOUND、空目标及有效期限。绑定不移动文件，M1 不查询工单表。相同 owner 与工单重复调用成功，跨工单冲突返回 409。
+- 非真实用户 401，非正编号 400，非 owner 403（含管理员），缺失文件 404，过期 410，存储异常 503。M1 只接受从服务端认证上下文取得的 Actor。
 
-当前没有完整 `FileStorageService` 生产 Bean，也没有生产 `bind/accessUrl`、解绑、过期未绑定清理和缩略图持久化。尤其不能在 M2/G1 并发协议未确认前按 `expires_at` 自行删除文件，以免与正在进行的绑定竞争。
+## 6. 授权读取的阻塞项
 
-## 7. 启用与验证步骤
+当前 `accessUrl` 拒绝非法 Actor（401），缺失或未绑定的附件返回 404。已绑定文件也会返回 503，包括 owner 和管理员。没有可公开访问的物理路径、签名 URL 或文件内容路由。
 
-### 2026-12-11 修复前契约复核：B1 外部阻塞项
+M2 尚需交付 `M2AttachmentQueryAdapter.findByFileId(long)` 与 `canAccess(long, Actor)` 的正式 Java 类型、返回结构及异常约定。现有 `WorkOrderQueryService.requireVisible(orderId, actor)` 无法由 fileId 确认附件归属。M1 不直查 M2 Mapper。
 
-本次已核对 `FileStorageService`、`FileUploadService`、`FileController`、
-`LocalDiskStorageConfig`、`FileMetadataMapper` 及 M2 的 `WorkOrderAttachmentService`。
-结论仍是：上传已交付，完整跨模块服务、绑定和授权读取未交付；本次不注册空实现，
-也不以仅登录、上传者身份或管理员角色代替尚未确定的工单授权规则。
+接入后须用可信查询核对关联工单与 `bound_order_id`、附件用途和轮次，按 Actor 进行对象级授权。只有授权成功才能签发短期访问能力，实际内容请求还应校验有效期与权限。当前没有实现此正向链路。内部 `ReadableObjectStorageClient.open` 不作为客户端入口。
 
-继续实现前需要 M2/G1 提供或确认以下最小依赖：
+## 7. 过期清理
 
-1. `WorkOrderAttachmentService.attach(...)` 的生产实现，以及 fileId 到工单、用途、
-   维修轮次的可信关联查询。目前仅有 attach 接口声明，没有读取授权所需的关联查询。
-2. 能结合可信 Actor 判断文件所在工单/附件是否可见的查询契约；包括未绑定文件读取规则、
-   报修人/当前维修人员/管理员的数据范围，不由 M1 自行制定。
-3. M2 写入附件关联与 M1 更新绑定状态共享事务的调用顺序、重复绑定规则和锁协议；
-   必须明确回滚及过期清理与绑定竞争时的行为。
-4. 绑定状态的评审迁移：`sql/migrations/01d_file_metadata.sql` 当前约束
-   `chk_file_state CHECK (binding_state = 'UNBOUND')`，不能直接写入一个自定的已绑定状态。
-   同时确认过期字段在绑定后的语义。不能只增加 Mapper UPDATE 就宣称完成绑定。
-5. `accessUrl` 的 URL 有效期及鉴权传递方式，和受控文件流入口的对接规则；不得返回
-   物理路径或无需业务授权的公开链接。
+**上线前提**：M2 的所有附件写入路径已调用绑定，历史关联已由两方核对并妥善处理，且已完成并发及回滚联合验收。迁移不会自动推断历史附件归属。在此前不要开启定时清理。
 
-以上未确认前保留现有安全边界，不修改 M2/M3 业务，也不执行数据库迁移。
+- `dhu-fix.files.cleanup-enabled` 默认关闭。仅当它和 `dhu-fix.files.enabled` 同为 true 时注册 `ExpiredFileCleanup`。可通过 Spring 启动参数设置 `--dhu-fix.files.cleanup-enabled=true` 和 `--dhu-fix.files.cleanup-interval-ms=3600000`，间隔为正毫秒数，默认一小时。应用就绪后等待一个间隔再首次执行，每轮结束后再计时。使用独立调度线程。
+- 按 ID 分页扫描到期且未绑定的记录，每批最多 100 条，每条独立事务。获取与绑定相同的行锁后再次校验状态、期限与目标为空。在持锁期间先删除私有对象，再条件删除元数据。
+- 对象删除失败时保留元数据，记录 `FILE_CLEANUP_RETRY` 并继续下一条。若磁盘删除成功而数据库提交失败，过期记录可在下一轮通过幂等删除重试。扫描失败记录 `FILE_CLEANUP_SCAN_FAILED`。数据库回滚不能恢复已删除的过期磁盘文件。
 
-1. 在后端进程环境中设置 `FILE_STORAGE_ENABLED=true`、`FILE_STORAGE_ROOT`、`FILE_MAX_PIXELS` 和 `FILE_UNBOUND_TTL`；无需安装或启动 MinIO/Redis。
-2. 确认后端运行账户对 `FILE_STORAGE_ROOT` 有创建/读写权限，且目录不位于静态资源路径。
-3. 确认数据库已由项目负责人按既有迁移准备 `file_metadata` 表；本方案不新增或修改数据库表结构。
-4. 重启后端后使用已登录测试账号调用 `POST /api/files/upload`，验证返回 `FileInfo`；再由自动化测试验证本地对象读取、删除、路径安全和元数据失败补偿。
-5. 模块关闭时上传路由未注册，访问得到 404 是预期行为；不要通过公开目录或伪造成功响应绕过。
+## 8. 验收范围
 
-当前替换代码已经写入本次交付包，但本执行环境没有 Maven，尚未运行 Java 编译和 JUnit。用户在本机执行后应提供实际 Maven 结果；不得把 ZIP 中旧的 `target/surefire-reports` 当成本次新测试证据。
+本轮使用 JDK 17、JUnit Platform、真实 Spring 事务代理、MyBatis、隔离 H2 内存库和临时私有目录。文件包 87 项，84 项通过、0 项失败，2 项符号链接测试及 1 项 POSIX 权限测试因 Windows 环境中止。新增 `FileBindingTest` 14 项通过，包括事务参与、两种清理竞争顺序、状态约束和失败重试。后续业务失败为测试事务抛错模拟，没有执行 M2 真实插入。自动化测试调用清理方法，未在生产调度周期执行。
+
+未执行 MySQL 迁移、真实 MySQL 并发验收、真实 MinIO 联调或浏览器验证。当前方案使用单机私有磁盘，无需部署 MinIO。仍需 M2/M3 联合验证报修创建、维修照片类型、跨工单冲突、关联写入失败回滚、越权拒绝、合法读取及短期访问失效。

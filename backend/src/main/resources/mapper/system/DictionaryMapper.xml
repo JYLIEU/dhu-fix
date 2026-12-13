@@ -20,6 +20,11 @@
         </constructor>
     </resultMap>
 
+    <select id="findLocationNode" useCache="false" resultMap="location">
+        SELECT id, parent_id, level, name, x_meter, y_meter, status
+        FROM campus_location WHERE id = #{id} AND level &gt; 0
+    </select>
+
     <select id="findValidLocation" useCache="false" resultMap="location">
         SELECT target.id, target.parent_id, target.level, target.name,
                target.x_meter, target.y_meter, target.status

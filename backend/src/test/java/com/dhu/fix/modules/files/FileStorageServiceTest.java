@@ -6,7 +6,6 @@ import ch.qos.logback.core.read.ListAppender;
 import com.dhu.fix.common.contract.Actor;
 import com.dhu.fix.common.exception.BusinessException;
 import com.dhu.fix.modules.files.contracts.FileInfo;
-import com.dhu.fix.modules.files.contracts.FileStorageService;
 import com.dhu.fix.modules.files.mapper.FileMetadataMapper;
 import com.dhu.fix.modules.files.service.*;
 import com.dhu.fix.modules.files.storage.ObjectStorageClient;
@@ -247,8 +246,7 @@ class FileStorageServiceTest {
         assertTrue(storage.objects.isEmpty());
     }
 
-    @Test void declaresFullContractButRegistersNoFakeBindOrUrlService() {
-        assertTrue(context.getBeansOfType(FileStorageService.class).isEmpty());
+    @Test void uploadContractExposesNoStorageKeysOrUrls() {
         assertArrayEquals(new String[]{"fileId", "mediaType", "size"},
                 Arrays.stream(FileInfo.class.getRecordComponents()).map(component -> component.getName()).toArray(String[]::new));
         assertTrue(Arrays.stream(ObjectStorageClient.class.getMethods())

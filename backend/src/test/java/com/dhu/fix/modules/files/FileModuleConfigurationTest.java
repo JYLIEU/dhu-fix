@@ -6,6 +6,9 @@ import com.dhu.fix.modules.files.config.LocalDiskStorageConfig;
 import com.dhu.fix.modules.files.controller.FileController;
 import com.dhu.fix.modules.files.mapper.FileMetadataMapper;
 import com.dhu.fix.modules.files.service.FileUploadService;
+import com.dhu.fix.modules.files.service.FileStorageServiceImpl;
+import com.dhu.fix.modules.files.service.ExpiredFileCleanup;
+import com.dhu.fix.modules.files.contracts.FileStorageService;
 import com.dhu.fix.modules.files.storage.LocalDiskObjectStorageClient;
 import com.dhu.fix.modules.files.storage.ObjectStorageClient;
 import org.junit.jupiter.api.Test;
@@ -23,7 +26,8 @@ class FileModuleConfigurationTest {
     @TempDir Path tempDirectory;
 
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
-            .withUserConfiguration(LocalDiskStorageConfig.class, FileController.class);
+            .withUserConfiguration(LocalDiskStorageConfig.class, FileController.class,
+                    FileStorageServiceImpl.class, ExpiredFileCleanup.class);
 
     @Test void defaultDisabledNeedsNoDatabaseOrStorageDirectoryAndExposesNoUploadService() {
         runner.run(context -> {
@@ -31,6 +35,8 @@ class FileModuleConfigurationTest {
             assertEquals(0, context.getBeansOfType(ObjectStorageClient.class).size());
             assertEquals(0, context.getBeansOfType(FileUploadService.class).size());
             assertEquals(0, context.getBeansOfType(FileController.class).size());
+            assertTrue(context.getBeansOfType(FileStorageService.class).isEmpty());
+            assertTrue(context.getBeansOfType(ExpiredFileCleanup.class).isEmpty());
         });
     }
 
@@ -61,6 +67,8 @@ class FileModuleConfigurationTest {
                     assertEquals(1, context.getBeansOfType(ObjectStorageClient.class).size());
                     assertEquals(1, context.getBeansOfType(LocalDiskObjectStorageClient.class).size());
                     assertEquals(1, context.getBeansOfType(FileUploadService.class).size());
+                    assertEquals(1, context.getBeansOfType(FileStorageService.class).size());
+                    assertTrue(context.getBeansOfType(ExpiredFileCleanup.class).isEmpty());
                     assertTrue(java.nio.file.Files.isDirectory(tempDirectory.resolve("private-files/uploads")));
                 });
     }

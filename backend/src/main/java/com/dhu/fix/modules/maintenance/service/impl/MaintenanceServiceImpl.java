@@ -8,6 +8,7 @@ import com.dhu.fix.common.contract.TransitionCommand;
 import com.dhu.fix.common.exception.BusinessException;
 import com.dhu.fix.common.result.PageQuery;
 import com.dhu.fix.common.result.PageResult;
+import com.dhu.fix.modules.audit.annotation.OperationLog;
 import com.dhu.fix.modules.inventory.mapper.MaterialRequestDetailMapper;
 import com.dhu.fix.modules.maintenance.contracts.RepairRecordView;
 import com.dhu.fix.modules.maintenance.dto.AcceptOrderDTO;
@@ -76,6 +77,7 @@ public class MaintenanceServiceImpl implements MaintenanceService {
     }
 
     @Override
+    @OperationLog(action = "REPAIR_ACCEPT", targetType = "REPAIR_ORDER", targetIdSpel = "#orderId")
     @Transactional(rollbackFor = Exception.class)
     public OrderSnapshot accept(long orderId, AcceptOrderDTO dto, Actor actor) {
         RoleGuard.requireWorker(actor);
@@ -112,6 +114,7 @@ public class MaintenanceServiceImpl implements MaintenanceService {
     }
 
     @Override
+    @OperationLog(action = "REPAIR_DECLINE", targetType = "REPAIR_ORDER", targetIdSpel = "#orderId")
     @Transactional(rollbackFor = Exception.class)
     public OrderSnapshot decline(long orderId, DeclineOrderDTO dto, Actor actor) {
         RoleGuard.requireWorker(actor);
@@ -125,6 +128,7 @@ public class MaintenanceServiceImpl implements MaintenanceService {
     }
 
     @Override
+    @OperationLog(action = "REPAIR_PROGRESS", targetType = "REPAIR_ORDER", targetIdSpel = "#orderId")
     @Transactional(rollbackFor = Exception.class)
     public RepairRecordView saveProgress(long orderId, RepairProgressDTO dto, Actor actor) {
         RoleGuard.requireWorker(actor);
@@ -162,7 +166,7 @@ public class MaintenanceServiceImpl implements MaintenanceService {
         if (updated != 1) {
             throw new BusinessException(409, "维修记录已变化，请刷新后重试");
         }
-        attachFiles(orderId, order.getRepairRound(), dto.fileIds(), "REPAIR_PROGRESS", actor);
+        attachFiles(orderId, order.getRepairRound(), dto.fileIds(), "REPAIR_BEFORE", actor);
 
         return new RepairRecordView(record.getId(), record.getRepairRound(), record.getWorkerId(),
                 progress != null ? progress : record.getProgress(),
@@ -172,6 +176,7 @@ public class MaintenanceServiceImpl implements MaintenanceService {
     }
 
     @Override
+    @OperationLog(action = "REPAIR_COMPLETE", targetType = "REPAIR_ORDER", targetIdSpel = "#orderId")
     @Transactional(rollbackFor = Exception.class)
     public OrderSnapshot complete(long orderId, CompleteRepairDTO dto, Actor actor) {
         RoleGuard.requireWorker(actor);
@@ -196,7 +201,7 @@ public class MaintenanceServiceImpl implements MaintenanceService {
             throw new BusinessException(409, "存在未结算的物料领用，不能提交完成");
         }
 
-        attachFiles(orderId, order.getRepairRound(), dto.fileIds(), "REPAIR_RESULT", actor);
+        attachFiles(orderId, order.getRepairRound(), dto.fileIds(), "REPAIR_AFTER", actor);
 
         int finished = repairRecordMapper.markFinished(record.getId(), Instant.now());
         if (finished != 1) {

@@ -133,7 +133,8 @@ public final class LocalDiskObjectStorageClient implements ReadableObjectStorage
     public void delete(String objectKey) {
         Path target = resolve(objectKey);
         try {
-            if (Files.isSymbolicLink(target)) {
+            if (Files.isSymbolicLink(target) || (Files.exists(target, LinkOption.NOFOLLOW_LINKS)
+                    && !Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS))) {
                 throw new BusinessException(503, "文件存储对象状态异常");
             }
             Files.deleteIfExists(target);
@@ -145,6 +146,15 @@ public final class LocalDiskObjectStorageClient implements ReadableObjectStorage
     }
 
     private Path resolve(String objectKey) {
+        // A directory replaced after startup must not redirect a cleanup into another tree.
+        try {
+            if (!Files.isDirectory(uploadsDirectory, LinkOption.NOFOLLOW_LINKS)
+                    || !uploadsDirectory.toRealPath().equals(uploadsDirectory)) {
+                throw new BusinessException(503, "文件上传目录状态异常");
+            }
+        } catch (IOException ex) {
+            throw new BusinessException(503, "文件上传目录不可用");
+        }
         if (objectKey == null || !OBJECT_KEY.matcher(objectKey).matches()) {
             throw new BusinessException(400, "文件对象标识无效");
         }

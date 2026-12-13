@@ -6,6 +6,7 @@ import com.dhu.fix.common.contract.RoleGuard;
 import com.dhu.fix.common.exception.BusinessException;
 import com.dhu.fix.common.result.PageQuery;
 import com.dhu.fix.common.result.PageResult;
+import com.dhu.fix.modules.audit.annotation.OperationLog;
 import com.dhu.fix.modules.inventory.dto.MaterialRequestCreateDTO;
 import com.dhu.fix.modules.inventory.dto.MaterialRequestReviewDTO;
 import com.dhu.fix.modules.inventory.dto.MaterialReturnDTO;
@@ -62,6 +63,7 @@ public class MaterialRequestServiceImpl implements MaterialRequestService {
     }
 
     @Override
+    @OperationLog(action = "MATERIAL_REQUEST_CREATE", targetType = "MATERIAL_REQUEST")
     @Transactional(rollbackFor = Exception.class)
     public MaterialRequestView create(MaterialRequestCreateDTO dto, Actor actor) {
         RoleGuard.requireWorker(actor);
@@ -144,6 +146,7 @@ public class MaterialRequestServiceImpl implements MaterialRequestService {
     }
 
     @Override
+    @OperationLog(action = "MATERIAL_REQUEST_REVIEW", targetType = "MATERIAL_REQUEST", targetIdSpel = "#id")
     @Transactional(rollbackFor = Exception.class)
     public MaterialRequestView review(long id, MaterialRequestReviewDTO dto, Actor actor) {
         RoleGuard.requireAdmin(actor);
@@ -170,6 +173,7 @@ public class MaterialRequestServiceImpl implements MaterialRequestService {
     }
 
     @Override
+    @OperationLog(action = "MATERIAL_REQUEST_OUTBOUND", targetType = "MATERIAL_REQUEST", targetIdSpel = "#id")
     @Transactional(rollbackFor = Exception.class)
     public MaterialRequestView confirmOutbound(long id, Actor actor) {
         RoleGuard.requireAdmin(actor);
@@ -232,6 +236,7 @@ public class MaterialRequestServiceImpl implements MaterialRequestService {
     }
 
     @Override
+    @OperationLog(action = "MATERIAL_REQUEST_RETURN", targetType = "MATERIAL_REQUEST", targetIdSpel = "#id")
     @Transactional(rollbackFor = Exception.class)
     public MaterialRequestView returnMaterial(long id, MaterialReturnDTO dto, Actor actor) {
         if (!RoleGuard.isAdmin(actor) && !RoleGuard.hasAny(actor, RoleCodes.WORKER)) {

@@ -8,6 +8,8 @@ import org.apache.ibatis.annotations.Param;
 @Mapper
 public interface DictionaryMapper {
 
+    CampusLocation findLocationNode(@Param("id") long id);
+
     CampusLocation findValidLocation(@Param("id") long id);
 
     FaultCategory findActiveCategory(@Param("id") long id);

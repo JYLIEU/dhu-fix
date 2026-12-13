@@ -175,12 +175,28 @@ class DictionaryServiceTest {
     }
 
     @Test
-    void catalogWritesInvalidateDictionaryMapperCacheAcrossNamespaces() {
+    void catalogCachesPagesAndCountsWhileValidationReadsCurrentData() {
+        var page = catalogMapper.items("fault-types", null, null, "ENABLED", null, 0, 10);
+        assertEquals(1, page.size());
+        assertEquals(1, catalogMapper.countItems("fault-types", null, null, "ENABLED", null));
+        assertTrue(service.isActiveCategory(1));
+
+        // Bypass MyBatis in H2 to distinguish a cache hit from a fresh query.
+        assertEquals(1, jdbc.update("UPDATE fault_category SET status='DISABLED' WHERE id=1"));
+        assertFalse(service.isActiveCategory(1));
+        assertEquals(page, catalogMapper.items("fault-types", null, null, "ENABLED", null, 0, 10));
+        assertEquals(1, catalogMapper.countItems("fault-types", null, null, "ENABLED", null));
+
+        assertEquals(1, catalogMapper.setStatus("fault-types", 1, "DISABLED", Instant.now()));
+        assertTrue(catalogMapper.items("fault-types", null, null, "ENABLED", null, 0, 10).isEmpty());
+        assertEquals(0, catalogMapper.countItems("fault-types", null, null, "ENABLED", null));
+    }
+
+    @Test
+    void uncachedValidationReflectsCatalogStatusChanges() {
         assertTrue(service.isValidLocation(3));
         assertTrue(service.isActiveCategory(1));
 
-        // Production dictionary writes use CatalogMapper. Its DML must flush
-        // the cache shared with DictionaryMapper via <cache-ref>.
         assertEquals(1, catalogMapper.setStatus("locations", 1, "DISABLED", Instant.now()));
         assertFalse(service.isValidLocation(3));
 

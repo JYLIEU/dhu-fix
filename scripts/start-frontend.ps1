@@ -17,5 +17,5 @@ if (-not (Test-Path (Join-Path $frontend "node_modules"))) {
 
 Set-Location $frontend
 Write-Host "Starting DHU-FIX frontend at http://${HostAddress}:$Port ..."
-& npm run dev -- --host $HostAddress --port $Port
+& npm run dev -- --config vite.m1-local.config.ts --host $HostAddress --port $Port
 exit $LASTEXITCODE

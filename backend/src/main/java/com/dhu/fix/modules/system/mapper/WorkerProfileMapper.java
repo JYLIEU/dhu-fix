@@ -11,6 +11,10 @@ import java.util.List;
 @Mapper
 public interface WorkerProfileMapper {
 
+    Long selectUserIdByWorkerId(@Param("workerId") long workerId);
+
+    Long selectWorkerIdForAccount(@Param("userId") long userId, @Param("roleCode") String roleCode);
+
     List<WorkerCandidate> selectEligible(@Param("categoryId") long categoryId,
                                          @Param("locationId") long locationId,
                                          @Param("roleCode") String roleCode,

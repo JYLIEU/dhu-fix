@@ -30,9 +30,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 并发自动派单：同一工单同一版本只允许被分配一次。
  * 行锁 + version 条件更新 + 容量计数三者叠加，落败方必须得到 409 或 CONFLICT。
  */
-@SpringBootTest(properties = "dhu-fix.m4.scheduling.enabled=false")
+@SpringBootTest(properties = {
+        "dhu-fix.m4.scheduling.enabled=false",
+        "spring.datasource.url=jdbc:h2:mem:assignment_${random.uuid};MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=10000"
+})
 @ActiveProfiles("test")
-@Sql(scripts = "classpath:schema-m4-h2.sql", executionPhase = Sql.ExecutionPhase.BEFORE_TEST_CLASS)
+@Sql(scripts = "classpath:assignment-directory-h2.sql", executionPhase = Sql.ExecutionPhase.BEFORE_TEST_CLASS)
 class ConcurrentAssignmentIT {
 
     private static final Actor SYSTEM = new Actor(null, Set.of("SYS_ADMIN"), true);
@@ -55,6 +58,8 @@ class ConcurrentAssignmentIT {
         jdbcTemplate.update("DELETE FROM order_flow");
         jdbcTemplate.update("DELETE FROM repair_order");
         jdbcTemplate.update("DELETE FROM dispatch_config");
+        jdbcTemplate.update("DELETE FROM worker_area");
+        jdbcTemplate.update("DELETE FROM worker_skill");
         jdbcTemplate.update("DELETE FROM worker_profile");
 
         jdbcTemplate.update("INSERT INTO dispatch_config (strategy) VALUES ('WEIGHTED')");
@@ -66,6 +71,15 @@ class ConcurrentAssignmentIT {
         jdbcTemplate.update("""
                 INSERT INTO worker_profile (user_id, on_duty, category_id, location_id, capacity, active_count, proficiency)
                 VALUES (102, TRUE, 1, 1, 5, 0, 95)
+                """);
+        // Profile IDs are generated afresh for each test and differ from account IDs.
+        jdbcTemplate.update("""
+                INSERT INTO worker_skill (worker_id, category_id, proficiency)
+                SELECT id, category_id, proficiency FROM worker_profile
+                """);
+        jdbcTemplate.update("""
+                INSERT INTO worker_area (worker_id, location_id)
+                SELECT id, location_id FROM worker_profile
                 """);
 
         jdbcTemplate.update("""
