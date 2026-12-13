@@ -40,6 +40,18 @@
         LEFT JOIN campus_location base ON base.id = worker.base_location_id
         LEFT JOIN campus_location base_campus ON base_campus.id = base.parent_id
     </sql>
+    <select id="selectUserIdByWorkerId" resultType="java.lang.Long" useCache="false">
+        SELECT user_id FROM worker_profile WHERE id = #{workerId} AND user_id > 0
+    </select>
+
+    <!-- Identity remains valid off duty. Reservation checks duty, skill, area and capacity. -->
+    <select id="selectWorkerIdForAccount" resultType="java.lang.Long" useCache="false">
+        SELECT w.id FROM worker_profile w
+        JOIN sys_user u ON u.id = w.user_id
+        JOIN sys_user_role ur ON ur.user_id = u.id
+        JOIN sys_role r ON r.id = ur.role_id
+        WHERE w.user_id = #{userId} AND u.status = 'ENABLED' AND r.role_code = #{roleCode}
+    </select>
     <sql id="EligibilityConditions">
         account.status = 'ENABLED'
         AND worker.on_duty = TRUE

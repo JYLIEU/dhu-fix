@@ -11,6 +11,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.util.List;
+import java.util.OptionalLong;
 
 @Service
 public class WorkerDirectoryServiceImpl implements WorkerDirectoryService {
@@ -24,6 +25,13 @@ public class WorkerDirectoryServiceImpl implements WorkerDirectoryService {
     public WorkerDirectoryServiceImpl(WorkerProfileMapper mapper, Clock clock) {
         this.mapper = mapper;
         this.clock = clock;
+    }
+
+    @Override
+    public OptionalLong findUserIdByWorkerId(long workerId) {
+        if (workerId <= 0) return OptionalLong.empty();
+        Long userId = mapper.selectUserIdByWorkerId(workerId);
+        return userId == null ? OptionalLong.empty() : OptionalLong.of(userId);
     }
 
     @Override

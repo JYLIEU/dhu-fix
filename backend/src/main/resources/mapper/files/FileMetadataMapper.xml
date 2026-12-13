@@ -7,14 +7,35 @@
         <result property="objectKey" column="object_key"/>
         <result property="mediaType" column="media_type"/>
         <result property="bindingState" column="binding_state"/>
+        <result property="boundOrderId" column="bound_order_id"/>
+        <result property="size" column="size"/>
         <result property="expiresAt" column="expires_at"/>
         <result property="createdAt" column="created_at"/>
         <result property="updatedAt" column="updated_at"/>
     </resultMap>
-    <select id="findById" resultMap="metadata">
-        SELECT id,owner_id,object_key,media_type,size,binding_state,expires_at,created_at,updated_at
+    <sql id="byId">
+        SELECT id,owner_id,object_key,media_type,size,binding_state,bound_order_id,expires_at,created_at,updated_at
         FROM file_metadata WHERE id=#{id}
+    </sql>
+    <select id="findById" resultMap="metadata" useCache="false">
+        <include refid="byId"/>
     </select>
+    <select id="lockById" resultMap="metadata" useCache="false" flushCache="true">
+        <include refid="byId"/> FOR UPDATE
+    </select>
+    <update id="bindIfLive">
+        UPDATE file_metadata SET binding_state='BOUND', bound_order_id=#{orderId}, updated_at=#{now}
+        WHERE id=#{id} AND owner_id=#{owner} AND binding_state='UNBOUND'
+          AND bound_order_id IS NULL AND expires_at &gt; #{now}
+    </update>
+    <select id="expiredIds" resultType="long" useCache="false">
+        SELECT id FROM file_metadata WHERE binding_state='UNBOUND' AND bound_order_id IS NULL
+          AND expires_at &lt;= #{now} AND id &gt; #{afterId} ORDER BY id LIMIT 100
+    </select>
+    <delete id="deleteExpired">
+        DELETE FROM file_metadata WHERE id=#{id} AND binding_state='UNBOUND'
+          AND bound_order_id IS NULL AND expires_at &lt;= #{now}
+    </delete>
     <insert id="insert" useGeneratedKeys="true" keyProperty="id">
         INSERT INTO file_metadata
             (owner_id, object_key, media_type, size, binding_state, expires_at, created_at, updated_at)
