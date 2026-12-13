@@ -4,6 +4,7 @@ import com.dhu.fix.common.contract.Actor;
 import com.dhu.fix.common.contract.OrderSnapshot;
 import com.dhu.fix.modules.workorder.dto.OrderQuery;
 import com.dhu.fix.common.result.PageResult;
+import com.dhu.fix.modules.workorder.vo.OrderAttachmentView;
 import com.dhu.fix.modules.workorder.vo.OrderDuplicateView;
 import com.dhu.fix.modules.workorder.vo.OrderFlowView;
 import com.dhu.fix.modules.workorder.vo.OrderView;
@@ -26,6 +27,11 @@ public interface WorkOrderQueryService {
     OrderView getDetail(long orderId, Actor actor);
 
     PageResult<OrderFlowView> listFlows(long orderId, Integer page, Integer size, Actor actor);
+
+    /**
+     * 查询工单附件列表，可见性与工单详情一致；无权访问按 404 处理。
+     */
+    List<OrderAttachmentView> listAttachments(long orderId, Actor actor);
 
     /**
      * 在同类别、同位置的未终结工单中查找相似标题，返回公开字段和相似度。

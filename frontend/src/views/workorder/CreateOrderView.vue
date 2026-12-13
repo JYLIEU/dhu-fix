@@ -1,15 +1,18 @@
 <script setup lang="ts">
 import { reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
+import { ElMessage, type FormInstance, type FormRules, type UploadRequestOptions } from 'element-plus'
 import { createOrder, findDuplicateOrders, type OrderDuplicateView } from '@/api/orders'
+import { imageSelectionError, uploadImage } from '@/api/files'
 import { formatTime, statusText } from '@/utils/m2Formatters'
 
 const router = useRouter()
 const formRef = ref<FormInstance>()
 const submitting = ref(false)
+const uploading = ref(false)
 const checkingDuplicates = ref(false)
 const duplicates = ref<OrderDuplicateView[]>([])
+const uploadedFiles = ref<{ fileId: number; name: string }[]>([])
 
 function newRequestKey() {
   return globalThis.crypto?.randomUUID?.() ?? `req-${Date.now()}-${Math.random().toString(16).slice(2)}`
@@ -21,7 +24,6 @@ const form = reactive({
   categoryId: 1,
   locationId: 1,
   priority: 'NORMAL',
-  fileIdsText: '',
   requestKey: newRequestKey()
 })
 
@@ -46,14 +48,33 @@ async function checkDuplicates() {
   }
 }
 
+async function handleUpload(options: UploadRequestOptions) {
+  const file = options.file as File
+  const error = imageSelectionError(file)
+  if (error) {
+    ElMessage.warning(error)
+    throw new Error(error)
+  }
+  uploading.value = true
+  try {
+    const info = await uploadImage(file)
+    uploadedFiles.value.push({ fileId: info.fileId, name: file.name })
+    options.onSuccess(info)
+    ElMessage.success(`已上传：${file.name}`)
+  } finally {
+    uploading.value = false
+  }
+}
+
+function removeUploaded(index: number) {
+  uploadedFiles.value.splice(index, 1)
+}
+
 async function submit() {
   await formRef.value?.validate()
   submitting.value = true
   try {
-    const fileIds = form.fileIdsText
-      .split(',')
-      .map((item) => Number(item.trim()))
-      .filter((item) => Number.isInteger(item) && item > 0)
+    const fileIds = uploadedFiles.value.map((item) => item.fileId)
     const snapshot = await createOrder({
       title: form.title,
       description: form.description || undefined,
@@ -72,7 +93,7 @@ async function submit() {
 
 function resetForm() {
   formRef.value?.resetFields()
-  form.fileIdsText = ''
+  uploadedFiles.value = []
   form.requestKey = newRequestKey()
 }
 </script>
@@ -109,8 +130,26 @@ function resetForm() {
       <el-form-item label="故障描述">
         <el-input v-model="form.description" type="textarea" :rows="5" maxlength="5000" show-word-limit placeholder="请描述故障现象、发生时间和影响范围" />
       </el-form-item>
-      <el-form-item label="附件文件ID">
-        <el-input v-model="form.fileIdsText" placeholder="可选，多个文件ID用英文逗号分隔；M1 上传组件接入后替换" />
+      <el-form-item label="附件">
+        <div class="attachment-field">
+          <el-upload
+            :show-file-list="false"
+            :http-request="handleUpload"
+            :disabled="uploading"
+            accept="image/jpeg,image/png"
+          >
+            <el-button :loading="uploading">上传图片</el-button>
+          </el-upload>
+          <span class="field-hint">仅支持 JPEG/PNG，单张不超过 5 MiB</span>
+        </div>
+        <div v-if="uploadedFiles.length" class="uploaded-list">
+          <el-tag
+            v-for="(item, index) in uploadedFiles"
+            :key="item.fileId"
+            closable
+            @close="removeUploaded(index)"
+          >{{ item.name }}（#{{ item.fileId }}）</el-tag>
+        </div>
       </el-form-item>
       <el-form-item label="幂等键">
         <el-input v-model="form.requestKey" disabled>
@@ -158,5 +197,17 @@ function resetForm() {
 
 .field-hint {
   margin-left: 12px;
+}
+
+.attachment-field {
+  display: flex;
+  align-items: center;
+}
+
+.uploaded-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
 }
 </style>

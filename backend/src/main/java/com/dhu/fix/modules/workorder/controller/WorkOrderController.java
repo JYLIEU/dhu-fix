@@ -19,6 +19,7 @@ import com.dhu.fix.modules.workorder.dto.ReviewOrderDTO;
 import com.dhu.fix.modules.workorder.service.CampusBackfillResult;
 import com.dhu.fix.modules.workorder.service.CampusBackfillService;
 import com.dhu.fix.modules.workorder.service.WorkOrderCommandService;
+import com.dhu.fix.modules.workorder.vo.OrderAttachmentView;
 import com.dhu.fix.modules.workorder.vo.OrderDuplicateView;
 import com.dhu.fix.modules.workorder.vo.OrderFlowView;
 import com.dhu.fix.modules.workorder.vo.OrderView;
@@ -89,6 +90,14 @@ public class WorkOrderController {
                                                         @RequestParam(required = false) Integer page,
                                                         @RequestParam(required = false) Integer size) {
         return ApiResponse.success(queryService.listFlows(id, page, size, actorAccessor.requireActor()));
+    }
+
+    /**
+     * 工单附件列表。只返回业务关联元数据，文件内容由 M1 私有读取接口按同一授权实时校验。
+     */
+    @GetMapping("/orders/{id}/attachments")
+    public ApiResponse<List<OrderAttachmentView>> attachments(@PathVariable long id) {
+        return ApiResponse.success(queryService.listAttachments(id, actorAccessor.requireActor()));
     }
 
     @PostMapping("/orders/{id}/review")
