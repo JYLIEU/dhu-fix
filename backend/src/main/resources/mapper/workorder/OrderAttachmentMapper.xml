@@ -31,4 +31,11 @@
         WHERE order_id = #{orderId}
         ORDER BY repair_round ASC, id ASC
     </select>
+
+    <select id="selectByFileId" resultMap="OrderAttachmentMap">
+        SELECT id, order_id, file_id, repair_round, type, created_at
+        FROM order_attachment
+        WHERE file_id = #{fileId}
+        ORDER BY id ASC
+    </select>
 </mapper>

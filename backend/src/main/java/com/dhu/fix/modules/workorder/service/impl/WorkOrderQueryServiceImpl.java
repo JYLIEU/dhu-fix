@@ -11,9 +11,11 @@ import com.dhu.fix.modules.dispatch.spi.WorkerDirectoryPort;
 import com.dhu.fix.modules.workorder.contracts.WorkOrderQueryService;
 import com.dhu.fix.modules.workorder.dto.OrderQuery;
 import com.dhu.fix.modules.workorder.entity.RepairOrder;
+import com.dhu.fix.modules.workorder.mapper.OrderAttachmentMapper;
 import com.dhu.fix.modules.workorder.mapper.OrderFlowMapper;
 import com.dhu.fix.modules.workorder.mapper.RepairOrderMapper;
 import com.dhu.fix.modules.workorder.service.OrderStateWriter;
+import com.dhu.fix.modules.workorder.vo.OrderAttachmentView;
 import com.dhu.fix.modules.workorder.vo.OrderDuplicateView;
 import com.dhu.fix.modules.workorder.vo.OrderFlowView;
 import com.dhu.fix.modules.workorder.vo.OrderView;
@@ -34,13 +36,16 @@ public class WorkOrderQueryServiceImpl implements WorkOrderQueryService {
 
     private final RepairOrderMapper repairOrderMapper;
     private final OrderFlowMapper orderFlowMapper;
+    private final OrderAttachmentMapper orderAttachmentMapper;
     private final WorkerDirectoryPort workerDirectoryPort;
 
     public WorkOrderQueryServiceImpl(RepairOrderMapper repairOrderMapper,
                                      OrderFlowMapper orderFlowMapper,
+                                     OrderAttachmentMapper orderAttachmentMapper,
                                      WorkerDirectoryPort workerDirectoryPort) {
         this.repairOrderMapper = repairOrderMapper;
         this.orderFlowMapper = orderFlowMapper;
+        this.orderAttachmentMapper = orderAttachmentMapper;
         this.workerDirectoryPort = workerDirectoryPort;
     }
 
@@ -96,6 +101,20 @@ public class WorkOrderQueryServiceImpl implements WorkOrderQueryService {
                 ? List.of()
                 : orderFlowMapper.selectByOrderId(orderId, pq.offset(), pq.size());
         return PageResult.of(records, total, pq.page(), pq.size());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<OrderAttachmentView> listAttachments(long orderId, Actor actor) {
+        RepairOrder order = repairOrderMapper.selectById(orderId);
+        if (order == null || !canSee(order, actor)) {
+            throw new BusinessException(404, "工单不存在或无权访问");
+        }
+        return orderAttachmentMapper.selectByOrderId(orderId).stream()
+                .map(attachment -> new OrderAttachmentView(attachment.getId(), attachment.getOrderId(),
+                        attachment.getFileId(), attachment.getRepairRound(), attachment.getType(),
+                        attachment.getCreatedAt()))
+                .toList();
     }
 
     @Override

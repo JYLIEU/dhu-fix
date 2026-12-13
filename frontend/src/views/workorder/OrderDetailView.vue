@@ -1,15 +1,18 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   cancelOrder,
   getOrder,
+  listOrderAttachments,
   listOrderFlows,
   resubmitOrder,
+  type OrderAttachmentView,
   type OrderFlowView,
   type OrderView
 } from '@/api/orders'
+import { downloadFileContent } from '@/api/files'
 import { listDispatchRecords, redispatchAfterRework, transferOrder, type DispatchRecordView } from '@/api/dispatch'
 import QualityActionPanel from '@/views/quality/QualityActionPanel.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -32,11 +35,26 @@ const transferReason = ref('')
 const records = ref<DispatchRecordView[]>([])
 const recordsLoading = ref(false)
 const reworkDispatchLoading = ref(false)
+const attachments = ref<OrderAttachmentView[]>([])
+const attachmentsLoading = ref(false)
+const previewingFileId = ref<number>()
+const previewVisible = ref(false)
+const previewUrl = ref('')
 const currentUserId = computed(() => authStore.currentUser?.userId ?? 0)
 const currentUserRoles = computed(() => authStore.currentUser?.roles ?? [])
 const isAdmin = computed(() =>
   currentUserRoles.value.some((role: string) => role === 'LOGISTICS_ADMIN' || role === 'SYS_ADMIN')
 )
+const ATTACHMENT_TYPE_TEXT: Record<string, string> = {
+  REPORT: '报修附件',
+  REPAIR_BEFORE: '维修前',
+  REPAIR_AFTER: '维修后',
+  RESULT: '维修结果'
+}
+
+function attachmentTypeText(type: string) {
+  return ATTACHMENT_TYPE_TEXT[type] ?? type
+}
 
 async function loadRecords() {
   if (!isAdmin.value) return
@@ -70,8 +88,55 @@ async function loadFlows() {
   }
 }
 
+async function loadAttachments() {
+  attachmentsLoading.value = true
+  try {
+    attachments.value = await listOrderAttachments(orderId.value)
+  } catch {
+    attachments.value = []
+  } finally {
+    attachmentsLoading.value = false
+  }
+}
+
+async function previewAttachment(attachment: OrderAttachmentView) {
+  previewingFileId.value = attachment.fileId
+  previewVisible.value = true
+  try {
+    const blob = await downloadFileContent(attachment.fileId)
+    revokePreview()
+    previewUrl.value = URL.createObjectURL(blob)
+  } finally {
+    previewingFileId.value = undefined
+  }
+}
+
+async function downloadAttachment(attachment: OrderAttachmentView) {
+  previewingFileId.value = attachment.fileId
+  try {
+    const blob = await downloadFileContent(attachment.fileId)
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `order-${attachment.orderId}-${attachment.type}-${attachment.fileId}`
+    link.click()
+    URL.revokeObjectURL(url)
+  } finally {
+    previewingFileId.value = undefined
+  }
+}
+
+function revokePreview() {
+  if (previewUrl.value) {
+    URL.revokeObjectURL(previewUrl.value)
+    previewUrl.value = ''
+  }
+}
+
+onBeforeUnmount(revokePreview)
+
 async function refresh() {
-  await Promise.all([loadOrder(), loadFlows(), loadRecords()])
+  await Promise.all([loadOrder(), loadFlows(), loadAttachments(), loadRecords()])
 }
 
 async function cancel() {
@@ -182,6 +247,30 @@ onMounted(refresh)
       </div>
     </el-card>
 
+    <el-card shadow="never">
+      <template #header><span>附件</span></template>
+      <el-table v-loading="attachmentsLoading" :data="attachments" size="small" empty-text="暂无附件">
+        <el-table-column prop="fileId" label="文件ID" width="100" />
+        <el-table-column label="类型" width="120">
+          <template #default="{ row }">{{ attachmentTypeText(row.type) }}</template>
+        </el-table-column>
+        <el-table-column prop="repairRound" label="轮次" width="90" />
+        <el-table-column label="上传时间" width="170">
+          <template #default="{ row }">{{ formatTime(row.createdAt) }}</template>
+        </el-table-column>
+        <el-table-column label="操作" min-width="160">
+          <template #default="{ row }">
+            <el-button link type="primary" :loading="previewingFileId === row.fileId" @click="previewAttachment(row)">
+              预览
+            </el-button>
+            <el-button link type="primary" :loading="previewingFileId === row.fileId" @click="downloadAttachment(row)">
+              下载
+            </el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+    </el-card>
+
     <QualityActionPanel
       v-if="order"
       :order-id="order.id"
@@ -257,6 +346,17 @@ onMounted(refresh)
       />
     </el-card>
 
+    <el-dialog
+      v-model="previewVisible"
+      title="附件预览"
+      width="720px"
+      @closed="revokePreview"
+    >
+      <div v-loading="!!previewingFileId" class="preview-box">
+        <img v-if="previewUrl" :src="previewUrl" class="preview-image" alt="附件预览" />
+      </div>
+    </el-dialog>
+
     <el-dialog v-model="transferVisible" title="管理员转派" width="480px">
       <el-form label-width="120px">
         <el-form-item label="目标维修人员ID" required>
@@ -325,5 +425,17 @@ onMounted(refresh)
 .pager {
   margin-top: 16px;
   justify-content: flex-end;
+}
+
+.preview-box {
+  display: flex;
+  justify-content: center;
+  min-height: 120px;
+}
+
+.preview-image {
+  max-width: 100%;
+  max-height: 60vh;
+  object-fit: contain;
 }
 </style>

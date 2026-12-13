@@ -52,6 +52,15 @@ export interface OrderFlowView {
   reason?: string
 }
 
+export interface OrderAttachmentView {
+  id: number
+  orderId: number
+  fileId: number
+  repairRound: number
+  type: string
+  createdAt: string
+}
+
 export interface OrderQuery {
   status?: string
   priority?: string
@@ -109,6 +118,10 @@ export function getOrder(orderId: number) {
 
 export function listOrderFlows(orderId: number, params?: { page?: number; size?: number }) {
   return request<PageResult<OrderFlowView>>({ url: `/orders/${orderId}/flows`, method: 'get', params })
+}
+
+export function listOrderAttachments(orderId: number) {
+  return request<OrderAttachmentView[]>({ url: `/orders/${orderId}/attachments`, method: 'get' })
 }
 
 export function reviewOrder(orderId: number, expectedVersion: number, decision: ReviewDecision, reason?: string) {

@@ -17,3 +17,13 @@ export function uploadImage(file: File): Promise<FileInfo> {
   data.append('file', file)
   return request<FileInfo>({ url: '/files/upload', method: 'post', data, errorMessageByStatus: { 404: UPLOAD_UNAVAILABLE_MESSAGE } })
 }
+
+/** 私有文件内容。接口使用 JWT 鉴权，必须通过 axios 以 blob 形式读取，不能直接作为 img.src。 */
+export function downloadFileContent(fileId: number): Promise<Blob> {
+  return request<Blob>({
+    url: `/files/${fileId}/content`,
+    method: 'get',
+    responseType: 'blob',
+    errorMessageByStatus: { 404: '附件不存在或无权访问', 403: '无权访问该附件' }
+  })
+}
