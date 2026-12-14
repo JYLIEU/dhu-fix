@@ -45,6 +45,7 @@ public class AcceptanceServiceImpl implements AcceptanceService {
     private final ObjectProvider<FileStorageService> fileStorageServiceProvider;
     private final RepairAcceptanceMapper acceptanceMapper;
     private final Clock clock;
+    private final QualityOrderAccessGuard accessGuard;
 
     public AcceptanceServiceImpl(ObjectProvider<WorkOrderLifecycleGateway> lifecycleGatewayProvider,
                                  ObjectProvider<WorkOrderService> workOrderServiceProvider,
@@ -53,7 +54,20 @@ public class AcceptanceServiceImpl implements AcceptanceService {
                                  RepairAcceptanceMapper acceptanceMapper,
                                  Clock clock) {
         this(lifecycleGatewayProvider, workOrderServiceProvider, directoryGatewayProvider,
-                notificationServiceProvider, null, null, acceptanceMapper, clock);
+                notificationServiceProvider, null, null, acceptanceMapper, clock, null);
+    }
+
+    public AcceptanceServiceImpl(ObjectProvider<WorkOrderLifecycleGateway> lifecycleGatewayProvider,
+                                 ObjectProvider<WorkOrderService> workOrderServiceProvider,
+                                 ObjectProvider<IdentityDirectoryGateway> directoryGatewayProvider,
+                                 ObjectProvider<NotificationService> notificationServiceProvider,
+                                 ObjectProvider<MaintenanceQueryService> maintenanceQueryServiceProvider,
+                                 ObjectProvider<FileStorageService> fileStorageServiceProvider,
+                                 RepairAcceptanceMapper acceptanceMapper,
+                                 Clock clock) {
+        this(lifecycleGatewayProvider, workOrderServiceProvider, directoryGatewayProvider,
+                notificationServiceProvider, maintenanceQueryServiceProvider, fileStorageServiceProvider,
+                acceptanceMapper, clock, null);
     }
 
     @Autowired
@@ -64,7 +78,8 @@ public class AcceptanceServiceImpl implements AcceptanceService {
                                  ObjectProvider<MaintenanceQueryService> maintenanceQueryServiceProvider,
                                  ObjectProvider<FileStorageService> fileStorageServiceProvider,
                                  RepairAcceptanceMapper acceptanceMapper,
-                                 Clock clock) {
+                                 Clock clock,
+                                 QualityOrderAccessGuard accessGuard) {
         this.lifecycleGatewayProvider = lifecycleGatewayProvider;
         this.workOrderServiceProvider = workOrderServiceProvider;
         this.directoryGatewayProvider = directoryGatewayProvider;
@@ -73,6 +88,9 @@ public class AcceptanceServiceImpl implements AcceptanceService {
         this.fileStorageServiceProvider = fileStorageServiceProvider;
         this.acceptanceMapper = acceptanceMapper;
         this.clock = clock;
+        this.accessGuard = accessGuard != null
+                ? accessGuard
+                : new QualityOrderAccessGuard(lifecycleGatewayProvider, directoryGatewayProvider, null);
     }
 
     @Override
@@ -153,14 +171,7 @@ public class AcceptanceServiceImpl implements AcceptanceService {
 
     @Override
     public List<AcceptanceRecordVO> listAcceptances(long orderId, Actor actor) {
-        if (actor == null || actor.userId() == null) {
-            throw new BusinessException(401, "未登录");
-        }
-        WorkOrderLifecycleGateway lifecycle = lifecycleGatewayProvider.getIfAvailable();
-        if (lifecycle == null) {
-            throw new BusinessException(503, "M2 工单查询服务尚未接入");
-        }
-        lifecycle.requireVisible(orderId, actor);
+        accessGuard.requireAccess(orderId, actor);
         return acceptanceMapper.selectByOrderIdOrderByRoundAsc(orderId)
                 .stream()
                 .map(AcceptanceRecordVO::from)
@@ -169,9 +180,7 @@ public class AcceptanceServiceImpl implements AcceptanceService {
 
     @Override
     public List<RepairRecordView> listRepairRecords(long orderId, Actor actor) {
-        if (actor == null || actor.userId() == null) {
-            throw new BusinessException(401, "未登录");
-        }
+        accessGuard.requireAccess(orderId, actor);
         MaintenanceQueryService maintenanceQuery = maintenanceQueryServiceProvider == null
                 ? null
                 : maintenanceQueryServiceProvider.getIfAvailable();
@@ -183,14 +192,7 @@ public class AcceptanceServiceImpl implements AcceptanceService {
 
     @Override
     public List<QualityAttachmentVO> listOrderAttachments(long orderId, Actor actor) {
-        if (actor == null || actor.userId() == null) {
-            throw new BusinessException(401, "未登录");
-        }
-        WorkOrderLifecycleGateway lifecycle = lifecycleGatewayProvider.getIfAvailable();
-        if (lifecycle == null) {
-            throw new BusinessException(503, "M2 工单查询服务尚未接入");
-        }
-        lifecycle.requireVisible(orderId, actor);
+        accessGuard.requireAccess(orderId, actor);
 
         FileStorageService fileStorage = fileStorageServiceProvider == null
                 ? null

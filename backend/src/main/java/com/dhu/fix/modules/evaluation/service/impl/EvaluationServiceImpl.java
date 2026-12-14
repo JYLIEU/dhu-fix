@@ -11,6 +11,7 @@ import com.dhu.fix.modules.evaluation.service.EvaluationService;
 import com.dhu.fix.modules.evaluation.spi.WorkOrderLifecycleGateway;
 import com.dhu.fix.modules.evaluation.vo.EvaluationVO;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,13 +26,25 @@ public class EvaluationServiceImpl implements EvaluationService {
     private final ObjectProvider<WorkOrderLifecycleGateway> lifecycleGatewayProvider;
     private final RepairEvaluationMapper evaluationMapper;
     private final Clock clock;
+    private final QualityOrderAccessGuard accessGuard;
 
     public EvaluationServiceImpl(ObjectProvider<WorkOrderLifecycleGateway> lifecycleGatewayProvider,
                                  RepairEvaluationMapper evaluationMapper,
                                  Clock clock) {
+        this(lifecycleGatewayProvider, evaluationMapper, clock, null);
+    }
+
+    @Autowired
+    public EvaluationServiceImpl(ObjectProvider<WorkOrderLifecycleGateway> lifecycleGatewayProvider,
+                                 RepairEvaluationMapper evaluationMapper,
+                                 Clock clock,
+                                 QualityOrderAccessGuard accessGuard) {
         this.lifecycleGatewayProvider = lifecycleGatewayProvider;
         this.evaluationMapper = evaluationMapper;
         this.clock = clock;
+        this.accessGuard = accessGuard != null
+                ? accessGuard
+                : new QualityOrderAccessGuard(lifecycleGatewayProvider, null, null);
     }
 
     @Override
@@ -77,14 +90,7 @@ public class EvaluationServiceImpl implements EvaluationService {
 
     @Override
     public EvaluationVO getEvaluation(long orderId, Actor actor) {
-        if (actor == null || actor.userId() == null) {
-            throw new BusinessException(401, "未登录");
-        }
-        WorkOrderLifecycleGateway lifecycle = lifecycleGatewayProvider.getIfAvailable();
-        if (lifecycle == null) {
-            throw new BusinessException(503, "M2 工单查询服务尚未接入");
-        }
-        lifecycle.requireVisible(orderId, actor);
+        accessGuard.requireAccess(orderId, actor);
         RepairEvaluation entity = evaluationMapper.selectByOrderId(orderId);
         return entity == null ? null : EvaluationVO.from(entity);
     }

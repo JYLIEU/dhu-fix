@@ -2,6 +2,7 @@ package com.dhu.fix.modules;
 
 import com.dhu.fix.common.actor.ActorAccessor;
 import com.dhu.fix.common.contract.Actor;
+import com.dhu.fix.common.contract.OrderSnapshot;
 import com.dhu.fix.common.contract.RoleCodes;
 import com.dhu.fix.common.exception.BusinessException;
 import com.dhu.fix.common.exception.GlobalExceptionHandler;
@@ -376,7 +377,9 @@ class M4ContractsAndWebMvcTest {
         ));
         when(acceptanceService.listOrderAttachments(eq(15L), any())).thenReturn(List.of(
                 new QualityAttachmentVO(1L, 15L, 501L, 1, "REPAIR_BEFORE",
-                        Instant.parse("2026-12-10T06:10:00Z"), null, "BLOCKED_503", "工单附件授权服务尚未接入")
+                        Instant.parse("2026-12-10T06:10:00Z"), null, "BLOCKED_503", "工单附件授权服务尚未接入"),
+                new QualityAttachmentVO(2L, 15L, 502L, 1, "REPAIR_AFTER",
+                        Instant.parse("2026-12-10T06:50:00Z"), "/api/files/502/content", "READY", null)
         ));
 
         mockMvc.perform(get("/api/orders/15/repair-records"))
@@ -387,11 +390,16 @@ class M4ContractsAndWebMvcTest {
         mockMvc.perform(get("/api/orders/15/quality-attachments"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[0].accessStatus").value("BLOCKED_503"))
-                .andExpect(jsonPath("$.data[0].accessUrl").doesNotExist());
+                .andExpect(jsonPath("$.data[0].accessUrl").doesNotExist())
+                .andExpect(jsonPath("$.data[1].accessStatus").value("READY"))
+                .andExpect(jsonPath("$.data[1].accessUrl").value("/api/files/502/content"));
 
         ObjectProvider<WorkOrderLifecycleGateway> lifecycleProvider = mock(ObjectProvider.class);
         WorkOrderLifecycleGateway lifecycle = mock(WorkOrderLifecycleGateway.class);
         when(lifecycleProvider.getIfAvailable()).thenReturn(lifecycle);
+        when(lifecycle.requireVisible(eq(15L), any())).thenReturn(new OrderSnapshot(
+                15L, 101L, 1001L, 1L, 1L, "NORMAL", "TO_ACCEPT", 1L, 1, null
+        ));
         ObjectProvider<FileStorageService> fileStorageProvider = mock(ObjectProvider.class);
         FileStorageService fileStorage = mock(FileStorageService.class);
         when(fileStorageProvider.getIfAvailable()).thenReturn(fileStorage);
@@ -414,19 +422,37 @@ class M4ContractsAndWebMvcTest {
         r2.setType("REPAIR_AFTER");
         r2.setCreatedAt(Instant.parse("2026-12-10T06:50:00Z"));
 
-        when(mapper.selectOrderAttachmentsByOrderId(15L)).thenReturn(List.of(r1, r2));
+        OrderAttachmentRow r3 = new OrderAttachmentRow();
+        r3.setId(3L);
+        r3.setOrderId(15L);
+        r3.setFileId(503L);
+        r3.setRepairRound(2);
+        r3.setType("RESULT");
+        r3.setCreatedAt(Instant.parse("2026-12-10T07:10:00Z"));
+
+        when(mapper.selectOrderAttachmentsByOrderId(15L)).thenReturn(List.of(r1, r2, r3));
         when(fileStorage.accessUrl(eq(501L), any())).thenThrow(new BusinessException(503, "工单附件授权服务尚未接入"));
-        when(fileStorage.accessUrl(eq(502L), any())).thenReturn("https://files.local/signed/502");
+        when(fileStorage.accessUrl(eq(502L), any())).thenReturn("/api/files/502/content");
+        when(fileStorage.accessUrl(eq(503L), any())).thenThrow(new IllegalStateException("storage IO error"));
 
         AcceptanceServiceImpl impl = new AcceptanceServiceImpl(
                 lifecycleProvider, mock(ObjectProvider.class), mock(ObjectProvider.class),
                 mock(ObjectProvider.class), maintenanceProvider, fileStorageProvider, mapper, FIXED_CLOCK
         );
         List<QualityAttachmentVO> attachments = impl.listOrderAttachments(15L, new Actor(101L, Set.of(RoleCodes.REPORTER), false));
-        assertThat(attachments).hasSize(2);
+        assertThat(attachments).hasSize(3);
         assertThat(attachments.get(0).accessStatus()).isEqualTo("BLOCKED_503");
         assertThat(attachments.get(0).accessUrl()).isNull();
         assertThat(attachments.get(1).accessStatus()).isEqualTo("READY");
-        assertThat(attachments.get(1).accessUrl()).isEqualTo("https://files.local/signed/502");
+        assertThat(attachments.get(1).accessUrl()).isEqualTo("/api/files/502/content");
+        assertThat(attachments.get(2).accessStatus()).isEqualTo("UNAVAILABLE");
+        assertThat(attachments.get(2).accessUrl()).isNull();
+
+        when(fileStorageProvider.getIfAvailable()).thenReturn(null);
+        List<QualityAttachmentVO> degraded = impl.listOrderAttachments(15L, new Actor(101L, Set.of(RoleCodes.REPORTER), false));
+        assertThat(degraded).allSatisfy(att -> {
+            assertThat(att.accessStatus()).isEqualTo("UNAVAILABLE");
+            assertThat(att.accessUrl()).isNull();
+        });
     }
 }

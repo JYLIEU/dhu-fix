@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
   getEvaluation,
@@ -12,6 +12,7 @@ import {
   type RepairRecordView
 } from '@/api/evaluation'
 import { urgeOrder } from '@/api/notification'
+import { useQualityAttachments } from '@/composables/useQualityAttachments'
 import {
   canReporterEvaluate,
   canReporterInspect,
@@ -58,6 +59,31 @@ const evaluationError = ref<string | null>(null)
 const evaluationLoaded = ref(false)
 let loadSeq = 0
 
+const {
+  getAttachmentState,
+  isDownloading,
+  previewVisible,
+  previewAttachment,
+  previewUrl,
+  previewLoading,
+  previewError,
+  syncAttachments,
+  retryAttachment,
+  openPreview,
+  retryPreview,
+  closePreview,
+  downloadAttachment,
+  reset: resetAttachments,
+  dispose: disposeAttachments
+} = useQualityAttachments()
+
+const previewTitle = computed(() => {
+  const att = previewAttachment.value
+  if (!att) return '现场附件预览'
+  const label = ATTACHMENT_TYPE_LABELS[att.type] ?? att.type
+  return `第 ${att.repairRound} 轮 · ${label}（文件 #${att.fileId}）`
+})
+
 const statusMeta = computed(() => formatOrderStatus(props.status))
 
 const isReporterOwner = computed(() => props.reporterId === props.currentUserId)
@@ -96,14 +122,10 @@ const groupedRounds = computed(() => {
     .map((round) => {
       const record = repairRecords.value.find((r) => r.repairRound === round) ?? null
       const roundAttachments = attachments.value.filter((a) => a.repairRound === round)
-      const readyUrls = roundAttachments
-        .filter((a) => a.accessStatus === 'READY' && Boolean(a.accessUrl))
-        .map((a) => a.accessUrl as string)
       return {
         round,
         record,
-        attachments: roundAttachments,
-        readyUrls
+        attachments: roundAttachments
       }
     })
 })
@@ -164,9 +186,11 @@ async function loadQualityData() {
 
     if (attResult.status === 'fulfilled') {
       attachments.value = attResult.value
+      void syncAttachments(props.orderId, attResult.value)
     } else {
       attachments.value = []
       attachmentsError.value = '附件授权信息加载失败，请重试'
+      resetAttachments()
     }
 
     if (evalResult.status === 'fulfilled') {
@@ -217,10 +241,12 @@ function onConflictRefresh() {
 }
 
 onMounted(loadQualityData)
+onBeforeUnmount(disposeAttachments)
 watch(
   () => props.orderId,
   () => {
     urgeCooldown.value = false
+    resetAttachments()
   }
 )
 watch(() => [props.orderId, props.status, props.version], loadQualityData)
@@ -368,20 +394,37 @@ watch(() => [props.orderId, props.status, props.version], loadQualityData)
                   <span class="file-id">文件 #{{ att.fileId }}</span>
                 </div>
 
-                <el-image
-                  v-if="att.accessStatus === 'READY' && att.accessUrl"
-                  :src="att.accessUrl"
-                  :preview-src-list="item.readyUrls"
-                  fit="cover"
-                  class="attachment-thumb"
-                >
-                  <template #placeholder>
-                    <div class="attachment-state">加载中...</div>
-                  </template>
-                  <template #error>
-                    <div class="attachment-state error">图片加载失败</div>
-                  </template>
-                </el-image>
+                <template v-if="att.accessStatus === 'READY'">
+                  <div class="attachment-preview-box">
+                    <img
+                      v-if="getAttachmentState(att.id).status === 'loaded' && getAttachmentState(att.id).blobUrl"
+                      :src="getAttachmentState(att.id).blobUrl!"
+                      :alt="`${ATTACHMENT_TYPE_LABELS[att.type] ?? att.type} #${att.fileId}`"
+                      class="attachment-thumb clickable"
+                      @click="openPreview(att)"
+                    />
+                    <div
+                      v-else-if="getAttachmentState(att.id).status === 'error'"
+                      class="attachment-state error attachment-error-box"
+                    >
+                      <span class="error-text">{{ getAttachmentState(att.id).errorMessage || '图片加载失败' }}</span>
+                      <el-button type="primary" link size="small" @click="retryAttachment(att)">重试</el-button>
+                    </div>
+                    <div v-else class="attachment-state">图片加载中...</div>
+                  </div>
+                  <div class="attachment-actions">
+                    <el-button type="primary" link size="small" @click="openPreview(att)">预览大图</el-button>
+                    <el-button
+                      type="primary"
+                      link
+                      size="small"
+                      :loading="isDownloading(att.id)"
+                      @click="downloadAttachment(att)"
+                    >
+                      下载
+                    </el-button>
+                  </div>
+                </template>
 
                 <div v-else class="attachment-blocked">
                   <el-tag size="small" type="warning">{{ att.accessStatus }}</el-tag>
@@ -419,6 +462,38 @@ watch(() => [props.orderId, props.status, props.version], loadQualityData)
       @submitted="onEvaluationSubmitted"
       @conflict-refresh="onConflictRefresh"
     />
+
+    <el-dialog
+      v-model="previewVisible"
+      :title="previewTitle"
+      width="720px"
+      @closed="closePreview"
+    >
+      <div class="preview-dialog-body">
+        <div v-if="previewLoading" class="preview-state">大图加载中...</div>
+        <div v-else-if="previewError" class="preview-state error">
+          <span>{{ previewError }}</span>
+          <el-button v-if="previewAttachment" type="primary" link @click="retryPreview">重试</el-button>
+        </div>
+        <img
+          v-else-if="previewUrl"
+          :src="previewUrl"
+          :alt="previewTitle"
+          class="preview-dialog-image"
+        />
+      </div>
+      <template #footer>
+        <el-button
+          v-if="previewAttachment"
+          type="primary"
+          :loading="isDownloading(previewAttachment.id)"
+          @click="downloadAttachment(previewAttachment)"
+        >
+          下载
+        </el-button>
+        <el-button @click="closePreview">关闭</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -505,17 +580,69 @@ watch(() => [props.orderId, props.status, props.version], loadQualityData)
   width: 100%;
   height: 120px;
   border-radius: 4px;
+  object-fit: cover;
+  display: block;
+}
+.attachment-thumb.clickable {
+  cursor: pointer;
+}
+.attachment-preview-box {
+  width: 100%;
+  height: 120px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: #f5f7fa;
 }
 .attachment-state {
   display: flex;
   align-items: center;
   justify-content: center;
   height: 100%;
+  padding: 6px;
   font-size: 12px;
   color: #909399;
   background: #f5f7fa;
+  text-align: center;
 }
 .attachment-state.error {
+  color: #f56c6c;
+}
+.attachment-error-box {
+  flex-direction: column;
+  gap: 4px;
+}
+.error-text {
+  line-height: 1.3;
+  word-break: break-word;
+}
+.attachment-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
+}
+.preview-dialog-body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 220px;
+  background: #f5f7fa;
+  border-radius: 6px;
+  padding: 12px;
+}
+.preview-dialog-image {
+  max-width: 100%;
+  max-height: 65vh;
+  object-fit: contain;
+}
+.preview-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  color: #909399;
+}
+.preview-state.error {
   color: #f56c6c;
 }
 .attachment-blocked {

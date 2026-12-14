@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { createSSRApp, defineComponent, h } from 'vue'
 import { renderToString } from '@vue/server-renderer'
@@ -118,9 +120,92 @@ describe('M4 质量工作台、时间线与 SLA 权限视图', () => {
     expect(html).toContain('已完成')
     expect(html).toContain('第 2 轮维修')
     expect(html).toContain('维修记录与现场照片')
+    expect(html).toContain('暂无维修过程记录与现场附件')
     expect(html).not.toContain('v9')
     // evaluationLoaded 在未完成服务端确认前为 false，防止接口异常时误开放评价入口
     expect(html).not.toContain('评价本次服务')
+    // 禁止将私有附件路径直接写入 img/el-image src
+    expect(html).not.toContain('/api/files/')
+  })
+
+  it('QualityActionPanel 保留报修人催办与验收交互按钮并兼容 OrderDetailView 嵌入 Props/Emits', async () => {
+    const urgeHtml = await renderComponent(QualityActionPanel, {
+      props: {
+        orderId: 66,
+        status: 'PROCESSING',
+        version: 2,
+        repairRound: 1,
+        reporterId: 2001,
+        currentUserId: 2001,
+        currentUserRoles: ['REPORTER']
+      }
+    })
+    expect(urgeHtml).toContain('催办进度')
+    expect(urgeHtml).not.toContain('确认验收 / 申请返修')
+
+    const inspectHtml = await renderComponent(QualityActionPanel, {
+      props: {
+        orderId: 67,
+        status: 'TO_ACCEPT',
+        version: 3,
+        repairRound: 1,
+        reporterId: 2001,
+        currentUserId: 2001,
+        currentUserRoles: ['REPORTER']
+      }
+    })
+    expect(inspectHtml).toContain('确认验收 / 申请返修')
+    expect(inspectHtml).not.toContain('催办进度')
+
+    // 校验 M2 OrderDetailView 嵌入契约 Props 与 Emits 零破坏
+    const panelMeta = QualityActionPanel as unknown as {
+      props?: Record<string, unknown>
+      emits?: string[]
+    }
+    expect(Object.keys(panelMeta.props ?? {}).sort()).toEqual([
+      'currentUserId',
+      'currentUserRoles',
+      'orderId',
+      'repairRound',
+      'reporterId',
+      'status',
+      'version'
+    ])
+    expect(panelMeta.emits ?? []).toEqual(['state-changed', 'conflict-refresh'])
+
+    const hostWrapper = defineComponent({
+      setup() {
+        return () =>
+          h(QualityActionPanel, {
+            orderId: 68,
+            status: 'TO_ACCEPT',
+            version: 4,
+            repairRound: 2,
+            reporterId: 2001,
+            currentUserId: 2001,
+            currentUserRoles: ['REPORTER'],
+            onStateChanged: () => undefined,
+            onConflictRefresh: () => undefined
+          })
+      }
+    })
+    const hostHtml = await renderComponent(hostWrapper)
+    expect(hostHtml).toContain('确认验收 / 申请返修')
+    expect(hostHtml).toContain('第 2 轮维修')
+
+    // 静态结构防线：彻底移除 att.accessUrl / preview-src-list，接入 useQualityAttachments 与页内 el-dialog
+    const panelSource = readFileSync(
+      resolve(process.cwd(), 'src/views/quality/QualityActionPanel.vue'),
+      'utf-8'
+    )
+    expect(panelSource).not.toContain('att.accessUrl')
+    expect(panelSource).not.toContain('preview-src-list')
+    expect(panelSource).toContain('useQualityAttachments')
+    expect(panelSource).toContain('<el-dialog')
+    expect(panelSource).toContain('onBeforeUnmount(disposeAttachments)')
+    expect(panelSource).toContain('预览大图')
+    expect(panelSource).toContain('attachment-blocked')
+    expect(panelSource).toContain('att.accessStatus')
   })
 
   it('ReworkTimeline 严格区分查询失败与正常空数据', async () => {
