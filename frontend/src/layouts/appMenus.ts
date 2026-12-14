@@ -1,0 +1,62 @@
+/**
+ * 统一应用外壳的侧栏菜单配置（样板，M3 侧先行）。
+ *
+ * 约定（供各成员按此接管）：
+ * - 每个菜单项 = { path, title, roles }，path 对应各自模块已注册的路由。
+ * - roles 只用于菜单项的显示过滤；页面访问权限始终以路由 meta.roles 为准。
+ * - 谁的模块谁维护自己分组内的菜单项；新增页面时同步在这里登记。
+ * - 最终形态可演进为从各模块路由 meta 自动生成，当前先用显式配置，简单直观。
+ */
+export interface AppMenuItem {
+  path: string
+  title: string
+  /** 可见角色；不填表示所有已登录用户可见。 */
+  roles?: string[]
+}
+
+export interface AppMenuGroup {
+  title: string
+  items: AppMenuItem[]
+}
+
+export const appMenus: AppMenuGroup[] = [
+  {
+    title: '维修执行（M3）',
+    items: [
+      { path: '/maintenance/tasks', title: '维修任务', roles: ['WORKER'] },
+      { path: '/inventory/materials', title: '物料目录', roles: ['LOGISTICS_ADMIN', 'SYS_ADMIN'] },
+      { path: '/inventory/requests', title: '领用与库存', roles: ['LOGISTICS_ADMIN', 'SYS_ADMIN'] },
+      { path: '/inventory/stock', title: '入库与流水', roles: ['LOGISTICS_ADMIN', 'SYS_ADMIN'] }
+    ]
+  },
+  {
+    title: '报修与工单（M2）',
+    items: [
+      { path: '/m2/orders', title: '我的工单', roles: ['REPORTER'] },
+      { path: '/m2/orders/create', title: '在线报修', roles: ['REPORTER'] }
+    ]
+  },
+  {
+    title: '验收与统计（M4）',
+    items: [
+      { path: '/quality/workbench', title: '验收与评价' },
+      { path: '/statistics/overview', title: '服务总览', roles: ['LOGISTICS_ADMIN', 'SYS_ADMIN'] }
+    ]
+  },
+  {
+    title: '账号与系统（M1）',
+    items: [
+      { path: '/m1', title: '基础服务' },
+      { path: '/account/profile', title: '个人信息' },
+      { path: '/account/security', title: '账号安全' }
+    ]
+  }
+]
+
+/** 按角色过滤菜单：返回不含空分组的菜单副本。 */
+export function filterMenus(roles: string[]): AppMenuGroup[] {
+  const visible = (item: AppMenuItem) => !item.roles || item.roles.some((r) => roles.includes(r))
+  return appMenus
+    .map((group) => ({ ...group, items: group.items.filter(visible) }))
+    .filter((group) => group.items.length > 0)
+}

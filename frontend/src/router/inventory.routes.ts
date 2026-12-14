@@ -17,11 +17,16 @@ function defaultHome(): string {
 
 /**
  * M3 维修执行与物料库存路由，由主路由统一导入。
+ *
+ * 统一应用外壳样板：所有业务页面挂在 AppShell 下（顶栏=应用名+用户信息，
+ * 侧栏=按角色聚合的全站菜单，见 layouts/appMenus.ts），不再使用各模块私有的
+ * Layout 外壳。其他成员接管时，把自己的路由顶层 component 换成 AppShell、
+ * 在 appMenus.ts 登记自己的菜单分组，并删除各自的 MxLayout.vue 即可。
  */
 const m3Routes: RouteRecordRaw[] = [
   {
     path: '/',
-    component: () => import('@/layouts/M3Layout.vue'),
+    component: () => import('@/layouts/AppShell.vue'),
     redirect: defaultHome,
     children: [
       {
