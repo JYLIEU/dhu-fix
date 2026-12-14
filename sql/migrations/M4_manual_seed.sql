@@ -959,3 +959,4 @@ SELECT COUNT(*) AS sla_events_before_real_scan FROM sla_event;
 -- 如有任一错误、数量不符、业务口径无法确认，执行 ROLLBACK。
 -- 全部确认后在同一会话手动执行 COMMIT；本文件不会自动提交。
 -- 注意：开启 SLA 调度器前先完成历史统计验证；历史未结工单同样可能被扫描。
+COMMIT;
