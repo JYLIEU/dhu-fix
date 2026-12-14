@@ -3,7 +3,8 @@ import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { safeRedirect } from '@/router/authGuard'
 import { useAuthStore } from '@/stores/auth'
-import { businessReturnPath, positiveQueryInteger } from '@/utils/m4Navigation'
+import { businessReturnPath, m2QualitySource, positiveQueryInteger, qualityReturnPath } from '@/utils/m4Navigation'
+import NotificationBell from '@/views/notification/NotificationBell.vue'
 
 const router = useRouter()
 const route = useRoute()
@@ -15,20 +16,30 @@ const qualityPath = computed(() => {
   if (!router.hasRoute('quality-workbench') || !safeRedirect(router, '/quality/workbench', roles.value)) return undefined
   if (route.name === 'quality-workbench') return route.fullPath
   const linkedOrderId = positiveQueryInteger(route.params.orderId)
-  const canReturnTo = ['m2-order-detail', 'm2-orders', 'repair-workspace', 'maintenance-tasks'].some((name) => name === route.name)
-  const returnTo = canReturnTo ? route.fullPath : undefined
-  return businessReturnPath(router, route.query.returnTo, roles.value, ['quality-workbench']) ?? {
+  const from = typeof route.name === 'string' ? route.name : undefined
+  const previousQuality = businessReturnPath(router, route.query.returnTo, roles.value, ['quality-workbench'], from)
+  if (previousQuality && (!linkedOrderId || positiveQueryInteger(router.resolve(previousQuality).query.orderId) === linkedOrderId)) {
+    return previousQuality
+  }
+  const source = m2QualitySource(route.name)
+  const returnTo = qualityReturnPath(router, { orderId: route.params.orderId, source, returnTo: route.fullPath }, roles.value)
+  return {
     name: 'quality-workbench',
-    query: { orderId: linkedOrderId, returnTo }
+    query: {
+      orderId: linkedOrderId,
+      repairRound: linkedOrderId ? positiveQueryInteger(route.query.repairRound) : undefined,
+      source: returnTo ? source : undefined,
+      returnTo
+    }
   }
 })
 const notificationPath = computed(() => router.hasRoute('notification-center') && safeRedirect(router, '/notifications', roles.value))
 </script>
 
 <template>
-  <div v-if="!isInM4" class="service-navigation">
-    <router-link v-if="qualityPath" :to="qualityPath">验收与评价</router-link>
-    <router-link v-if="notificationPath" :to="notificationPath">我的消息中心</router-link>
+  <div class="service-navigation">
+    <router-link v-if="!isInM4 && qualityPath" :to="qualityPath">验收与评价</router-link>
+    <NotificationBell v-if="notificationPath" />
   </div>
 </template>
 

@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { getOrder, listOrders, type OrderView } from '@/api/orders'
 import { useAuthStore } from '@/stores/auth'
 import { formatOrderStatus, formatShanghaiTime, isAdmin } from '@/utils/m4Formatters'
-import { businessReturnPath, optionQueryValue, positiveQueryInteger } from '@/utils/m4Navigation'
+import { m2QualitySource, optionQueryValue, positiveQueryInteger, qualityReturnPath } from '@/utils/m4Navigation'
 import QualityActionPanel from './QualityActionPanel.vue'
 
 const route = useRoute()
@@ -17,22 +17,21 @@ const isAuthenticated = computed(() => authStore.isAuthenticated)
 const workerOnly = computed(() => !isAdmin(currentUserRoles.value) && currentUserRoles.value.includes('WORKER'))
 const orderListPath = computed(() => workerOnly.value ? '/maintenance/tasks' : '/m2/orders')
 const orderListLabel = computed(() => workerOnly.value ? '返回维修任务' : '返回工单列表')
-const sourcePath = computed(() => businessReturnPath(router, route.query.returnTo, currentUserRoles.value,
-  ['notification-center', 'sla-events', 'm2-orders', 'm2-order-detail', 'maintenance-tasks', 'repair-workspace']))
+const sourcePath = computed(() => qualityReturnPath(router, route.query, currentUserRoles.value))
+const sourceRoute = computed(() => sourcePath.value ? router.resolve(sourcePath.value) : undefined)
 const sourceLabel = computed(() => {
-  if (!sourcePath.value) return ''
-  const name = router.resolve(sourcePath.value).name
+  const name = sourceRoute.value?.name
   if (name === 'notification-center') return '返回消息中心'
   if (name === 'sla-events') return '返回超时预警'
   if (name === 'repair-workspace') return '返回维修工作台'
   if (name === 'maintenance-tasks') return '返回维修任务'
   if (name === 'm2-order-detail') return '返回原工单详情'
-  return '返回工单列表'
+  return name ? '返回工单列表' : ''
 })
 const relatedRound = computed(() => positiveQueryInteger(route.query.repairRound))
 const repairWorkspaceLink = computed(() => {
   const selected = order.value
-  if (!workerOnly.value || !selected?.workerId || selected.reporterId === currentUserId.value
+  if (sourceRoute.value?.name === 'repair-workspace' || !workerOnly.value || !selected?.workerId || selected.reporterId === currentUserId.value
     || !['ASSIGNED', 'PROCESSING'].includes(selected.status)) return undefined
   return {
     name: 'repair-workspace',
@@ -175,10 +174,13 @@ function handleSelectOrder(selectedId: number) {
 }
 
 function workbenchQuery(orderId: number, repairRound?: number) {
+  const source = m2QualitySource(sourceRoute.value?.name)
+  const returnTo = qualityReturnPath(router, { orderId: String(orderId), source, returnTo: sourcePath.value }, currentUserRoles.value)
   return {
     orderId,
     repairRound,
-    returnTo: sourcePath.value,
+    source: returnTo ? source : undefined,
+    returnTo,
     status: statusFilter.value,
     keyword: keywordFilter.value.trim() || undefined,
     page: page.value,
@@ -187,6 +189,9 @@ function workbenchQuery(orderId: number, repairRound?: number) {
 }
 
 function openOrderDetail(current: OrderView) {
+  if (sourcePath.value && sourceRoute.value?.name === 'm2-order-detail') {
+    return router.push(sourcePath.value)
+  }
   return router.push({
     name: 'm2-order-detail',
     params: { orderId: current.id },

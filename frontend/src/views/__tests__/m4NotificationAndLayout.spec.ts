@@ -25,19 +25,28 @@ import { listNotifications, getUnreadCount, markNotificationRead, urgeOrder } fr
 import { listSlaEvents, listSlaRules, publishSlaRule } from '@/api/sla'
 import { useAuthStore } from '@/stores/auth'
 import { emitNotificationSync, onNotificationSync } from '@/utils/m4NotificationSync'
-import M4Layout from '@/layouts/M4Layout.vue'
+import AppShell from '@/layouts/AppShell.vue'
+import m4Routes, { m4Pages } from '@/router/modules/m4-quality'
+import M4BusinessNavigation from '@/views/quality/M4BusinessNavigation.vue'
 import NotificationCenter from '@/views/notification/NotificationCenter.vue'
 
 function okResponse(config: InternalAxiosRequestConfig, data: unknown): AxiosResponse {
   return { config, data: { code: 200, message: '操作成功', data }, status: 200, statusText: 'OK', headers: new AxiosHeaders() }
 }
 
-async function renderLayoutForRoles(roles: string[], path = '/quality/workbench') {
-  const app = createSSRApp(M4Layout)
+async function renderLayoutForRoles(roles: string[], path = '/quality/workbench', component = AppShell) {
+  const app = createSSRApp(component)
   const pinia = createPinia()
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: [{ path: '/:pathMatch(.*)*', component: { render: () => null }, meta: { title: '工作台' } }]
+    routes: [
+      {
+        path: '/m4',
+        component: { render: () => null },
+        children: m4Pages.map(({ path, name, meta }) => ({ path, name, meta, component: { render: () => null } }))
+      },
+      { path: '/m2/orders', name: 'm2-orders', component: { render: () => null } }
+    ]
   })
   app.use(pinia).use(router)
   for (const [name, comp] of Object.entries({
@@ -70,7 +79,6 @@ async function renderLayoutForRoles(roles: string[], path = '/quality/workbench'
       setup: (props, { slots }) => () => h('a', { href: props.index }, slots.default?.())
     })
   )
-  app.component('NotificationBell', defineComponent({ setup: () => () => h('span', 'bell') }))
   app.provide(ID_INJECTION_KEY, { prefix: 300, current: 0 })
   app.provide(ZINDEX_INJECTION_KEY, { current: 0 })
 
@@ -87,7 +95,7 @@ async function renderLayoutForRoles(roles: string[], path = '/quality/workbench'
   return renderToString(app)
 }
 
-describe('M4Layout 角色菜单过滤与通知同步', () => {
+describe('M4 统一外壳角色菜单与通知同步', () => {
   const originalAdapter = http.defaults.adapter
 
   afterEach(() => {
@@ -96,6 +104,7 @@ describe('M4Layout 角色菜单过滤与通知同步', () => {
 
   it('普通报修用户仅见报修/质量/消息/基础服务，不见维修任务、统计与审计', async () => {
     const html = await renderLayoutForRoles(['REPORTER'])
+    expect(html).toContain('东华校园智能报修')
     expect(html).toContain('href="/m2/orders"')
     expect(html).toContain('href="/quality/workbench"')
     expect(html).toContain('href="/notifications"')
@@ -131,6 +140,18 @@ describe('M4Layout 角色菜单过滤与通知同步', () => {
     expect(html).toContain('href="/admin/sla-rules"')
     expect(html).toContain('href="/admin/operation-logs"')
     expect(html).toContain('href="/admin/performance"')
+  })
+
+  it('M4 使用统一 AppShell，消息角标仅由一个全局业务导航渲染', async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes: m4Routes })
+    await router.push('/quality/workbench')
+    expect(router.currentRoute.value.matched[0].components?.default).toBe(AppShell)
+    const inQuality = await renderLayoutForRoles(['REPORTER'], '/quality/workbench', M4BusinessNavigation)
+    expect(inQuality.match(/>消息提醒</g)).toHaveLength(1)
+    expect(inQuality).not.toContain('href="/quality/workbench"')
+    const inOrders = await renderLayoutForRoles(['REPORTER'], '/m2/orders', M4BusinessNavigation)
+    expect(inOrders.match(/>消息提醒</g)).toHaveLength(1)
+    expect(inOrders).toContain('href="/quality/workbench?')
   })
 
   it('通知同步事件总线支持订阅、触发与清理', () => {

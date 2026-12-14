@@ -9,8 +9,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -69,8 +67,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class M4RealQualityAttachmentIT {
 
-    private static final Logger log = LoggerFactory.getLogger(M4RealQualityAttachmentIT.class);
     private static final String PASSWORD = "Real-Attachment-Test-Password";
+    private static final List<String> QUALITY_ENDPOINTS =
+            List.of("/acceptances", "/quality-attachments", "/repair-records", "/evaluation");
 
     @TempDir
     static Path tempFileRoot;
@@ -279,36 +278,38 @@ class M4RealQualityAttachmentIT {
             }
         }
 
-        // 6. 非法角色拒访矩阵：无关报修人 / 未派工维修工
-        for (String deniedToken : List.of(reporterBToken, workerUnassignedToken)) {
-            assertAllQualityEndpointsRejected(orderId, deniedToken, 404, 403);
-            mvc.perform(get("/api/files/" + reportFileId + "/content")
+        // 6. M2 工单可见性将不可见工单与找不到工单统一为 HTTP 404。
+        // M1 内容接口对已绑定但未授权的文件保留 403，缺失或未绑定文件返回 404。
+        long missingId = 999999L;
+        for (String deniedToken : List.of(reporterBToken, workerUnassignedToken, logisticsNoneToken, logisticsC4Token)) {
+            assertAllQualityEndpointsRejected(orderId, deniedToken, 404);
+            assertAllQualityEndpointsRejected(missingId, deniedToken, 404);
+            for (long fid : expectedFileIds) {
+                mvc.perform(get("/api/files/" + fid + "/content")
+                                .header("Authorization", "Bearer " + deniedToken))
+                        .andExpect(status().isForbidden());
+            }
+            mvc.perform(get("/api/files/" + missingId + "/content")
                             .header("Authorization", "Bearer " + deniedToken))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound());
         }
+        assertAllQualityEndpointsRejected(missingId, sysAdminToken, 404);
+        assertAllQualityEndpointsRejected(orderId, null, 401);
+        mvc.perform(get("/api/files/" + reportFileId + "/content"))
+                .andExpect(status().isUnauthorized());
 
-        // 7. M4 质量四接口校区 Fail-Closed 硬断言：无校区授权 LOGISTICS_ADMIN 与跨校区 LOGISTICS_ADMIN 均被 403 拒绝
-        assertAllQualityEndpointsRejected(orderId, logisticsNoneToken, 403);
-        assertAllQualityEndpointsRejected(orderId, logisticsC4Token, 403);
-
-        // 探测 M1/M2 /api/files/{id}/content 对跨校区/无校区 LOGISTICS_ADMIN 的现状（外部 C2 缺陷仅诚实记录，不篡改 M2 源码或断言）
-        int c4FileStatus = mvc.perform(get("/api/files/" + reportFileId + "/content")
-                        .header("Authorization", "Bearer " + logisticsC4Token))
-                .andReturn().getResponse().getStatus();
-        int noneFileStatus = mvc.perform(get("/api/files/" + reportFileId + "/content")
-                        .header("Authorization", "Bearer " + logisticsNoneToken))
-                .andReturn().getResponse().getStatus();
-        if (c4FileStatus == 200 || noneFileStatus == 200) {
-            log.warn("EXTERNAL_DEFECT_OBSERVED [C2]: /api/files/{}/content returned status c4={} none={} "
-                            + "for cross-campus/unscoped LOGISTICS_ADMIN due to M2 AttachmentAccessServiceImpl.canAccessOrder using RoleGuard.isAdmin without campus scope.",
-                    reportFileId, c4FileStatus, noneFileStatus);
-        }
+        // 7. 角色禁止及显式选择无权校区的请求保留 403。
+        mvc.perform(get("/api/statistics/overview").header("Authorization", "Bearer " + reporterAToken))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/statistics/overview").param("campusId", "4")
+                        .header("Authorization", "Bearer " + logisticsC3Token))
+                .andExpect(status().isForbidden());
 
         // 8. 未绑定文件与不存在文件返回 404；缺失文件元数据导致工单附件降级为 BLOCKED_404
         mvc.perform(get("/api/files/" + unboundFileId + "/content")
                         .header("Authorization", "Bearer " + reporterAToken))
                 .andExpect(status().isNotFound());
-        mvc.perform(get("/api/files/999999/content")
+        mvc.perform(get("/api/files/" + missingId + "/content")
                         .header("Authorization", "Bearer " + reporterAToken))
                 .andExpect(status().isNotFound());
 
@@ -323,7 +324,7 @@ class M4RealQualityAttachmentIT {
     }
 
     private void assertAllQualityEndpointsOk(long orderId, String token) throws Exception {
-        for (String suffix : List.of("/acceptances", "/quality-attachments", "/repair-records", "/evaluation")) {
+        for (String suffix : QUALITY_ENDPOINTS) {
             mvc.perform(get("/api/orders/" + orderId + suffix)
                             .header("Authorization", "Bearer " + token))
                     .andExpect(status().isOk())
@@ -331,18 +332,15 @@ class M4RealQualityAttachmentIT {
         }
     }
 
-    private void assertAllQualityEndpointsRejected(long orderId, String token, int... allowedStatuses) throws Exception {
-        List<Integer> expected = new ArrayList<>();
-        for (int s : allowedStatuses) {
-            expected.add(s);
-        }
-        for (String suffix : List.of("/acceptances", "/quality-attachments", "/repair-records", "/evaluation")) {
-            int actual = mvc.perform(get("/api/orders/" + orderId + suffix)
-                            .header("Authorization", "Bearer " + token))
-                    .andReturn().getResponse().getStatus();
-            assertThat(actual)
-                    .as("GET /api/orders/%d%s should be rejected", orderId, suffix)
-                    .isIn(expected);
+    private void assertAllQualityEndpointsRejected(long orderId, String token, int expectedStatus) throws Exception {
+        for (String suffix : QUALITY_ENDPOINTS) {
+            var request = get("/api/orders/" + orderId + suffix);
+            if (token != null) {
+                request.header("Authorization", "Bearer " + token);
+            }
+            mvc.perform(request)
+                    .andExpect(status().is(expectedStatus))
+                    .andExpect(jsonPath("$.code").value(expectedStatus));
         }
     }
 

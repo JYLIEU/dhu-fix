@@ -2,17 +2,56 @@ import type { LocationQuery, Router } from 'vue-router'
 import type { NotificationItem } from '@/api/notification'
 import { safeRedirect } from '@/router/authGuard'
 
+const QUALITY_ORIGINS = [
+  'notification-center', 'sla-events', 'm2-orders', 'm2-order-detail', 'maintenance-tasks', 'repair-workspace'
+]
+const BUSINESS_ROUTES = ['quality-workbench', ...QUALITY_ORIGINS]
+
 export function positiveQueryInteger(value: unknown): number | undefined {
   if (typeof value !== 'string' || !/^\d+$/.test(value)) return undefined
   const parsed = Number(value)
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : undefined
 }
 
-export function businessReturnPath(router: Router, value: unknown, roles: string[], routeNames: string[]) {
+export function businessReturnPath(
+  router: Router, value: unknown, roles: string[], routeNames: string[], from?: string
+) {
   const path = safeRedirect(router, value, roles)
   if (!path) return undefined
-  const name = router.resolve(path).name
-  return typeof name === 'string' && routeNames.includes(name) ? path : undefined
+  const target = router.resolve(path)
+  if (typeof target.name !== 'string' || !routeNames.includes(target.name)) return undefined
+
+  const visited = new Set(from ? [from] : [])
+  let current = target
+  while (true) {
+    const name = current.name
+    if (typeof name !== 'string' || !BUSINESS_ROUTES.includes(name) || visited.has(name)) return undefined
+    if (name === 'repair-workspace' && !roles.includes('WORKER')) return undefined
+    visited.add(name)
+    if (current.query.returnTo === undefined) return path
+    const next = safeRedirect(router, current.query.returnTo, roles)
+    if (!next) return undefined
+    current = router.resolve(next)
+  }
+}
+
+export function m2QualitySource(routeName: unknown) {
+  if (routeName === 'm2-orders') return 'm2-order-list'
+  if (routeName === 'm2-order-detail') return 'm2-order-detail'
+  return undefined
+}
+
+export function qualityReturnPath(router: Router, query: Partial<LocationQuery>, roles: string[]) {
+  const path = businessReturnPath(router, query.returnTo, roles, QUALITY_ORIGINS, 'quality-workbench')
+  if (!path) return undefined
+  const target = router.resolve(path)
+  const source = m2QualitySource(target.name)
+  if (query.source !== undefined && (!source || query.source !== source)) return undefined
+  if (target.name === 'm2-order-detail' || target.name === 'repair-workspace') {
+    const orderId = positiveQueryInteger(query.orderId)
+    if (!orderId || orderId !== positiveQueryInteger(target.params.orderId)) return undefined
+  }
+  return path
 }
 
 export function notificationOrderLocation(item: NotificationItem, returnTo: string) {

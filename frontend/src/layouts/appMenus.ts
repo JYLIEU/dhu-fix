@@ -1,3 +1,5 @@
+import { m4Pages } from '../router/modules/m4-quality'
+
 /**
  * 统一应用外壳的侧栏菜单配置（样板，M3 侧先行）。
  *
@@ -38,10 +40,11 @@ export const appMenus: AppMenuGroup[] = [
   },
   {
     title: '验收与统计（M4）',
-    items: [
-      { path: '/quality/workbench', title: '验收与评价' },
-      { path: '/statistics/overview', title: '服务总览', roles: ['LOGISTICS_ADMIN', 'SYS_ADMIN'] }
-    ]
+    items: m4Pages.map(({ path, meta }) => ({
+      path,
+      title: meta?.title as string,
+      roles: meta?.roles as string[]
+    }))
   },
   {
     title: '账号与系统（M1）',

@@ -1,12 +1,25 @@
 import { createMemoryHistory, createRouter } from 'vue-router'
-import { describe, expect, it } from 'vitest'
+import { createPinia } from 'pinia'
+import { describe, expect, it, vi } from 'vitest'
 import type { NotificationItem } from '@/api/notification'
-import { businessReturnPath, notificationOrderLocation, positiveQueryInteger } from '../m4Navigation'
+import { installAuthGuard } from '@/router/authGuard'
+import m4Routes from '@/router/modules/m4-quality'
+import { useAuthStore } from '@/stores/auth'
+import { businessReturnPath, notificationOrderLocation, positiveQueryInteger, qualityReturnPath } from '../m4Navigation'
+
+vi.mock('element-plus', async (importOriginal) => ({
+  ...await importOriginal<typeof import('element-plus')>(),
+  ElMessage: { error: vi.fn() }
+}))
 
 const component = { render: () => null }
 const router = createRouter({
   history: createMemoryHistory(),
   routes: [
+    { path: '/quality/workbench', name: 'quality-workbench', component },
+    { path: '/m2/orders', name: 'm2-orders', component },
+    { path: '/m2/orders/:orderId', name: 'm2-order-detail', component },
+    { path: '/maintenance/workspace/:orderId', name: 'repair-workspace', component },
     { path: '/notifications', name: 'notification-center', component },
     { path: '/admin/sla-events', name: 'sla-events', component, meta: { roles: ['SYS_ADMIN', 'LOGISTICS_ADMIN'] } },
     { path: '/admin/performance', name: 'performance-dashboard', component, meta: { roles: ['SYS_ADMIN'] } }
@@ -14,6 +27,62 @@ const router = createRouter({
 })
 
 describe('M4 业务关联导航', () => {
+  it('按 M2 实际来源校验返回路由并保留列表筛选', () => {
+    const list = '/m2/orders?page=2&status=TO_ACCEPT&keyword=%E6%B0%B4'
+    const detail = router.resolve({
+      name: 'm2-order-detail', params: { orderId: 33 }, query: { returnTo: list }
+    }).fullPath
+    expect(qualityReturnPath(router, { orderId: '33', source: 'm2-order-detail', returnTo: detail }, ['SYS_ADMIN']))
+      .toBe(detail)
+    expect(qualityReturnPath(router, { orderId: '33', source: 'm2-order-list', returnTo: list }, ['SYS_ADMIN']))
+      .toBe(list)
+    expect(qualityReturnPath(router, { orderId: '33', source: 'm2-order-list', returnTo: detail }, ['SYS_ADMIN']))
+      .toBeUndefined()
+    expect(qualityReturnPath(router, { orderId: '34', source: 'm2-order-detail', returnTo: detail }, ['SYS_ADMIN']))
+      .toBeUndefined()
+  })
+
+  it('拒绝重复来源、外部嵌套链接、循环和越权维修工作台', () => {
+    const detail = (returnTo: string) => router.resolve({
+      name: 'm2-order-detail', params: { orderId: 33 }, query: { returnTo }
+    }).fullPath
+    expect(qualityReturnPath(router, { source: ['m2-order-detail', 'm2-order-list'], returnTo: '/m2/orders/33' }, ['SYS_ADMIN']))
+      .toBeUndefined()
+    for (const path of [detail('//external.example'), detail('/quality/workbench?orderId=33'), detail('/m2/orders/33')]) {
+      expect(qualityReturnPath(router, { orderId: '33', returnTo: path }, ['SYS_ADMIN'])).toBeUndefined()
+    }
+    const workspace = { orderId: '33', returnTo: '/maintenance/workspace/33' }
+    expect(qualityReturnPath(router, workspace, ['REPORTER'])).toBeUndefined()
+    expect(qualityReturnPath(router, workspace, ['WORKER'])).toBe(workspace.returnTo)
+  })
+
+  it('真实 M4 路由和登录守卫保留回链查询，且拒绝报修人进入超时预警', async () => {
+    const guarded = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        ...m4Routes,
+        { path: '/login', name: 'login', component },
+        { path: '/m2/orders', name: 'm2-orders', component }
+      ]
+    })
+    const auth = useAuthStore(createPinia())
+    installAuthGuard(guarded, auth)
+    const returnTo = '/m2/orders?page=2&keyword=sample'
+    await guarded.push({
+      name: 'quality-workbench', query: { orderId: '33', repairRound: '2', source: 'm2-order-list', returnTo }
+    })
+    const path = guarded.currentRoute.value.query.redirect
+    expect(guarded.currentRoute.value.name).toBe('login')
+    expect(typeof path).toBe('string')
+    auth.accessToken = 'test-jwt'
+    auth.currentUser = { userId: 1, username: 'reporter', displayName: '报修用户', roles: ['REPORTER'] }
+    await guarded.push('/login')
+    await guarded.push(String(path))
+    expect(guarded.currentRoute.value.query.repairRound).toBe('2')
+    expect(qualityReturnPath(guarded, guarded.currentRoute.value.query, ['REPORTER'])).toBe(returnTo)
+    await guarded.push('/admin/sla-events')
+    expect(guarded.currentRoute.value.name).toBe('m2-orders')
+  })
   it('保留可访问来源筛选并拒绝外部地址、不支持的来源及角色无权访问的路由', () => {
     const sources = ['notification-center', 'sla-events']
     expect(businessReturnPath(router, '/notifications?type=URGE&page=2', ['REPORTER'], sources))
