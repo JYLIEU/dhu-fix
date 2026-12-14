@@ -3,7 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getOrder, listOrders, type OrderView } from '@/api/orders'
 import { useAuthStore } from '@/stores/auth'
-import { formatOrderStatus } from '@/utils/m4Formatters'
+import { formatOrderStatus, formatShanghaiTime } from '@/utils/m4Formatters'
 import QualityActionPanel from './QualityActionPanel.vue'
 
 const route = useRoute()
@@ -17,10 +17,25 @@ const isAuthenticated = computed(() => authStore.isAuthenticated)
 const inputOrderId = ref<number | undefined>(undefined)
 const order = ref<OrderView | null>(null)
 const myOrders = ref<OrderView[]>([])
+const statusFilter = ref<string>('TO_ACCEPT')
+const keywordFilter = ref<string>('')
+const page = ref(1)
+const size = ref(20)
+const total = ref(0)
 const loadingOrder = ref(false)
 const loadingList = ref(false)
 const loadError = ref<string | null>(null)
+const listError = ref<string | null>(null)
 let loadSeq = 0
+let listLoadSeq = 0
+
+const STATUS_FILTER_OPTIONS = [
+  { label: '待验收', value: 'TO_ACCEPT' },
+  { label: '全部工单', value: '' },
+  { label: '待返修协调', value: 'REWORK' },
+  { label: '已完成', value: 'COMPLETED' },
+  { label: '维修中', value: 'PROCESSING' }
+]
 
 const routeOrderError = computed(() => {
   const raw = route.query.orderId
@@ -39,18 +54,47 @@ function parsePositiveOrderId(raw: unknown): number | null {
 
 async function fetchOrderList() {
   if (!isAuthenticated.value) {
+    listLoadSeq++
     myOrders.value = []
+    total.value = 0
+    listError.value = null
     return
   }
+  const seq = ++listLoadSeq
   loadingList.value = true
+  listError.value = null
   try {
-    const res = await listOrders({ page: 1, size: 20 })
+    const res = await listOrders({
+      status: statusFilter.value || undefined,
+      keyword: keywordFilter.value.trim() || undefined,
+      page: page.value,
+      size: size.value
+    })
+    if (seq !== listLoadSeq) return
     myOrders.value = res.records
+    total.value = res.total
   } catch {
+    if (seq !== listLoadSeq) return
     myOrders.value = []
+    total.value = 0
+    listError.value = '工单列表加载失败，请重试'
   } finally {
-    loadingList.value = false
+    if (seq === listLoadSeq) {
+      loadingList.value = false
+    }
   }
+}
+
+function handleFilterChange() {
+  page.value = 1
+  fetchOrderList()
+}
+
+function resetListFilters() {
+  statusFilter.value = 'TO_ACCEPT'
+  keywordFilter.value = ''
+  page.value = 1
+  fetchOrderList()
 }
 
 async function loadOrder(targetId: number) {
@@ -101,6 +145,11 @@ function handleSelectOrder(selectedId: number) {
   router.replace({ path: '/quality/workbench', query: { orderId: String(selectedId) } })
 }
 
+function handleOrderMutated(targetOrderId: number) {
+  loadOrder(targetOrderId)
+  fetchOrderList()
+}
+
 function reloadCurrent() {
   const parsed = parsePositiveOrderId(route.query.orderId)
   if (parsed && parsed > 0) {
@@ -135,13 +184,17 @@ watch(
   () => [authStore.isAuthenticated, authStore.sessionVersion],
   ([authed]) => {
     if (authed) {
+      page.value = 1
       fetchOrderList()
       syncFromRoute()
     } else {
       loadSeq++
+      listLoadSeq++
       order.value = null
       myOrders.value = []
+      total.value = 0
       loadError.value = null
+      listError.value = null
     }
   }
 )
@@ -176,34 +229,106 @@ onMounted(() => {
         </template>
       </el-alert>
 
-      <el-form v-else inline class="toolbar-form">
-        <el-form-item label="我的相关工单">
-          <el-select
-            :model-value="order?.id"
-            placeholder="从最近工单中选择"
-            clearable
-            :loading="loadingList"
-            style="width: 260px"
-            @change="handleSelectOrder"
-          >
-            <el-option
-              v-for="item in myOrders"
-              :key="item.id"
-              :label="`#${item.id} · ${item.title}（${formatOrderStatus(item.status).label}）`"
-              :value="item.id"
+      <template v-else>
+        <div class="list-toolbar">
+          <div class="list-title">我的相关工单</div>
+          <div class="list-filters">
+            <el-radio-group v-model="statusFilter" size="small" @change="handleFilterChange">
+              <el-radio-button
+                v-for="opt in STATUS_FILTER_OPTIONS"
+                :key="opt.value"
+                :value="opt.value"
+              >
+                {{ opt.label }}
+              </el-radio-button>
+            </el-radio-group>
+            <el-input
+              v-model="keywordFilter"
+              placeholder="按标题或工单号筛选"
+              clearable
+              style="width: 210px"
+              @keyup.enter="handleFilterChange"
+              @clear="handleFilterChange"
             />
-          </el-select>
-        </el-form-item>
+            <el-button type="primary" plain :loading="loadingList" @click="handleFilterChange">查询</el-button>
+            <el-button @click="resetListFilters">重置</el-button>
+          </div>
+        </div>
 
-        <el-form-item label="工单编号">
-          <el-input-number v-model="inputOrderId" :min="1" :precision="0" controls-position="right" />
-        </el-form-item>
+        <el-alert
+          v-if="listError"
+          type="error"
+          show-icon
+          :closable="false"
+          :title="listError"
+          style="margin-bottom: 12px"
+        >
+          <template #default>
+            <el-button type="primary" link @click="fetchOrderList">重试</el-button>
+          </template>
+        </el-alert>
 
-        <el-form-item>
-          <el-button type="primary" :loading="loadingOrder" @click="handleManualSearch">加载工单</el-button>
-          <el-button v-if="order" @click="router.push(`/m2/orders/${order.id}`)">前往工单详情</el-button>
-        </el-form-item>
-      </el-form>
+        <el-table
+          v-loading="loadingList"
+          :data="myOrders"
+          size="small"
+          stripe
+          style="margin-bottom: 12px"
+          empty-text="当前筛选条件下暂无相关工单"
+        >
+          <el-table-column prop="orderNo" label="工单号" width="160" />
+          <el-table-column prop="title" label="报修标题" min-width="180" show-overflow-tooltip />
+          <el-table-column label="状态" width="120">
+            <template #default="{ row }">
+              <el-tag :type="formatOrderStatus(row.status).tagType" size="small">
+                {{ formatOrderStatus(row.status).label }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="轮次" width="80">
+            <template #default="{ row }">第 {{ row.repairRound }} 轮</template>
+          </el-table-column>
+          <el-table-column label="创建时间" width="170">
+            <template #default="{ row }">{{ formatShanghaiTime(row.createdAt) }}</template>
+          </el-table-column>
+          <el-table-column label="操作" width="120" fixed="right">
+            <template #default="{ row }">
+              <el-button
+                :type="order?.id === row.id ? 'success' : 'primary'"
+                link
+                @click="handleSelectOrder(row.id)"
+              >
+                {{ order?.id === row.id ? '当前处理' : '进入处理' }}
+              </el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+
+        <div class="list-pager">
+          <el-pagination
+            v-model:current-page="page"
+            v-model:page-size="size"
+            :page-sizes="[10, 20, 50]"
+            layout="total, sizes, prev, pager, next"
+            :total="total"
+            @current-change="fetchOrderList"
+            @size-change="handleFilterChange"
+          />
+        </div>
+
+        <el-divider style="margin: 12px 0" />
+
+        <el-form inline class="toolbar-form">
+          <el-form-item label="工单编号">
+            <el-input-number v-model="inputOrderId" :min="1" :precision="0" controls-position="right" />
+          </el-form-item>
+
+          <el-form-item>
+            <el-button type="primary" :loading="loadingOrder" @click="handleManualSearch">加载工单</el-button>
+            <el-button v-if="order" @click="router.push(`/m2/orders/${order.id}`)">前往工单详情</el-button>
+          </el-form-item>
+        </el-form>
+      </template>
 
       <div v-if="order" class="order-brief">
         <span>工单号：{{ order.orderNo }}</span>
@@ -230,7 +355,7 @@ onMounted(() => {
 
     <el-empty
       v-else-if="!order"
-      description="请选择工单或输入工单编号查看验收历史与服务评价"
+      description="请从上方列表选择工单或输入工单编号查看维修记录、验收历史与服务评价"
     />
 
     <QualityActionPanel
@@ -242,8 +367,8 @@ onMounted(() => {
       :reporter-id="order.reporterId"
       :current-user-id="currentUserId"
       :current-user-roles="currentUserRoles"
-      @state-changed="loadOrder(order.id)"
-      @conflict-refresh="loadOrder(order.id)"
+      @state-changed="handleOrderMutated(order.id)"
+      @conflict-refresh="handleOrderMutated(order.id)"
     />
   </div>
 </template>
@@ -253,6 +378,29 @@ onMounted(() => {
   display: flex;
   justify-content: space-between;
   align-items: center;
+}
+.list-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.list-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: #303133;
+}
+.list-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.list-pager {
+  display: flex;
+  justify-content: flex-end;
 }
 .toolbar-form {
   display: flex;

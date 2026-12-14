@@ -49,6 +49,7 @@ CREATE TABLE IF NOT EXISTS repair_order (
     reporter_id       BIGINT       NOT NULL,
     worker_id         BIGINT           NULL,
     category_id       BIGINT       NOT NULL,
+    campus_id         BIGINT           NULL,
     location_id       BIGINT       NOT NULL,
     title             VARCHAR(255) NOT NULL,
     priority          VARCHAR(20)  NOT NULL,
@@ -61,8 +62,21 @@ CREATE TABLE IF NOT EXISTS repair_order (
     created_at        DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     PRIMARY KEY (id),
     KEY idx_repair_order_created (created_at),
+    KEY idx_repair_order_campus (campus_id),
     KEY idx_repair_order_location (location_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='M2-报修工单表（实验前置）';
+
+CREATE TABLE IF NOT EXISTS order_attachment (
+    id           BIGINT      NOT NULL AUTO_INCREMENT,
+    order_id     BIGINT      NOT NULL,
+    file_id      BIGINT      NOT NULL,
+    repair_round INT         NOT NULL DEFAULT 1,
+    type         VARCHAR(32) NOT NULL DEFAULT 'REPORT',
+    created_at   DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_attachment_order_file_type (order_id, file_id, type),
+    KEY idx_attachment_order_round (order_id, repair_round)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='M2-工单附件关联表（实验前置）';
 
 CREATE TABLE IF NOT EXISTS dispatch_record (
     id             BIGINT      NOT NULL AUTO_INCREMENT,

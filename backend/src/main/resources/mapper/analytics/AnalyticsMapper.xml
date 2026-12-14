@@ -8,6 +8,12 @@
             <arg column="total_orders" javaType="_long"/>
             <arg column="completed_orders" javaType="_long"/>
             <arg column="valid_orders" javaType="_long"/>
+            <arg column="pending_orders" javaType="_long"/>
+            <arg column="processing_orders" javaType="_long"/>
+            <arg column="to_accept_orders" javaType="_long"/>
+            <arg column="rework_orders" javaType="_long"/>
+            <arg column="cancelled_orders" javaType="_long"/>
+            <arg column="rejected_orders" javaType="_long"/>
             <arg column="accepted_order_count" javaType="_long"/>
             <arg column="rework_order_count" javaType="_long"/>
             <arg column="avg_satisfaction_star" javaType="java.lang.Double"/>
@@ -15,12 +21,7 @@
         </constructor>
     </resultMap>
 
-    <sql id="CampusResolveJoin">
-        LEFT JOIN campus_location loc_self ON loc_self.id = o.location_id
-        LEFT JOIN campus_location loc_p1 ON loc_p1.id = loc_self.parent_id
-        LEFT JOIN campus_location loc_p2 ON loc_p2.id = loc_p1.parent_id
-    </sql>
-
+    <!-- 历史校区归属统一采用工单保存的 o.campus_id 快照，不沿地点树动态反推，确保地点调整历史不漂移、NULL 校区不隐式归属局部报表 -->
     <sql id="OrderScopeConditions">
         <if test="query.startTimeUtc != null">
             AND o.created_at &gt;= #{query.startTimeUtc}
@@ -28,13 +29,16 @@
         <if test="query.endTimeUtc != null">
             AND o.created_at &lt; #{query.endTimeUtc}
         </if>
+        <if test="query.categoryId != null">
+            AND o.category_id = #{query.categoryId}
+        </if>
         <if test="query.campusId != null">
-            AND COALESCE(loc_p2.id, loc_p1.id, loc_self.id) = #{query.campusId}
+            AND o.campus_id = #{query.campusId}
         </if>
         <if test="!query.allCampusAccess">
             <choose>
                 <when test="query.allowedCampusIds != null and !query.allowedCampusIds.isEmpty()">
-                    AND COALESCE(loc_p2.id, loc_p1.id, loc_self.id) IN
+                    AND o.campus_id IN
                     <foreach collection="query.allowedCampusIds" item="cid" open="(" separator="," close=")">
                         #{cid}
                     </foreach>
@@ -46,18 +50,23 @@
         </if>
     </sql>
 
-    <!-- 1. 工单基础、返修率与满意度按 order_id 单一粒度去重聚合 -->
+    <!-- 1. 工单基础、各独立状态计数、返修率与满意度按 order_id 单一粒度去重聚合 -->
     <select id="selectOrderQualityOverview" resultMap="OverviewBaseResultMap">
         SELECT
             COUNT(o.id) AS total_orders,
             COALESCE(SUM(CASE WHEN o.status = 'COMPLETED' THEN 1 ELSE 0 END), 0) AS completed_orders,
             COALESCE(SUM(CASE WHEN o.status NOT IN ('CANCELLED', 'REJECTED') THEN 1 ELSE 0 END), 0) AS valid_orders,
+            COALESCE(SUM(CASE WHEN o.status IN ('PENDING_REVIEW', 'NEED_INFO', 'TO_ASSIGN', 'ASSIGNED') THEN 1 ELSE 0 END), 0) AS pending_orders,
+            COALESCE(SUM(CASE WHEN o.status = 'PROCESSING' THEN 1 ELSE 0 END), 0) AS processing_orders,
+            COALESCE(SUM(CASE WHEN o.status = 'TO_ACCEPT' THEN 1 ELSE 0 END), 0) AS to_accept_orders,
+            COALESCE(SUM(CASE WHEN o.status = 'REWORK' THEN 1 ELSE 0 END), 0) AS rework_orders,
+            COALESCE(SUM(CASE WHEN o.status = 'CANCELLED' THEN 1 ELSE 0 END), 0) AS cancelled_orders,
+            COALESCE(SUM(CASE WHEN o.status = 'REJECTED' THEN 1 ELSE 0 END), 0) AS rejected_orders,
             COUNT(DISTINCT acc_agg.order_id) AS accepted_order_count,
             COUNT(DISTINCT CASE WHEN acc_agg.has_rework = 1 THEN acc_agg.order_id END) AS rework_order_count,
             ROUND(AVG(ev_agg.order_star), 2) AS avg_satisfaction_star,
             COUNT(ev_agg.order_id) AS evaluation_count
         FROM repair_order o
-        <include refid="CampusResolveJoin"/>
         LEFT JOIN (
             SELECT ra.order_id, MAX(CASE WHEN ra.passed = 0 THEN 1 ELSE 0 END) AS has_rework
             FROM repair_acceptance ra
@@ -72,6 +81,20 @@
         </where>
     </select>
 
+    <!-- 1b. 工单各独立状态明细分布 -->
+    <select id="selectOrderStatusDistribution" resultType="com.dhu.fix.modules.analytics.vo.OrderStatusStatVO">
+        SELECT
+            o.status AS status,
+            COUNT(o.id) AS order_count,
+            CAST(0.00 AS DECIMAL(5,2)) AS ratio_percent
+        FROM repair_order o
+        <where>
+            <include refid="OrderScopeConditions"/>
+        </where>
+        GROUP BY o.status
+        ORDER BY order_count DESC, o.status ASC
+    </select>
+
     <!-- 2. P0 故障类型分布 -->
     <select id="selectFaultCategoryDistribution" resultType="com.dhu.fix.modules.analytics.vo.FaultCategoryStatVO">
         SELECT
@@ -81,7 +104,6 @@
             CAST(0.00 AS DECIMAL(5,2)) AS ratio_percent
         FROM repair_order o
         INNER JOIN fault_category fc ON fc.id = o.category_id
-        <include refid="CampusResolveJoin"/>
         <where>
             <include refid="OrderScopeConditions"/>
         </where>
@@ -96,7 +118,6 @@
             COUNT(DISTINCT CASE WHEN dr.outcome = 'ASSIGNED' THEN dr.request_id END) AS success_requests
         FROM dispatch_record dr
         INNER JOIN repair_order o ON o.id = dr.order_id
-        <include refid="CampusResolveJoin"/>
         <where>
             dr.dispatch_mode = 'AUTO'
             <include refid="OrderScopeConditions"/>
@@ -144,7 +165,6 @@
         ) ops ON ops.order_id = accept_phase.order_id
              AND ops.repair_round = accept_phase.repair_round
              AND ops.phase_ended_at = accept_phase.accept_at
-        <include refid="CampusResolveJoin"/>
         <where>
             <include refid="OrderScopeConditions"/>
         </where>
@@ -175,7 +195,6 @@
             ) latest_s ON latest_s.max_id = s1.id
         ) ops ON ops.order_id = rr.order_id
              AND ops.repair_round = rr.repair_round
-        <include refid="CampusResolveJoin"/>
         <where>
             rr.finished_at IS NOT NULL
             <include refid="OrderScopeConditions"/>
@@ -190,7 +209,6 @@
         INNER JOIN material_request mr ON mr.id = mrd.request_id
         INNER JOIN repair_record rr ON rr.id = mr.repair_record_id
         INNER JOIN repair_order o ON o.id = rr.order_id
-        <include refid="CampusResolveJoin"/>
         <where>
             mr.status = 'ISSUED'
             AND mrd.issue_unit_price IS NOT NULL
@@ -217,7 +235,6 @@
             COALESCE(SUM(CASE WHEN o.status = 'COMPLETED' THEN 1 ELSE 0 END), 0) AS completed_count,
             CAST(NULL AS DECIMAL(5,2)) AS completion_rate
         FROM repair_order o
-        <include refid="CampusResolveJoin"/>
         <where>
             <include refid="OrderScopeConditions"/>
         </where>
@@ -247,7 +264,6 @@
                 ROUND(AVG(TIMESTAMPDIFF(SECOND, rr.started_at, rr.finished_at)) / 60.0, 2) AS avg_repair_minutes
             FROM repair_record rr
             INNER JOIN repair_order o ON o.id = rr.order_id
-            <include refid="CampusResolveJoin"/>
             <where>
                 rr.finished_at IS NOT NULL
                 <include refid="OrderScopeConditions"/>
@@ -274,7 +290,6 @@
             ) ap
             INNER JOIN repair_record rr_acc ON rr_acc.order_id = ap.order_id AND rr_acc.repair_round = ap.repair_round
             INNER JOIN repair_order o ON o.id = ap.order_id
-            <include refid="CampusResolveJoin"/>
             <where>
                 <include refid="OrderScopeConditions"/>
             </where>
@@ -290,7 +305,6 @@
                 ON rr_rwk.order_id = ra.order_id
                AND rr_rwk.repair_round = ra.repair_round
             INNER JOIN repair_order o ON o.id = ra.order_id
-            <include refid="CampusResolveJoin"/>
             <where>
                 <include refid="OrderScopeConditions"/>
             </where>
@@ -303,7 +317,6 @@
                 COUNT(re.id) AS evaluation_count
             FROM repair_evaluation re
             INNER JOIN repair_order o ON o.id = re.order_id
-            <include refid="CampusResolveJoin"/>
             <where>
                 <include refid="OrderScopeConditions"/>
             </where>
@@ -326,7 +339,6 @@
         INNER JOIN material_request mr ON mr.id = mrd.request_id
         INNER JOIN repair_record rr ON rr.id = mr.repair_record_id
         INNER JOIN repair_order o ON o.id = rr.order_id
-        <include refid="CampusResolveJoin"/>
         <where>
             mr.status = 'ISSUED'
             AND mrd.issue_unit_price IS NOT NULL

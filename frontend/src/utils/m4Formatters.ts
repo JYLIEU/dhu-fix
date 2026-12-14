@@ -153,14 +153,28 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   ORDER_URGE: '工单催办',
   SLA_RULE_PUBLISH: '调整服务时限标准',
   ORDER_CREATE: '提交报修工单',
-  ORDER_REVIEW: '审核报修工单',
-  ORDER_DISPATCH: '派发维修工单',
-  ORDER_ACCEPT: '确认接单',
-  ORDER_COMPLETE: '提交维修完工',
-  MATERIAL_ISSUE: '物料出库',
-  MATERIAL_RETURN: '物料退库',
-  USER_LOGIN: '用户登录',
-  USER_ROLE_UPDATE: '变更用户角色'
+  ORDER_TRANSITION: '工单状态流转',
+  ORDER_ATTACHMENT_BIND: '绑定工单附件',
+  ORDER_AUTO_DISPATCH: '自动派单',
+  ORDER_MANUAL_DISPATCH: '人工派单',
+  ORDER_CLAIM: '维修抢单',
+  ORDER_TRANSFER: '维修转派',
+  ORDER_REASSIGN_EXPIRED: '超时自动重派',
+  ORDER_REDISPATCH_REWORK: '返修重新派单',
+  ORDER_BATCH_DISPATCH: '批量自动派单',
+  REPAIR_ACCEPT: '确认接单',
+  REPAIR_DECLINE: '维修拒单',
+  REPAIR_PROGRESS: '登记维修进度',
+  REPAIR_COMPLETE: '提交维修完工',
+  MATERIAL_CREATE: '新增物料',
+  MATERIAL_UPDATE: '更新物料',
+  MATERIAL_CATEGORY_CREATE: '新增物料分类',
+  MATERIAL_CATEGORY_UPDATE: '更新物料分类',
+  STOCK_INBOUND: '物料入库',
+  MATERIAL_REQUEST_CREATE: '提交领料申请',
+  MATERIAL_REQUEST_REVIEW: '审核领料申请',
+  MATERIAL_REQUEST_OUTBOUND: '物料出库',
+  MATERIAL_REQUEST_RETURN: '物料退库'
 }
 
 export const AUDIT_ACTION_OPTIONS: SelectOptionItem[] = Object.entries(AUDIT_ACTION_LABELS).map(
@@ -177,6 +191,7 @@ export const AUDIT_TARGET_TYPE_LABELS: Record<string, string> = {
   SLA_EVENT: '超时预警事件',
   NOTIFICATION: '站内消息',
   MATERIAL: '维修物料',
+  MATERIAL_CATEGORY: '物料分类',
   MATERIAL_REQUEST: '领料申请',
   SYS_USER: '系统账号'
 }

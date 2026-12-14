@@ -8,6 +8,8 @@ import com.dhu.fix.modules.evaluation.service.AcceptanceService;
 import com.dhu.fix.modules.evaluation.service.EvaluationService;
 import com.dhu.fix.modules.evaluation.vo.AcceptanceRecordVO;
 import com.dhu.fix.modules.evaluation.vo.EvaluationVO;
+import com.dhu.fix.modules.evaluation.vo.QualityAttachmentVO;
+import com.dhu.fix.modules.maintenance.contracts.RepairRecordView;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -54,5 +56,15 @@ public class EvaluationController {
     @GetMapping("/evaluation")
     public ApiResponse<EvaluationVO> getEvaluation(@PathVariable("id") long orderId) {
         return ApiResponse.success(evaluationService.getEvaluation(orderId, actorAccessor.requireActor()));
+    }
+
+    @GetMapping("/repair-records")
+    public ApiResponse<List<RepairRecordView>> listRepairRecords(@PathVariable("id") long orderId) {
+        return ApiResponse.success(acceptanceService.listRepairRecords(orderId, actorAccessor.requireActor()));
+    }
+
+    @GetMapping("/quality-attachments")
+    public ApiResponse<List<QualityAttachmentVO>> listOrderAttachments(@PathVariable("id") long orderId) {
+        return ApiResponse.success(acceptanceService.listOrderAttachments(orderId, actorAccessor.requireActor()));
     }
 }

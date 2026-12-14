@@ -50,6 +50,7 @@ const visibleMenuGroups = computed<MenuGroupDef[]>(() => {
       title: '系统管理',
       items: [
         { index: '/admin/operation-logs', label: '系统操作日志', roles: ['SYS_ADMIN'] },
+        { index: '/admin/performance', label: '接口性能监控', roles: ['SYS_ADMIN'] },
         { index: m1Entry, label: '基础服务' }
       ]
     }

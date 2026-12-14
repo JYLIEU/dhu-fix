@@ -65,6 +65,16 @@ function search() {
   fetchLogs()
 }
 
+function resetFilters() {
+  query.actorUserId = undefined
+  query.action = ''
+  query.outcome = ''
+  query.traceId = ''
+  query.timeRange = []
+  query.page = 1
+  fetchLogs()
+}
+
 function openDetail(row: OperationLogItem) {
   activeItem.value = row
   drawerVisible.value = true
@@ -139,6 +149,7 @@ onMounted(fetchLogs)
         end-placeholder="结束时间"
       />
       <el-button type="primary" :loading="loading" @click="search">查询</el-button>
+      <el-button @click="resetFilters">重置</el-button>
     </div>
 
     <el-alert v-if="loadError" type="error" show-icon :closable="false" :title="loadError" style="margin-bottom: 16px">

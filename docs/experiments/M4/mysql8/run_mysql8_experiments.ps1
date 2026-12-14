@@ -10,6 +10,9 @@ param(
 
     [string]$MysqlExe = 'C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe',
 
+    [ValidateRange(1024, 65535)]
+    [int]$Port = 3306,
+
     [Parameter(ParameterSetName = 'Experiments')]
     [string]$MvnExe
 )
@@ -17,6 +20,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 $database = 'dhu_fix_m4_test'
+$env:M4_MYSQL_PORT = "$Port"
 $repoRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..\..\..')).Path
 $backend = Join-Path $repoRoot 'backend'
 
@@ -61,7 +65,7 @@ function Invoke-M4Sql {
     # MySQL 8.0 still reads its login-path file with --no-defaults.
     $info.Environment['MYSQL_TEST_LOGIN_FILE'] = Join-Path ([System.IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString())
 
-    $options = @('--no-defaults', '--protocol=TCP', '--host=127.0.0.1', '--port=3306',
+    $options = @('--no-defaults', '--protocol=TCP', '--host=127.0.0.1', "--port=$Port",
         '--user', $env:M4_MYSQL_USERNAME, '--default-character-set=utf8mb4',
         '--connect-timeout=5', '--get-server-public-key', '--batch')
     if (-not $ServerScope) {
@@ -121,9 +125,9 @@ try {
 
     $version = (Invoke-M4Sql -Sql 'SELECT VERSION();' -ServerScope).Trim()
     if ($version -notmatch '^8\.' -or $version -match 'MariaDB') {
-        throw "Expected MySQL 8 at 127.0.0.1:3306. Found $version."
+        throw "Expected MySQL 8 at 127.0.0.1:$Port. Found $version."
     }
-    Write-Host "Initializing MySQL $version at 127.0.0.1:3306/$database"
+    Write-Host "Initializing MySQL $version at 127.0.0.1:$Port/$database"
     $init = Get-Content -LiteralPath (Join-Path $PSScriptRoot '00_init_m4_mysql8_env.sql') -Raw -Encoding UTF8
     Invoke-M4Sql -Sql $init -ServerScope | Out-Null
     $migration = Get-Content -LiteralPath (Join-Path $repoRoot 'sql\migrations\04_quality.sql') -Raw -Encoding UTF8

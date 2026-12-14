@@ -7,6 +7,7 @@ public record StatisticsQuery(
         Instant startTimeUtc,
         Instant endTimeUtc,
         Long campusId,
+        Long categoryId,
         String granularity,
         boolean allCampusAccess,
         List<Long> allowedCampusIds
