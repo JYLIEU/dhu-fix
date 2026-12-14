@@ -50,6 +50,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "dhu-fix.m4.scheduling.enabled=false"
 })
 @ActiveProfiles("m1-auth")
+@org.springframework.context.annotation.Import(com.dhu.fix.modules.system.AuthTestTime.class)
 @AutoConfigureMockMvc
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @TestExecutionListeners({
@@ -68,7 +69,8 @@ class WorkerAccountCreationIntegrationTest {
     @Autowired ObjectMapper json;
 
     @BeforeEach
-    void seedIsolatedDatabase() throws Exception {
+    void seedIsolatedDatabase(@Autowired com.dhu.fix.modules.stub.MutableTestClock clock) throws Exception {
+        clock.advance(java.time.Duration.ofSeconds(61));
         // 写入前强制确认当前数据源是本测试专用 H2，防止误连真实 MySQL。
         try (var connection = jdbc.getDataSource().getConnection()) {
             assertTrue(connection.getMetaData().getURL()

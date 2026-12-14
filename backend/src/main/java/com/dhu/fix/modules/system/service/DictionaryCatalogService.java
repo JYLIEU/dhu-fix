@@ -1,5 +1,7 @@
 package com.dhu.fix.modules.system.service;
 
+import com.dhu.fix.modules.audit.annotation.OperationLog;
+
 import com.dhu.fix.common.contract.Actor;
 import com.dhu.fix.common.contract.RoleCodes;
 import com.dhu.fix.common.contract.RoleGuard;
@@ -52,6 +54,7 @@ public class DictionaryCatalogService {
         return result;
     }
     @Transactional
+    @OperationLog(action = "DICTIONARY_STATUS_CHANGE", targetType = "DICTIONARY", targetIdSpel = "#id")
     public void setStatus(String type,long id,String status,Actor actor) {
         requireAdmin(actor); validate(type,null); validateStatus(status);
         if(id<=0 || status==null) throw new BusinessException(400,"字典参数不合法");
