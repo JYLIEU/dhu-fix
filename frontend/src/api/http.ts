@@ -93,7 +93,7 @@ async function rejectRequest(error: HttpError): Promise<never> {
   const message = contextualMessage ?? (error.response?.status === 403
     ? body?.message || '无权限执行此操作'
     : body?.message || error.message || '网络异常')
-  ElMessage.error(message)
+  ElMessage.error(message.replace(/^用户名/, '登录账号'))
   return Promise.reject(error)
 }
 

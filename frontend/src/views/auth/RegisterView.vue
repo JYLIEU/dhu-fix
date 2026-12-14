@@ -17,8 +17,8 @@ const form = reactive({
 
 const rules: FormRules = {
   username: [
-    { required: true, whitespace: true, message: '请输入用户名', trigger: 'blur' },
-    { max: 64, message: '用户名不能超过64字', trigger: 'blur' }
+    { required: true, whitespace: true, message: '请输入登录账号', trigger: 'blur' },
+    { max: 64, message: '登录账号不能超过64个字符', trigger: 'blur' }
   ],
   displayName: [
     { required: true, whitespace: true, message: '请输入显示名称', trigger: 'blur' },
@@ -80,10 +80,10 @@ async function submit() {
           label-position="top"
           @submit.prevent="submit"
       >
-        <el-form-item label="用户名" prop="username">
+        <el-form-item label="登录账号" prop="username">
           <el-input
               v-model="form.username"
-              autocomplete="username"
+              autocomplete="username" placeholder="请输入登录账号"
               :maxlength="64"
               :disabled="busy"
           />
@@ -95,7 +95,7 @@ async function submit() {
               {{
                 form.username.length >= 64
                     ? '已达到64字符上限，无法继续输入'
-                    : '用户名最多64个字符'
+                    : '登录账号最多64个字符'
               }}
             </span>
             <span

@@ -473,7 +473,7 @@ onMounted(() => load())
       </el-tabs>
       <el-alert v-if="kind === 'locations' && locationContextFailed" title="部分上级名称未能读取，请重新查询；原记录未修改。" type="warning" :closable="false" class="load-error" />
       <el-form inline @submit.prevent="load(true)">
-        <el-form-item label="名称或账号"><el-input v-model="keyword" clearable /></el-form-item>
+        <el-form-item label="名称或登录账号"><el-input v-model="keyword" clearable /></el-form-item>
         <el-form-item label="状态">
           <el-select v-model="status" class="directory-select" clearable @change="load(true)">
             <el-option label="启用" value="ENABLED" /><el-option label="停用" value="DISABLED" />
@@ -497,7 +497,7 @@ onMounted(() => load())
       <el-table v-else v-loading="loading" :data="workers" row-key="workerId">
         <template #empty><el-empty :description="loadFailed ? '加载失败，请重试' : '暂无维修人员档案'" :image-size="64" /></template>
         <el-table-column prop="workerId" label="档案ID" min-width="90" /><el-table-column prop="userId" label="用户ID" min-width="90" />
-        <el-table-column prop="username" label="账号" min-width="140" /><el-table-column prop="displayName" label="姓名" min-width="120" />
+        <el-table-column prop="username" label="登录账号" min-width="140" /><el-table-column prop="displayName" label="姓名" min-width="120" />
         <el-table-column prop="baseLocationName" label="基准楼栋" min-width="120" />
         <el-table-column label="账号状态" min-width="90"><template #default="{ row }">{{ row.status === 'ENABLED' ? '启用' : '停用' }}</template></el-table-column>
         <el-table-column label="维修角色" min-width="90"><template #default="{ row }">{{ row.workerRole ? '有' : '无' }}</template></el-table-column>
