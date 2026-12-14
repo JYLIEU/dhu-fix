@@ -13,6 +13,7 @@ import {
   type OrderView
 } from '@/api/orders'
 import { downloadFileContent } from '@/api/files'
+import { getEvaluation } from '@/api/evaluation'
 import { listDispatchRecords, redispatchAfterRework, transferOrder, type DispatchRecordView } from '@/api/dispatch'
 import QualityActionPanel from '@/views/quality/QualityActionPanel.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -45,6 +46,39 @@ const currentUserRoles = computed(() => authStore.currentUser?.roles ?? [])
 const isAdmin = computed(() =>
   currentUserRoles.value.some((role: string) => role === 'LOGISTICS_ADMIN' || role === 'SYS_ADMIN')
 )
+const isReporterOwner = computed(
+  () => !!order.value && order.value.reporterId === currentUserId.value
+)
+const hasEvaluation = ref(false)
+const showInspectEntry = computed(
+  () => !!order.value && isReporterOwner.value && order.value.status === 'TO_ACCEPT'
+)
+const showEvaluateEntry = computed(
+  () =>
+    !!order.value &&
+    isReporterOwner.value &&
+    order.value.status === 'COMPLETED' &&
+    !hasEvaluation.value
+)
+const showQualityEntry = computed(
+  () =>
+    !!order.value &&
+    isAdmin.value &&
+    ['TO_ACCEPT', 'REWORK', 'COMPLETED'].includes(order.value.status)
+)
+
+function goQualityWorkbench() {
+  if (!order.value) return
+  router.push({
+    path: '/quality/workbench',
+    query: {
+      orderId: String(order.value.id),
+      source: 'm2-order-detail',
+      returnTo: `/m2/orders/${order.value.id}`,
+      repairRound: String(order.value.repairRound)
+    }
+  })
+}
 const ATTACHMENT_TYPE_TEXT: Record<string, string> = {
   REPORT: '报修附件',
   REPAIR_BEFORE: '维修前',
@@ -71,7 +105,17 @@ async function loadRecords() {
 async function loadOrder() {
   loading.value = true
   try {
-    order.value = await getOrder(orderId.value)
+    const detail = await getOrder(orderId.value)
+    order.value = detail
+    hasEvaluation.value = false
+    if (detail.status === 'COMPLETED' && detail.reporterId === currentUserId.value && currentUserId.value > 0) {
+      try {
+        hasEvaluation.value = (await getEvaluation(detail.id)) !== null
+      } catch {
+        // 评价状态未知时保留评价入口，由 M4 工作台给出最终状态。
+        hasEvaluation.value = false
+      }
+    }
   } finally {
     loading.value = false
   }
@@ -228,6 +272,11 @@ onMounted(refresh)
       </el-descriptions>
 
       <div class="order-actions">
+        <el-button v-if="showInspectEntry" type="primary" @click="goQualityWorkbench">验收维修结果</el-button>
+        <el-button v-if="showEvaluateEntry" type="success" @click="goQualityWorkbench">服务评价</el-button>
+        <el-button v-if="showQualityEntry" type="primary" plain @click="goQualityWorkbench">
+          查看验收与评价
+        </el-button>
         <el-button
           v-if="['PENDING_REVIEW', 'NEED_INFO', 'TO_ASSIGN'].includes(order.status)"
           type="danger"

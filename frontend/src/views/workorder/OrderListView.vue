@@ -1,10 +1,13 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { onMounted, reactive, ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { listOrders, type OrderView } from '@/api/orders'
+import { useAuthStore } from '@/stores/auth'
 import { formatTime, priorityText, statusTag, statusText } from '@/utils/m2Formatters'
 
 const router = useRouter()
+const authStore = useAuthStore()
+const currentUserId = computed(() => authStore.currentUser?.userId ?? 0)
 const loading = ref(false)
 const orders = ref<OrderView[]>([])
 const total = ref(0)
@@ -45,6 +48,18 @@ function reset() {
 
 function openDetail(row: OrderView) {
   router.push({ name: 'm2-order-detail', params: { orderId: row.id } })
+}
+
+function openQualityWorkbench(row: OrderView) {
+  router.push({
+    path: '/quality/workbench',
+    query: {
+      orderId: String(row.id),
+      source: 'm2-order-list',
+      returnTo: '/m2/orders',
+      repairRound: String(row.repairRound)
+    }
+  })
 }
 
 onMounted(load)
@@ -99,9 +114,23 @@ onMounted(load)
       <el-table-column label="创建时间" min-width="165">
         <template #default="{ row }">{{ formatTime(row.createdAt) }}</template>
       </el-table-column>
-      <el-table-column label="操作" width="100" fixed="right">
+      <el-table-column label="操作" width="190" fixed="right">
         <template #default="{ row }">
           <el-button size="small" type="primary" plain @click="openDetail(row)">详情</el-button>
+          <el-button
+            v-if="row.status === 'TO_ACCEPT' && row.reporterId === currentUserId"
+            size="small"
+            type="success"
+            plain
+            @click="openQualityWorkbench(row)"
+          >验收</el-button>
+          <el-button
+            v-else-if="row.status === 'COMPLETED' && row.reporterId === currentUserId"
+            size="small"
+            type="success"
+            plain
+            @click="openQualityWorkbench(row)"
+          >评价</el-button>
         </template>
       </el-table-column>
     </el-table>
