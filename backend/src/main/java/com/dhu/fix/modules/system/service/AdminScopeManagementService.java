@@ -1,5 +1,7 @@
 package com.dhu.fix.modules.system.service;
 
+import com.dhu.fix.modules.audit.annotation.OperationLog;
+
 import com.dhu.fix.common.contract.Actor;
 import com.dhu.fix.common.exception.BusinessException;
 import com.dhu.fix.modules.system.dto.CampusGrant;
@@ -36,6 +38,7 @@ public class AdminScopeManagementService {
     }
 
     @Transactional(rollbackFor = Exception.class)
+    @OperationLog(action = "ADMIN_CAMPUS_GRANT_REQUEST", targetType = "SYS_USER_CAMPUS", targetIdSpel = "#userId")
     public void grant(long userId, long campusId, Actor actor) {
         check(actor, userId, campusId);
         // Serialize concurrent grants for this account before checking the composite key.
@@ -52,6 +55,7 @@ public class AdminScopeManagementService {
     }
 
     @Transactional(rollbackFor = Exception.class)
+    @OperationLog(action = "ADMIN_CAMPUS_REVOKE_REQUEST", targetType = "SYS_USER_CAMPUS", targetIdSpel = "#userId")
     public void revoke(long userId, long campusId, Actor actor) {
         check(actor, userId, campusId);
         // Also allow removal after account/role/campus deactivation. Missing grants are a no-op.

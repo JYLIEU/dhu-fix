@@ -36,10 +36,16 @@ export function safeRedirect(router: Router, value: unknown, roles: string[]): s
 }
 
 export function authenticatedDestination(router: Router, value: unknown, roles: string[]): string {
-  return safeRedirect(router, value, roles)
-    ?? safeRedirect(router, '/maintenance/tasks', roles)
-    ?? safeRedirect(router, '/account/profile', roles)
-    ?? '/'
+  const redirect = safeRedirect(router, value, roles)
+  if (redirect) return redirect
+
+  // 与 M3 根路由保持相同的多角色优先级。
+  let home = '/account/profile'
+  if (roles.includes('WORKER')) home = '/maintenance/tasks'
+  else if (roles.includes('LOGISTICS_ADMIN') || roles.includes('SYS_ADMIN')) home = '/statistics/overview'
+  else if (roles.includes('REPORTER')) home = '/m2/orders'
+
+  return safeRedirect(router, home, roles) ?? safeRedirect(router, '/account/profile', roles) ?? '/'
 }
 
 export function installAuthGuard(router: Router, auth: AuthStore) {

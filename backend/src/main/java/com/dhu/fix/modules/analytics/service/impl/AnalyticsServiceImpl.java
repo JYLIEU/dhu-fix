@@ -11,6 +11,7 @@ import com.dhu.fix.modules.analytics.util.CsvFormulaSanitizer;
 import com.dhu.fix.modules.analytics.vo.DispatchRateRawVO;
 import com.dhu.fix.modules.analytics.vo.FaultCategoryStatVO;
 import com.dhu.fix.modules.analytics.vo.MaterialCostStatVO;
+import com.dhu.fix.modules.analytics.vo.OrderStatusStatVO;
 import com.dhu.fix.modules.analytics.vo.OverviewBaseRawVO;
 import com.dhu.fix.modules.analytics.vo.OverviewStatisticsVO;
 import com.dhu.fix.modules.analytics.vo.PhaseDurationSlaRawVO;
@@ -46,8 +47,8 @@ public class AnalyticsServiceImpl implements AnalyticsService {
     }
 
     @Override
-    public OverviewStatisticsVO getOverview(LocalDate startDate, LocalDate endDate, Long campusId, Actor actor) {
-        StatisticsQuery query = buildScopeQuery(startDate, endDate, campusId, "DAY", actor);
+    public OverviewStatisticsVO getOverview(LocalDate startDate, LocalDate endDate, Long campusId, Long categoryId, Actor actor) {
+        StatisticsQuery query = buildScopeQuery(startDate, endDate, campusId, categoryId, "DAY", actor);
         if (isFailClosedEmptyScope(query)) {
             return emptyOverview();
         }
@@ -60,6 +61,7 @@ public class AnalyticsServiceImpl implements AnalyticsService {
         PhaseDurationSlaRawVO repairSla = analyticsMapper.selectRepairDurationAndSla(query);
         BigDecimal netCost = analyticsMapper.selectNetMaterialCost(query);
         List<FaultCategoryStatVO> rawCategories = analyticsMapper.selectFaultCategoryDistribution(query);
+        List<OrderStatusStatVO> rawStatuses = analyticsMapper.selectOrderStatusDistribution(query);
 
         List<FaultCategoryStatVO> categories = rawCategories.stream()
                 .map(c -> new FaultCategoryStatVO(
@@ -67,6 +69,14 @@ public class AnalyticsServiceImpl implements AnalyticsService {
                         c.categoryName(),
                         c.orderCount(),
                         percent(c.orderCount(), base.totalOrders())
+                ))
+                .toList();
+
+        List<OrderStatusStatVO> statuses = rawStatuses.stream()
+                .map(s -> new OrderStatusStatVO(
+                        s.status(),
+                        s.orderCount(),
+                        percent(s.orderCount(), base.totalOrders())
                 ))
                 .toList();
 
@@ -92,14 +102,21 @@ public class AnalyticsServiceImpl implements AnalyticsService {
                 base.avgSatisfactionStar(),
                 base.evaluationCount(),
                 netCost == null ? BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP) : netCost.setScale(2, RoundingMode.HALF_UP),
-                categories
+                categories,
+                base.pendingOrders(),
+                base.processingOrders(),
+                base.toAcceptOrders(),
+                base.reworkOrders(),
+                base.cancelledOrders(),
+                base.rejectedOrders(),
+                statuses
         );
     }
 
     @Override
-    public List<TrendPointVO> getTrends(LocalDate startDate, LocalDate endDate, Long campusId, String granularity, Actor actor) {
+    public List<TrendPointVO> getTrends(LocalDate startDate, LocalDate endDate, Long campusId, Long categoryId, String granularity, Actor actor) {
         String normalizedGranularity = normalizeGranularity(granularity);
-        StatisticsQuery query = buildScopeQuery(startDate, endDate, campusId, normalizedGranularity, actor);
+        StatisticsQuery query = buildScopeQuery(startDate, endDate, campusId, categoryId, normalizedGranularity, actor);
         if (isFailClosedEmptyScope(query)) {
             return List.of();
         }
@@ -115,8 +132,8 @@ public class AnalyticsServiceImpl implements AnalyticsService {
     }
 
     @Override
-    public List<WorkerEfficiencyVO> getWorkerEfficiency(LocalDate startDate, LocalDate endDate, Long campusId, Actor actor) {
-        StatisticsQuery query = buildScopeQuery(startDate, endDate, campusId, "DAY", actor);
+    public List<WorkerEfficiencyVO> getWorkerEfficiency(LocalDate startDate, LocalDate endDate, Long campusId, Long categoryId, Actor actor) {
+        StatisticsQuery query = buildScopeQuery(startDate, endDate, campusId, categoryId, "DAY", actor);
         if (isFailClosedEmptyScope(query)) {
             return List.of();
         }
@@ -124,8 +141,8 @@ public class AnalyticsServiceImpl implements AnalyticsService {
     }
 
     @Override
-    public List<MaterialCostStatVO> getMaterialCosts(LocalDate startDate, LocalDate endDate, Long campusId, Actor actor) {
-        StatisticsQuery query = buildScopeQuery(startDate, endDate, campusId, "DAY", actor);
+    public List<MaterialCostStatVO> getMaterialCosts(LocalDate startDate, LocalDate endDate, Long campusId, Long categoryId, Actor actor) {
+        StatisticsQuery query = buildScopeQuery(startDate, endDate, campusId, categoryId, "DAY", actor);
         if (isFailClosedEmptyScope(query)) {
             return List.of();
         }
@@ -133,16 +150,22 @@ public class AnalyticsServiceImpl implements AnalyticsService {
     }
 
     @Override
-    public String exportOverviewCsv(LocalDate startDate, LocalDate endDate, Long campusId, Actor actor) {
-        OverviewStatisticsVO overview = getOverview(startDate, endDate, campusId, actor);
-        List<WorkerEfficiencyVO> workers = getWorkerEfficiency(startDate, endDate, campusId, actor);
-        List<MaterialCostStatVO> materials = getMaterialCosts(startDate, endDate, campusId, actor);
+    public String exportOverviewCsv(LocalDate startDate, LocalDate endDate, Long campusId, Long categoryId, Actor actor) {
+        OverviewStatisticsVO overview = getOverview(startDate, endDate, campusId, categoryId, actor);
+        List<WorkerEfficiencyVO> workers = getWorkerEfficiency(startDate, endDate, campusId, categoryId, actor);
+        List<MaterialCostStatVO> materials = getMaterialCosts(startDate, endDate, campusId, categoryId, actor);
 
         StringBuilder sb = new StringBuilder();
         sb.append('\uFEFF');
         sb.append("指标名称,指标值\n");
         appendCsvRow(sb, "报修总量", String.valueOf(overview.totalOrders()));
+        appendCsvRow(sb, "待处理工单数", String.valueOf(overview.pendingOrders()));
+        appendCsvRow(sb, "维修中工单数", String.valueOf(overview.processingOrders()));
+        appendCsvRow(sb, "待验收工单数", String.valueOf(overview.toAcceptOrders()));
+        appendCsvRow(sb, "待返修协调工单数", String.valueOf(overview.reworkOrders()));
         appendCsvRow(sb, "已完成工单数", String.valueOf(overview.completedOrders()));
+        appendCsvRow(sb, "已撤销工单数", String.valueOf(overview.cancelledOrders()));
+        appendCsvRow(sb, "已驳回工单数", String.valueOf(overview.rejectedOrders()));
         appendCsvRow(sb, "完成率(%)", formatDecimal(overview.completionRate()));
         appendCsvRow(sb, "自动派单成功率(%)", formatDecimal(overview.autoDispatchSuccessRate()));
         appendCsvRow(sb, "平均接单耗时(分钟)", formatDouble(overview.avgAcceptMinutes()));
@@ -153,6 +176,14 @@ public class AnalyticsServiceImpl implements AnalyticsService {
         appendCsvRow(sb, "评价样本数", String.valueOf(overview.evaluationCount()));
         appendCsvRow(sb, "材料净成本(元)", formatDecimal(overview.totalMaterialCost()));
 
+        if (!overview.statusDistribution().isEmpty()) {
+            sb.append("\n工单状态,工单数,占比(%)\n");
+            for (OrderStatusStatVO st : overview.statusDistribution()) {
+                sb.append(CsvFormulaSanitizer.escapeCell(st.status())).append(',')
+                        .append(CsvFormulaSanitizer.escapeCell(String.valueOf(st.orderCount()))).append(',')
+                        .append(CsvFormulaSanitizer.escapeCell(formatDecimal(st.ratioPercent()))).append('\n');
+            }
+        }
         if (!overview.faultCategoryDistribution().isEmpty()) {
             sb.append("\n故障分类,工单数,占比(%)\n");
             for (FaultCategoryStatVO cat : overview.faultCategoryDistribution()) {
@@ -185,7 +216,7 @@ public class AnalyticsServiceImpl implements AnalyticsService {
         return sb.toString();
     }
 
-    private StatisticsQuery buildScopeQuery(LocalDate startDate, LocalDate endDate, Long campusId, String granularity, Actor actor) {
+    private StatisticsQuery buildScopeQuery(LocalDate startDate, LocalDate endDate, Long campusId, Long categoryId, String granularity, Actor actor) {
         RoleGuard.requireAdmin(actor);
         LocalDate effectiveEnd = endDate != null ? endDate : LocalDate.now(clock.withZone(SHANGHAI_ZONE));
         LocalDate effectiveStart = startDate != null ? startDate : effectiveEnd.minusDays(29);
@@ -207,7 +238,7 @@ public class AnalyticsServiceImpl implements AnalyticsService {
                 throw new BusinessException(403, "无权查询非管辖校区统计数据");
             }
         }
-        return new StatisticsQuery(startUtc, endUtc, campusId, granularity, allCampusAccess, allowedCampusIds);
+        return new StatisticsQuery(startUtc, endUtc, campusId, categoryId, granularity, allCampusAccess, allowedCampusIds);
     }
 
     private boolean isFailClosedEmptyScope(StatisticsQuery query) {
@@ -221,6 +252,8 @@ public class AnalyticsServiceImpl implements AnalyticsService {
                 null, null, null, null, null, 0L, 0L, null, null,
                 0L,
                 BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP),
+                List.of(),
+                0L, 0L, 0L, 0L, 0L, 0L,
                 List.of()
         );
     }

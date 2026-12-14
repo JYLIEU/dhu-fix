@@ -54,15 +54,15 @@ INSERT INTO material (id, sku, category_id, name, unit, unit_price, stock_quanti
     (2, 'SKU-2', 1, '=公式测试', '米', 25.00, 97.00, 5.00, 1);
 
 -- 4. 黄金种子工单 O1 ~ O8（全部位于 2026-12-01 ~ 2026-12-07）
-INSERT INTO repair_order (id, order_no, reporter_id, worker_id, category_id, location_id, title, priority, status, version, repair_round, sla_rule_version, created_at) VALUES
-    (1, 'O1', 2001, 101,  1, 101, 'O1-教学楼漏水',   'HIGH',   'COMPLETED',  5, 1, 1, '2026-12-01 02:00:00.000'),
-    (2, 'O2', 2001, 101,  1, 1,   'O2-管网渗漏返修', 'HIGH',   'COMPLETED',  8, 2, 1, '2026-12-02 02:00:00.000'),
-    (3, 'O3', 2001, 102,  2, 1,   'O3-空调不制冷',   'NORMAL', 'COMPLETED',  4, 1, 1, '2026-12-03 02:00:00.000'),
-    (4, 'O4', 2001, 102,  2, 1,   'O4-空调异响',     'HIGH',   'PROCESSING', 3, 1, 1, '2026-12-04 02:00:00.000'),
-    (5, 'O5', 2001, NULL, 1, 1,   'O5-报修撤回',     'NORMAL', 'CANCELLED',  2, 1, 1, '2026-12-04 03:00:00.000'),
-    (6, 'O6', 2001, NULL, 3, 1,   'O6-无效报修驳回', 'NORMAL', 'REJECTED',   2, 1, 1, '2026-12-05 02:00:00.000'),
-    (7, 'O7', 2001, NULL, 2, 2,   'O7-校区B待派单',  'NORMAL', 'TO_ASSIGN',  2, 1, 1, '2026-12-06 02:00:00.000'),
-    (8, 'O8', 2001, 101,  1, 2,   'O8-校区B紧急抢修', 'URGENT', 'COMPLETED',  5, 1, 1, '2026-12-07 02:00:00.000');
+INSERT INTO repair_order (id, order_no, reporter_id, worker_id, category_id, campus_id, location_id, title, priority, status, version, repair_round, sla_rule_version, created_at) VALUES
+    (1, 'O1', 2001, 101,  1, 1, 101, 'O1-教学楼漏水',   'HIGH',   'COMPLETED',  5, 1, 1, '2026-12-01 02:00:00.000'),
+    (2, 'O2', 2001, 101,  1, 1, 1,   'O2-管网渗漏返修', 'HIGH',   'COMPLETED',  8, 2, 1, '2026-12-02 02:00:00.000'),
+    (3, 'O3', 2001, 102,  2, 1, 1,   'O3-空调不制冷',   'NORMAL', 'COMPLETED',  4, 1, 1, '2026-12-03 02:00:00.000'),
+    (4, 'O4', 2001, 102,  2, 1, 1,   'O4-空调异响',     'HIGH',   'PROCESSING', 3, 1, 1, '2026-12-04 02:00:00.000'),
+    (5, 'O5', 2001, NULL, 1, 1, 1,   'O5-报修撤回',     'NORMAL', 'CANCELLED',  2, 1, 1, '2026-12-04 03:00:00.000'),
+    (6, 'O6', 2001, NULL, 3, 1, 1,   'O6-无效报修驳回', 'NORMAL', 'REJECTED',   2, 1, 1, '2026-12-05 02:00:00.000'),
+    (7, 'O7', 2001, NULL, 2, 2, 2,   'O7-校区B待派单',  'NORMAL', 'TO_ASSIGN',  2, 1, 1, '2026-12-06 02:00:00.000'),
+    (8, 'O8', 2001, 101,  1, 2, 2,   'O8-校区B紧急抢修', 'URGENT', 'COMPLETED',  5, 1, 1, '2026-12-07 02:00:00.000');
 
 -- 5. 调度记录（R1 重试去重，R1..R6 共 6 次 AUTO，R3M 为 MANUAL）
 INSERT INTO dispatch_record (order_id, request_id, worker_id, dispatch_mode, outcome) VALUES

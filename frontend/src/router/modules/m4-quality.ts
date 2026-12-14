@@ -56,6 +56,12 @@ const m4Routes: RouteRecordRaw[] = [
         name: 'operation-logs',
         component: () => import('@/views/audit/OperationLogView.vue'),
         meta: { title: '系统操作日志', roles: ['SYS_ADMIN'] }
+      },
+      {
+        path: '/admin/performance',
+        name: 'performance-dashboard',
+        component: () => import('@/views/audit/PerformanceDashboardView.vue'),
+        meta: { title: '接口性能监控', roles: ['SYS_ADMIN'] }
       }
     ]
   }

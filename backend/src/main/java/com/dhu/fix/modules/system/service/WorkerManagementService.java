@@ -1,5 +1,7 @@
 package com.dhu.fix.modules.system.service;
 
+import com.dhu.fix.modules.audit.annotation.OperationLog;
+
 import com.dhu.fix.common.contract.Actor;
 import com.dhu.fix.common.exception.BusinessException;
 import com.dhu.fix.common.result.PageResult;
@@ -25,6 +27,7 @@ public class WorkerManagementService {
         return PageResult.of(mapper.workers(id,keyword,status,onDuty,baseLocationId,offset,size),mapper.countWorkers(id,keyword,status,onDuty,baseLocationId),page,size);
     }
     @Transactional
+    @OperationLog(action = "WORKER_PROFILE_UPDATE", targetType = "WORKER_PROFILE", targetIdSpel = "#change.workerId()")
     public void update(WorkerChange change,Actor actor) {
         DictionaryCatalogService.requireAdmin(actor);
         if(change.workerId()<=0 || change.capacity()==null || change.capacity()<0 || change.onDuty()==null) throw new BusinessException(400,"人员参数不合法");
@@ -40,6 +43,7 @@ public class WorkerManagementService {
         return PageResult.of(mapper.baseLocations(keyword,offset,size),mapper.countBaseLocations(keyword),page,size);
     }
     @Transactional
+    @OperationLog(action = "WORKER_BASE_LOCATION_CHANGE", targetType = "WORKER_PROFILE", targetIdSpel = "#workerId")
     public void changeBaseLocation(long workerId,WorkerBaseLocationChange change,Actor actor) {
         DictionaryCatalogService.requireAdmin(actor);
         if(workerId<=0 || change==null || (change.baseLocationId()!=null && change.baseLocationId()<=0))
@@ -70,6 +74,7 @@ public class WorkerManagementService {
         if(proficiency==null || proficiency<0 || proficiency>100) throw new BusinessException(400,"熟练度必须为0到100的整数");
     }
     @Transactional
+    @OperationLog(action = "WORKER_SKILL_ADD", targetType = "WORKER_SKILL", targetIdSpel = "#workerId")
     public void addSkill(long workerId,long categoryId,Integer proficiency,Actor actor) {
         lockSkillOwner(workerId,categoryId,actor);validateProficiency(proficiency);requireActiveCategory(categoryId);
         if(mapper.lockSkill(workerId,categoryId)!=null) throw new BusinessException(409,"维修人员已具备该技能");
@@ -80,6 +85,7 @@ public class WorkerManagementService {
         }
     }
     @Transactional
+    @OperationLog(action = "WORKER_SKILL_UPDATE", targetType = "WORKER_SKILL", targetIdSpel = "#workerId")
     public void changeSkill(long workerId,long categoryId,Integer proficiency,Actor actor) {
         lockSkillOwner(workerId,categoryId,actor);validateProficiency(proficiency);
         // 顺序统一为档案→类别→技能，使用当前读，避免重复读快照下漏判并发添加。
@@ -90,6 +96,7 @@ public class WorkerManagementService {
             throw new BusinessException(409,"技能更新冲突");
     }
     @Transactional
+    @OperationLog(action = "WORKER_SKILL_DELETE", targetType = "WORKER_SKILL", targetIdSpel = "#workerId")
     public void deleteSkill(long workerId,long categoryId,Actor actor) {
         lockSkillOwner(workerId,categoryId,actor);
         boolean active=mapper.lockActiveSkillCategory(categoryId)!=null;
@@ -111,6 +118,7 @@ public class WorkerManagementService {
         if(profiles.selectForUpdate(workerId)==null) throw new BusinessException(404,"维修人员档案不存在");
     }
     @Transactional
+    @OperationLog(action = "WORKER_AREA_ADD", targetType = "WORKER_AREA", targetIdSpel = "#workerId")
     public void addArea(long workerId,long locationId,Actor actor) {
         lockAreaOwner(workerId,locationId,actor);
         if(mapper.lockValidAreaLocation(locationId)==null) throw new BusinessException(400,"服务区域必须是层级关系正确且全部启用的位置");
@@ -122,6 +130,7 @@ public class WorkerManagementService {
         }
     }
     @Transactional
+    @OperationLog(action = "WORKER_AREA_DELETE", targetType = "WORKER_AREA", targetIdSpel = "#workerId")
     public void deleteArea(long workerId,long locationId,Actor actor) {
         lockAreaOwner(workerId,locationId,actor);
         boolean valid=mapper.lockValidAreaLocation(locationId)!=null;

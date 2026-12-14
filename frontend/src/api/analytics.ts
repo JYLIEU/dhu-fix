@@ -7,6 +7,12 @@ export interface FaultCategoryStat {
   ratioPercent: number | null
 }
 
+export interface OrderStatusStat {
+  status: string
+  orderCount: number
+  ratioPercent: number | null
+}
+
 export interface OverviewStatistics {
   totalOrders: number
   completedOrders: number
@@ -23,6 +29,13 @@ export interface OverviewStatistics {
   evaluationCount: number
   totalMaterialCost: number
   faultCategoryDistribution: FaultCategoryStat[]
+  pendingOrders?: number
+  processingOrders?: number
+  toAcceptOrders?: number
+  reworkOrders?: number
+  cancelledOrders?: number
+  rejectedOrders?: number
+  statusDistribution?: OrderStatusStat[]
 }
 
 export interface TrendPoint {
@@ -57,6 +70,7 @@ export interface StatisticsQueryParams {
   startDate?: string
   endDate?: string
   campusId?: number
+  categoryId?: number
   granularity?: 'DAY' | 'WEEK' | 'MONTH'
 }
 
@@ -85,6 +99,19 @@ export async function getOverviewStatistics(
         { categoryId: 1, categoryName: '水电', orderCount: 4, ratioPercent: 50.0 },
         { categoryId: 2, categoryName: '空调', orderCount: 3, ratioPercent: 37.5 },
         { categoryId: 3, categoryName: '网络', orderCount: 1, ratioPercent: 12.5 }
+      ],
+      pendingOrders: 1,
+      processingOrders: 1,
+      toAcceptOrders: 0,
+      reworkOrders: 0,
+      cancelledOrders: 1,
+      rejectedOrders: 1,
+      statusDistribution: [
+        { status: 'COMPLETED', orderCount: 4, ratioPercent: 50.0 },
+        { status: 'PROCESSING', orderCount: 1, ratioPercent: 12.5 },
+        { status: 'TO_ASSIGN', orderCount: 1, ratioPercent: 12.5 },
+        { status: 'CANCELLED', orderCount: 1, ratioPercent: 12.5 },
+        { status: 'REJECTED', orderCount: 1, ratioPercent: 12.5 }
       ]
     }
   }

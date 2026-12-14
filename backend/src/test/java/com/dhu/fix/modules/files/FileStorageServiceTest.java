@@ -213,7 +213,7 @@ class FileStorageServiceTest {
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM file_metadata", Integer.class));
     }
 
-    @Test void compensationFailureIsRecordedWithTraceableKey() throws Exception {
+    @Test void compensationFailureIsTraceableWithoutStorageKey() throws Exception {
         Logger logger = (Logger) LoggerFactory.getLogger(FileUploadService.class);
         ListAppender<ILoggingEvent> appender = new ListAppender<>();
         appender.start(); logger.addAppender(appender);
@@ -222,8 +222,12 @@ class FileStorageServiceTest {
             storage.failDelete = true;
             assertThrows(BusinessException.class, () -> uploads.upload(ImageValidationServiceTest.png(), OWNER));
             String key = storage.objects.keySet().iterator().next();
-            assertTrue(appender.list.stream().anyMatch(event -> event.getFormattedMessage()
-                    .contains("FILE_UPLOAD_COMPENSATION_FAILED objectKey=" + key + " ownerId=2001")));
+            var messages = appender.list.stream().map(ILoggingEvent::getFormattedMessage).toList();
+            assertTrue(messages.stream().noneMatch(m -> m.contains(key) || m.contains("uploads/") || m.contains("objectKey")));
+            assertTrue(messages.stream().anyMatch(m -> m.matches(
+                    "FILE_UPLOAD_COMPENSATION_FAILED traceId=[a-f0-9-]+ ownerId=2001 uploadFailureType=\\w+ deleteFailureType=\\w+")));
+            assertTrue(messages.stream().anyMatch(m -> m.matches(
+                    "FILE_UPLOAD_FAILED traceId=[a-f0-9-]+ ownerId=2001 failureType=\\w+")));
             assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM file_metadata", Integer.class));
         } finally {
             logger.detachAppender(appender); appender.stop();

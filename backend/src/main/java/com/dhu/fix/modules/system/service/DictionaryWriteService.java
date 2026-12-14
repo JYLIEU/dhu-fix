@@ -1,5 +1,7 @@
 package com.dhu.fix.modules.system.service;
 
+import com.dhu.fix.modules.audit.annotation.OperationLog;
+
 import com.dhu.fix.common.contract.Actor;
 import com.dhu.fix.common.exception.BusinessException;
 import com.dhu.fix.modules.system.dto.CatalogModels.*;
@@ -67,6 +69,7 @@ public class DictionaryWriteService {
             if(current instanceof SQLException sql && sql.getErrorCode()==1213 && "40001".equals(sql.getSQLState())) return true;
         return false;
     }
+    @OperationLog(action = "DICTIONARY_CREATE", targetType = "DICTIONARY")
     public Item create(String type,DictionaryCreate request,Actor actor) {
         DictionaryCatalogService.requireAdmin(actor);type(type);String value=name(request.name());
         return write(type,()->{
@@ -92,6 +95,7 @@ public class DictionaryWriteService {
             return find(type,((Number)row.get("id")).longValue());
         });
     }
+    @OperationLog(action = "DICTIONARY_RENAME", targetType = "DICTIONARY", targetIdSpel = "#id")
     public Item rename(String type,long id,DictionaryRename request,Actor actor) {
         DictionaryCatalogService.requireAdmin(actor);type(type);String value=name(request.name());
         if(id<=0) throw new BusinessException(400,"字典ID不合法");

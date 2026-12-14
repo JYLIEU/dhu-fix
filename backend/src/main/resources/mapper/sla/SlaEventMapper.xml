@@ -5,9 +5,6 @@
 
     <sql id="CampusScopeJoin">
         LEFT JOIN repair_order o ON o.id = e.order_id
-        LEFT JOIN campus_location loc_self ON loc_self.id = o.location_id
-        LEFT JOIN campus_location loc_p1 ON loc_p1.id = loc_self.parent_id
-        LEFT JOIN campus_location loc_p2 ON loc_p2.id = loc_p1.parent_id
     </sql>
 
     <sql id="QueryConditions">
@@ -21,12 +18,12 @@
             AND e.status = #{q.status}
         </if>
         <if test="q.campusId != null">
-            AND COALESCE(loc_p2.id, loc_p1.id, loc_self.id) = #{q.campusId}
+            AND o.campus_id = #{q.campusId}
         </if>
         <if test="!allCampusAccess">
             <choose>
                 <when test="allowedCampusIds != null and !allowedCampusIds.isEmpty()">
-                    AND COALESCE(loc_p2.id, loc_p1.id, loc_self.id) IN
+                    AND o.campus_id IN
                     <foreach collection="allowedCampusIds" item="cid" open="(" separator="," close=")">
                         #{cid}
                     </foreach>

@@ -19,7 +19,13 @@ ORDER BY priority, version;
 -- 1. 全局概览基础聚合（预期：total=8, completed=4, valid=6, accepted=4, rework=1, star=4.00, eval=3）
 SELECT
     COUNT(o.id) AS total_orders,
+    COALESCE(SUM(CASE WHEN o.status IN ('SUBMITTED', 'UNDER_REVIEW', 'TO_ASSIGN', 'ASSIGNED') THEN 1 ELSE 0 END), 0) AS pending_orders,
+    COALESCE(SUM(CASE WHEN o.status = 'PROCESSING' THEN 1 ELSE 0 END), 0) AS processing_orders,
+    COALESCE(SUM(CASE WHEN o.status = 'TO_ACCEPT' THEN 1 ELSE 0 END), 0) AS to_accept_orders,
+    COALESCE(SUM(CASE WHEN o.status = 'REWORK' THEN 1 ELSE 0 END), 0) AS rework_orders,
     COALESCE(SUM(CASE WHEN o.status = 'COMPLETED' THEN 1 ELSE 0 END), 0) AS completed_orders,
+    COALESCE(SUM(CASE WHEN o.status = 'CANCELLED' THEN 1 ELSE 0 END), 0) AS cancelled_orders,
+    COALESCE(SUM(CASE WHEN o.status = 'REJECTED' THEN 1 ELSE 0 END), 0) AS rejected_orders,
     COALESCE(SUM(CASE WHEN o.status NOT IN ('CANCELLED', 'REJECTED') THEN 1 ELSE 0 END), 0) AS valid_orders,
     ROUND(COALESCE(SUM(CASE WHEN o.status = 'COMPLETED' THEN 1 ELSE 0 END), 0) * 100.0 /
           NULLIF(COALESCE(SUM(CASE WHEN o.status NOT IN ('CANCELLED', 'REJECTED') THEN 1 ELSE 0 END), 0), 0), 2) AS completion_rate,
@@ -30,9 +36,6 @@ SELECT
     ROUND(AVG(ev_agg.order_star), 2) AS avg_satisfaction_star,
     COUNT(ev_agg.order_id) AS evaluation_count
 FROM repair_order o
-INNER JOIN campus_location loc_self ON loc_self.id = o.location_id
-LEFT JOIN campus_location loc_p1 ON loc_p1.id = loc_self.parent_id
-LEFT JOIN campus_location loc_p2 ON loc_p2.id = loc_p1.parent_id
 LEFT JOIN (
     SELECT ra.order_id, MAX(CASE WHEN ra.passed = 0 THEN 1 ELSE 0 END) AS has_rework
     FROM repair_acceptance ra
@@ -120,7 +123,7 @@ INNER JOIN fault_category fc ON fc.id = o.category_id
 GROUP BY fc.id, fc.name
 ORDER BY order_count DESC, fc.id ASC;
 
--- 6. 校区 A 子集（含 3 级房间 101 -> 11 -> 1 归集）与校区 C 零分母边界
+-- 6. 校区 A 子集（严格按工单保存的 campus_id 快照统计）与校区 C 零分母边界
 SELECT
     campus.id AS root_campus_id,
     COUNT(o.id) AS total_orders,
@@ -129,13 +132,7 @@ SELECT
     ROUND(COALESCE(SUM(CASE WHEN o.status = 'COMPLETED' THEN 1 ELSE 0 END), 0) * 100.0 /
           NULLIF(COALESCE(SUM(CASE WHEN o.status NOT IN ('CANCELLED', 'REJECTED') THEN 1 ELSE 0 END), 0), 0), 2) AS completion_rate
 FROM campus_location campus
-LEFT JOIN (
-    SELECT ro.id, ro.status, COALESCE(loc_p2.id, loc_p1.id, loc_self.id) AS campus_id
-    FROM repair_order ro
-    INNER JOIN campus_location loc_self ON loc_self.id = ro.location_id
-    LEFT JOIN campus_location loc_p1 ON loc_p1.id = loc_self.parent_id
-    LEFT JOIN campus_location loc_p2 ON loc_p2.id = loc_p1.parent_id
-) o ON o.campus_id = campus.id
+LEFT JOIN repair_order o ON o.campus_id = campus.id
 WHERE campus.id IN (1, 3)
 GROUP BY campus.id
 ORDER BY root_campus_id;

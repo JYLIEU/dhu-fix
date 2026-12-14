@@ -2,6 +2,7 @@ package com.dhu.fix.modules;
 
 import com.dhu.fix.common.actor.ActorAccessor;
 import com.dhu.fix.common.contract.Actor;
+import com.dhu.fix.common.contract.OrderSnapshot;
 import com.dhu.fix.common.contract.RoleCodes;
 import com.dhu.fix.common.exception.BusinessException;
 import com.dhu.fix.common.exception.GlobalExceptionHandler;
@@ -13,7 +14,10 @@ import com.dhu.fix.modules.audit.controller.OperationLogController;
 import com.dhu.fix.modules.audit.dto.OperationLogQuery;
 import com.dhu.fix.modules.audit.service.OperationLogQueryService;
 import com.dhu.fix.modules.audit.vo.OperationLogVO;
+import com.dhu.fix.modules.audit.vo.PerformanceDashboardVO;
+import com.dhu.fix.modules.audit.vo.PerformanceSummaryVO;
 import com.dhu.fix.modules.evaluation.controller.EvaluationController;
+import com.dhu.fix.modules.evaluation.entity.OrderAttachmentRow;
 import com.dhu.fix.modules.evaluation.mapper.RepairAcceptanceMapper;
 import com.dhu.fix.modules.evaluation.mapper.RepairEvaluationMapper;
 import com.dhu.fix.modules.evaluation.service.AcceptanceService;
@@ -21,6 +25,10 @@ import com.dhu.fix.modules.evaluation.service.EvaluationService;
 import com.dhu.fix.modules.evaluation.service.impl.AcceptanceServiceImpl;
 import com.dhu.fix.modules.evaluation.service.impl.EvaluationServiceImpl;
 import com.dhu.fix.modules.evaluation.spi.WorkOrderLifecycleGateway;
+import com.dhu.fix.modules.evaluation.vo.QualityAttachmentVO;
+import com.dhu.fix.modules.files.contracts.FileStorageService;
+import com.dhu.fix.modules.maintenance.contracts.MaintenanceQueryService;
+import com.dhu.fix.modules.maintenance.contracts.RepairRecordView;
 import com.dhu.fix.modules.notification.contracts.NotificationCommand;
 import com.dhu.fix.modules.notification.contracts.NotificationService;
 import com.dhu.fix.modules.notification.controller.NotificationController;
@@ -245,6 +253,33 @@ class M4ContractsAndWebMvcTest {
     }
 
     @Test
+    void operationLogsControllerShouldBindPerformanceQuery() throws Exception {
+        var dashboard = new PerformanceDashboardVO(
+                250L,
+                new PerformanceSummaryVO(4L, 3L, 1L, 0L, 25.0, 120.5, 420L, 1L),
+                List.of(),
+                List.of(),
+                List.of()
+        );
+        when(operationLogQueryService.getPerformanceDashboard(
+                eq(Instant.parse("2026-12-10T00:00:00Z")),
+                eq(Instant.parse("2026-12-10T23:59:59Z")),
+                eq(250L),
+                any()))
+                .thenReturn(dashboard);
+
+        mockMvc.perform(get("/api/admin/operation-logs/performance")
+                        .param("startTime", "2026-12-10T00:00:00Z")
+                        .param("endTime", "2026-12-10T23:59:59Z")
+                        .param("slowThresholdMs", "250"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.slowThresholdMs").value(250))
+                .andExpect(jsonPath("$.data.summary.totalCount").value(4))
+                .andExpect(jsonPath("$.data.summary.slowCount").value(1));
+    }
+
+    @Test
     void slaAdminControllerShouldValidatePutBody() throws Exception {
         mockMvc.perform(put("/api/admin/sla-rules")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -280,24 +315,29 @@ class M4ContractsAndWebMvcTest {
                 eq(LocalDate.of(2026, 12, 1)),
                 eq(LocalDate.of(2026, 12, 7)),
                 eq(1L),
+                eq(2L),
                 any()
         )).thenReturn(new OverviewStatisticsVO(
                 8L, 4L, 6L,
                 new BigDecimal("66.67"), new BigDecimal("83.33"),
                 34.17, 152.00,
                 new BigDecimal("81.82"), 11L, 11L, new BigDecimal("25.00"),
-                4.00, 3L, new BigDecimal("175.00"), List.of()
+                4.00, 3L, new BigDecimal("175.00"), List.of(),
+                1L, 1L, 0L, 0L, 1L, 1L, List.of()
         ));
-        when(analyticsService.exportOverviewCsv(any(), any(), any(), any()))
+        when(analyticsService.exportOverviewCsv(any(), any(), any(), any(), any()))
                 .thenReturn("\uFEFF指标名称,指标值\n报修总量,8\n");
 
         mockMvc.perform(get("/api/statistics/overview")
                         .param("startDate", "2026-12-01")
                         .param("endDate", "2026-12-07")
-                        .param("campusId", "1"))
+                        .param("campusId", "1")
+                        .param("categoryId", "2"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(200))
-                .andExpect(jsonPath("$.data.totalOrders").value(8));
+                .andExpect(jsonPath("$.data.totalOrders").value(8))
+                .andExpect(jsonPath("$.data.pendingOrders").value(1))
+                .andExpect(jsonPath("$.data.processingOrders").value(1));
 
         byte[] csvBytes = mockMvc.perform(get("/api/statistics/export"))
                 .andExpect(status().isOk())
@@ -326,5 +366,93 @@ class M4ContractsAndWebMvcTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value(400));
         verifyNoInteractions(acceptanceService);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void qualityContextEndpointsAndAttachmentAuthorizationShouldPreserveHonestStatus() throws Exception {
+        when(acceptanceService.listRepairRecords(eq(15L), any())).thenReturn(List.of(
+                new RepairRecordView(100L, 1, 1001L, "PROCESSING", "漏水", "更换垫片",
+                        Instant.parse("2026-12-10T06:00:00Z"), Instant.parse("2026-12-10T07:00:00Z"))
+        ));
+        when(acceptanceService.listOrderAttachments(eq(15L), any())).thenReturn(List.of(
+                new QualityAttachmentVO(1L, 15L, 501L, 1, "REPAIR_BEFORE",
+                        Instant.parse("2026-12-10T06:10:00Z"), null, "BLOCKED_503", "工单附件授权服务尚未接入"),
+                new QualityAttachmentVO(2L, 15L, 502L, 1, "REPAIR_AFTER",
+                        Instant.parse("2026-12-10T06:50:00Z"), "/api/files/502/content", "READY", null)
+        ));
+
+        mockMvc.perform(get("/api/orders/15/repair-records"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].repairRound").value(1))
+                .andExpect(jsonPath("$.data[0].workerId").value(1001));
+
+        mockMvc.perform(get("/api/orders/15/quality-attachments"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].accessStatus").value("BLOCKED_503"))
+                .andExpect(jsonPath("$.data[0].accessUrl").doesNotExist())
+                .andExpect(jsonPath("$.data[1].accessStatus").value("READY"))
+                .andExpect(jsonPath("$.data[1].accessUrl").value("/api/files/502/content"));
+
+        ObjectProvider<WorkOrderLifecycleGateway> lifecycleProvider = mock(ObjectProvider.class);
+        WorkOrderLifecycleGateway lifecycle = mock(WorkOrderLifecycleGateway.class);
+        when(lifecycleProvider.getIfAvailable()).thenReturn(lifecycle);
+        when(lifecycle.requireVisible(eq(15L), any())).thenReturn(new OrderSnapshot(
+                15L, 101L, 1001L, 1L, 1L, "NORMAL", "TO_ACCEPT", 1L, 1, null
+        ));
+        ObjectProvider<FileStorageService> fileStorageProvider = mock(ObjectProvider.class);
+        FileStorageService fileStorage = mock(FileStorageService.class);
+        when(fileStorageProvider.getIfAvailable()).thenReturn(fileStorage);
+        ObjectProvider<MaintenanceQueryService> maintenanceProvider = mock(ObjectProvider.class);
+        RepairAcceptanceMapper mapper = mock(RepairAcceptanceMapper.class);
+
+        OrderAttachmentRow r1 = new OrderAttachmentRow();
+        r1.setId(1L);
+        r1.setOrderId(15L);
+        r1.setFileId(501L);
+        r1.setRepairRound(1);
+        r1.setType("REPAIR_BEFORE");
+        r1.setCreatedAt(Instant.parse("2026-12-10T06:10:00Z"));
+
+        OrderAttachmentRow r2 = new OrderAttachmentRow();
+        r2.setId(2L);
+        r2.setOrderId(15L);
+        r2.setFileId(502L);
+        r2.setRepairRound(1);
+        r2.setType("REPAIR_AFTER");
+        r2.setCreatedAt(Instant.parse("2026-12-10T06:50:00Z"));
+
+        OrderAttachmentRow r3 = new OrderAttachmentRow();
+        r3.setId(3L);
+        r3.setOrderId(15L);
+        r3.setFileId(503L);
+        r3.setRepairRound(2);
+        r3.setType("RESULT");
+        r3.setCreatedAt(Instant.parse("2026-12-10T07:10:00Z"));
+
+        when(mapper.selectOrderAttachmentsByOrderId(15L)).thenReturn(List.of(r1, r2, r3));
+        when(fileStorage.accessUrl(eq(501L), any())).thenThrow(new BusinessException(503, "工单附件授权服务尚未接入"));
+        when(fileStorage.accessUrl(eq(502L), any())).thenReturn("/api/files/502/content");
+        when(fileStorage.accessUrl(eq(503L), any())).thenThrow(new IllegalStateException("storage IO error"));
+
+        AcceptanceServiceImpl impl = new AcceptanceServiceImpl(
+                lifecycleProvider, mock(ObjectProvider.class), mock(ObjectProvider.class),
+                mock(ObjectProvider.class), maintenanceProvider, fileStorageProvider, mapper, FIXED_CLOCK
+        );
+        List<QualityAttachmentVO> attachments = impl.listOrderAttachments(15L, new Actor(101L, Set.of(RoleCodes.REPORTER), false));
+        assertThat(attachments).hasSize(3);
+        assertThat(attachments.get(0).accessStatus()).isEqualTo("BLOCKED_503");
+        assertThat(attachments.get(0).accessUrl()).isNull();
+        assertThat(attachments.get(1).accessStatus()).isEqualTo("READY");
+        assertThat(attachments.get(1).accessUrl()).isEqualTo("/api/files/502/content");
+        assertThat(attachments.get(2).accessStatus()).isEqualTo("UNAVAILABLE");
+        assertThat(attachments.get(2).accessUrl()).isNull();
+
+        when(fileStorageProvider.getIfAvailable()).thenReturn(null);
+        List<QualityAttachmentVO> degraded = impl.listOrderAttachments(15L, new Actor(101L, Set.of(RoleCodes.REPORTER), false));
+        assertThat(degraded).allSatisfy(att -> {
+            assertThat(att.accessStatus()).isEqualTo("UNAVAILABLE");
+            assertThat(att.accessUrl()).isNull();
+        });
     }
 }

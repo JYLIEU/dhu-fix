@@ -69,6 +69,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "dhu-fix.m4.scheduling.enabled=false"
 })
 @ActiveProfiles("m1-auth")
+@org.springframework.context.annotation.Import(com.dhu.fix.modules.system.AuthTestTime.class)
 @AutoConfigureMockMvc
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 // 本类无 Mockito 替身，仅保留实际使用的监听器，避免启动无关的动态代理附加进程。
@@ -110,7 +111,8 @@ public class AuthIntegrationTest {
     }
 
     @BeforeEach
-    void seedIsolatedDatabase() throws Exception {
+    void seedIsolatedDatabase(@Autowired com.dhu.fix.modules.stub.MutableTestClock clock) throws Exception {
+        clock.advance(java.time.Duration.ofSeconds(61));
         try (var connection = jdbc.getDataSource().getConnection()) {
             assertTrue(connection.getMetaData().getURL().startsWith("jdbc:h2:mem:m1_auth_batch"));
         }

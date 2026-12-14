@@ -5,6 +5,7 @@ import com.dhu.fix.common.exception.BusinessException;
 import com.dhu.fix.modules.files.contracts.FileInfo;
 import com.dhu.fix.modules.files.entity.FileMetadata;
 import com.dhu.fix.modules.files.storage.ObjectStorageClient;
+import com.dhu.fix.modules.system.service.M1OutcomeAudit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.transaction.annotation.Propagation;
@@ -62,15 +63,16 @@ public class FileUploadService {
             storage.put(key, image.content(), image.mediaType());
             return writer.save(metadata);
         } catch (RuntimeException failure) {
+            String trace = M1OutcomeAudit.traceId();
             // 上传超时也可能已在存储端落对象，使用本次随机 Key 尝试幂等删除。
             try {
                 storage.delete(key);
             } catch (RuntimeException deleteFailure) {
-                log.error("FILE_UPLOAD_COMPENSATION_FAILED objectKey={} ownerId={} uploadFailureType={} deleteFailureType={}",
-                        key, actor.userId(), failure.getClass().getSimpleName(), deleteFailure.getClass().getSimpleName());
+                log.error("FILE_UPLOAD_COMPENSATION_FAILED traceId={} ownerId={} uploadFailureType={} deleteFailureType={}",
+                        trace, actor.userId(), failure.getClass().getSimpleName(), deleteFailure.getClass().getSimpleName());
             }
-            log.warn("FILE_UPLOAD_FAILED objectKey={} ownerId={} failureType={}",
-                    key, actor.userId(), failure.getClass().getSimpleName());
+            log.warn("FILE_UPLOAD_FAILED traceId={} ownerId={} failureType={}",
+                    trace, actor.userId(), failure.getClass().getSimpleName());
             throw new BusinessException(503, "文件上传失败，请稍后重试");
         }
     }

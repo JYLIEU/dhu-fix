@@ -28,6 +28,50 @@ export interface OperationLogQueryParams {
 
 const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true'
 
+export interface PerformanceSummary {
+  totalCount: number
+  successCount: number
+  failedCount: number
+  rolledBackCount: number
+  failureRatePercent: number | null
+  avgDurationMs: number | null
+  maxDurationMs: number | null
+  slowCount: number
+}
+
+export interface ActionPerformanceStat {
+  action: string
+  totalCount: number
+  successCount: number
+  failedOrRolledBackCount: number
+  failureRatePercent: number | null
+  avgDurationMs: number | null
+  maxDurationMs: number | null
+  slowCount: number
+}
+
+export interface PerformanceTrendPoint {
+  timeBucket: string
+  totalCount: number
+  failedOrRolledBackCount: number
+  avgDurationMs: number | null
+  slowCount: number
+}
+
+export interface PerformanceDashboard {
+  slowThresholdMs: number
+  summary: PerformanceSummary
+  actionStats: ActionPerformanceStat[]
+  dailyTrends: PerformanceTrendPoint[]
+  slowOperations: OperationLogItem[]
+}
+
+export interface PerformanceQueryParams {
+  startTime?: string
+  endTime?: string
+  slowThresholdMs?: number
+}
+
 export async function listOperationLogs(
   params: OperationLogQueryParams = {}
 ): Promise<PageResult<OperationLogItem>> {
@@ -55,6 +99,53 @@ export async function listOperationLogs(
   }
   return request<PageResult<OperationLogItem>>({
     url: '/admin/operation-logs',
+    method: 'GET',
+    params
+  })
+}
+
+export async function getPerformanceDashboard(
+  params: PerformanceQueryParams = {}
+): Promise<PerformanceDashboard> {
+  if (USE_MOCK) {
+    return {
+      slowThresholdMs: params.slowThresholdMs ?? 500,
+      summary: {
+        totalCount: 12,
+        successCount: 11,
+        failedCount: 0,
+        rolledBackCount: 1,
+        failureRatePercent: 8.33,
+        avgDurationMs: 48.5,
+        maxDurationMs: 620,
+        slowCount: 1
+      },
+      actionStats: [
+        {
+          action: 'ORDER_INSPECTION',
+          totalCount: 5,
+          successCount: 4,
+          failedOrRolledBackCount: 1,
+          failureRatePercent: 20.0,
+          avgDurationMs: 64.0,
+          maxDurationMs: 620,
+          slowCount: 1
+        }
+      ],
+      dailyTrends: [
+        {
+          timeBucket: '2026-12-10',
+          totalCount: 12,
+          failedOrRolledBackCount: 1,
+          avgDurationMs: 48.5,
+          slowCount: 1
+        }
+      ],
+      slowOperations: []
+    }
+  }
+  return request<PerformanceDashboard>({
+    url: '/admin/operation-logs/performance',
     method: 'GET',
     params
   })

@@ -108,7 +108,18 @@ CREATE INDEX IF NOT EXISTS idx_oplog_trace ON operation_log (trace_id);
 CREATE INDEX IF NOT EXISTS idx_oplog_action_occurred ON operation_log (action, occurred_at);
 
 -- 跨模块只读统计所需的补充表与列（M1/M2）
+ALTER TABLE repair_order ADD COLUMN IF NOT EXISTS campus_id BIGINT;
 ALTER TABLE repair_order ADD COLUMN IF NOT EXISTS sla_rule_version INT NOT NULL DEFAULT 1;
+
+CREATE TABLE IF NOT EXISTS order_attachment (
+    id           BIGINT AUTO_INCREMENT PRIMARY KEY,
+    order_id     BIGINT      NOT NULL,
+    file_id      BIGINT      NOT NULL,
+    repair_round INT         NOT NULL DEFAULT 1,
+    type         VARCHAR(32) NOT NULL DEFAULT 'REPORT',
+    created_at   TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uk_m4_attachment_order_file_type UNIQUE (order_id, file_id, type)
+);
 
 CREATE TABLE IF NOT EXISTS campus_location (
     id         BIGINT AUTO_INCREMENT PRIMARY KEY,

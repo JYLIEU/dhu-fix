@@ -21,7 +21,7 @@ public class SlaScanTask {
         this.clock = clock;
     }
 
-    @Scheduled(cron = "0 * * * * ?")
+    @Scheduled(cron = "${dhu-fix.m4.sla.scan-cron:0 * * * * ?}")
     public void scan() {
         Instant now = clock.instant();
         slaEventService.scanAcceptTimeouts(now);

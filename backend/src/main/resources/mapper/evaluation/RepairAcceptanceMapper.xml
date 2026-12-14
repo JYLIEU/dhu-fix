@@ -17,4 +17,12 @@
         WHERE order_id = #{orderId}
         ORDER BY repair_round ASC, id ASC
     </select>
+
+    <select id="selectOrderAttachmentsByOrderId"
+            resultType="com.dhu.fix.modules.evaluation.entity.OrderAttachmentRow">
+        SELECT id, order_id, file_id, repair_round, type, created_at
+        FROM order_attachment
+        WHERE order_id = #{orderId}
+        ORDER BY repair_round ASC, id ASC
+    </select>
 </mapper>

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { createSSRApp, defineComponent, h } from 'vue'
 import { renderToString } from '@vue/server-renderer'
@@ -6,13 +8,24 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import ElementPlus, { ID_INJECTION_KEY, ZINDEX_INJECTION_KEY } from 'element-plus'
 import { AxiosHeaders, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios'
 import http from '@/api/http'
-import { listAcceptances, getEvaluation, submitInspection, submitEvaluation } from '@/api/evaluation'
-import { getOverviewStatistics, getStatisticsTrends } from '@/api/analytics'
+import {
+  listAcceptances,
+  getEvaluation,
+  listOrderAttachments,
+  listOrderRepairRecords,
+  submitInspection,
+  submitEvaluation
+} from '@/api/evaluation'
+import { listOrders } from '@/api/orders'
+import { downloadOverviewCsv, getOverviewStatistics, getStatisticsTrends } from '@/api/analytics'
+import { getPerformanceDashboard } from '@/api/audit'
 import { useAuthStore } from '@/stores/auth'
 import QualityWorkbenchView from '../quality/QualityWorkbenchView.vue'
 import QualityActionPanel from '../quality/QualityActionPanel.vue'
 import ReworkTimeline from '../quality/ReworkTimeline.vue'
 import SlaRuleConfigView from '../analytics/SlaRuleConfigView.vue'
+import OverviewDashboard from '../analytics/OverviewDashboard.vue'
+import PerformanceDashboardView from '../audit/PerformanceDashboardView.vue'
 
 function okResponse(config: InternalAxiosRequestConfig, data: unknown): AxiosResponse {
   return { config, data: { code: 200, message: '操作成功', data }, status: 200, statusText: 'OK', headers: new AxiosHeaders() }
@@ -70,6 +83,8 @@ describe('M4 质量工作台、时间线与 SLA 权限视图', () => {
     })
     expect(authedHtml).toContain('真实工单与身份')
     expect(authedHtml).toContain('我的相关工单')
+    expect(authedHtml).toContain('待验收')
+    expect(authedHtml).toContain('el-pagination')
     expect(authedHtml).not.toContain('体验身份')
     expect(authedHtml).not.toContain('value="1024"')
     expect(authedHtml).not.toContain('#1024')
@@ -104,9 +119,93 @@ describe('M4 质量工作台、时间线与 SLA 权限视图', () => {
     })
     expect(html).toContain('已完成')
     expect(html).toContain('第 2 轮维修')
+    expect(html).toContain('维修记录与现场照片')
+    expect(html).toContain('暂无维修过程记录与现场附件')
     expect(html).not.toContain('v9')
     // evaluationLoaded 在未完成服务端确认前为 false，防止接口异常时误开放评价入口
     expect(html).not.toContain('评价本次服务')
+    // 禁止将私有附件路径直接写入 img/el-image src
+    expect(html).not.toContain('/api/files/')
+  })
+
+  it('QualityActionPanel 保留报修人催办与验收交互按钮并兼容 OrderDetailView 嵌入 Props/Emits', async () => {
+    const urgeHtml = await renderComponent(QualityActionPanel, {
+      props: {
+        orderId: 66,
+        status: 'PROCESSING',
+        version: 2,
+        repairRound: 1,
+        reporterId: 2001,
+        currentUserId: 2001,
+        currentUserRoles: ['REPORTER']
+      }
+    })
+    expect(urgeHtml).toContain('催办进度')
+    expect(urgeHtml).not.toContain('确认验收 / 申请返修')
+
+    const inspectHtml = await renderComponent(QualityActionPanel, {
+      props: {
+        orderId: 67,
+        status: 'TO_ACCEPT',
+        version: 3,
+        repairRound: 1,
+        reporterId: 2001,
+        currentUserId: 2001,
+        currentUserRoles: ['REPORTER']
+      }
+    })
+    expect(inspectHtml).toContain('确认验收 / 申请返修')
+    expect(inspectHtml).not.toContain('催办进度')
+
+    // 校验 M2 OrderDetailView 嵌入契约 Props 与 Emits 零破坏
+    const panelMeta = QualityActionPanel as unknown as {
+      props?: Record<string, unknown>
+      emits?: string[]
+    }
+    expect(Object.keys(panelMeta.props ?? {}).sort()).toEqual([
+      'currentUserId',
+      'currentUserRoles',
+      'orderId',
+      'repairRound',
+      'reporterId',
+      'status',
+      'version'
+    ])
+    expect(panelMeta.emits ?? []).toEqual(['state-changed', 'conflict-refresh'])
+
+    const hostWrapper = defineComponent({
+      setup() {
+        return () =>
+          h(QualityActionPanel, {
+            orderId: 68,
+            status: 'TO_ACCEPT',
+            version: 4,
+            repairRound: 2,
+            reporterId: 2001,
+            currentUserId: 2001,
+            currentUserRoles: ['REPORTER'],
+            onStateChanged: () => undefined,
+            onConflictRefresh: () => undefined
+          })
+      }
+    })
+    const hostHtml = await renderComponent(hostWrapper)
+    expect(hostHtml).toContain('确认验收 / 申请返修')
+    expect(hostHtml).toContain('第 2 轮维修')
+
+    // 静态结构防线：彻底移除 att.accessUrl / preview-src-list，接入 useQualityAttachments 与页内 el-dialog
+    const panelSource = readFileSync(
+      resolve(process.cwd(), 'src/views/quality/QualityActionPanel.vue'),
+      'utf-8'
+    )
+    expect(panelSource).not.toContain('att.accessUrl')
+    expect(panelSource).not.toContain('preview-src-list')
+    expect(panelSource).toContain('useQualityAttachments')
+    expect(panelSource).toContain('<el-dialog')
+    expect(panelSource).toContain('onBeforeUnmount(disposeAttachments)')
+    expect(panelSource).toContain('预览大图')
+    expect(panelSource).toContain('attachment-blocked')
+    expect(panelSource).toContain('att.accessStatus')
   })
 
   it('ReworkTimeline 严格区分查询失败与正常空数据', async () => {
@@ -158,6 +257,8 @@ describe('M4 质量工作台、时间线与 SLA 权限视图', () => {
     }
 
     await listAcceptances(88)
+    await listOrderRepairRecords(88)
+    await listOrderAttachments(88)
     await getEvaluation(88)
     await submitInspection(88, { expectedVersion: 4, passed: false, reason: '漏水' })
     await submitEvaluation(88, { speedScore: 5, attitudeScore: 5, qualityScore: 4, content: '好' })
@@ -166,11 +267,134 @@ describe('M4 质量工作台、时间线与 SLA 权限视图', () => {
 
     expect(calls.map((c) => `${c.method?.toUpperCase()} ${c.url}`)).toEqual([
       'GET /orders/88/acceptances',
+      'GET /orders/88/repair-records',
+      'GET /orders/88/quality-attachments',
       'GET /orders/88/evaluation',
       'POST /orders/88/inspection',
       'POST /orders/88/evaluation',
       'GET /statistics/overview',
       'GET /statistics/trends'
     ])
+  })
+
+  it('工作台工单查询支持状态筛选与第 21 条服务端分页', async () => {
+    const capturedParams: Array<Record<string, unknown>> = []
+    http.defaults.adapter = async (config) => {
+      capturedParams.push((config.params ?? {}) as Record<string, unknown>)
+      return okResponse(config, {
+        records: [
+          {
+            id: 21,
+            orderNo: 'WX20261201021',
+            reporterId: 2001,
+            workerId: 1001,
+            categoryId: 1,
+            locationId: 1,
+            title: '第21条待验收工单',
+            priority: 'NORMAL',
+            status: 'TO_ACCEPT',
+            version: 5,
+            repairRound: 1,
+            createdAt: '2026-12-01T00:00:00Z',
+            updatedAt: '2026-12-01T01:00:00Z'
+          }
+        ],
+        total: 21,
+        page: 2,
+        size: 20
+      })
+    }
+
+    const res = await listOrders({ status: 'TO_ACCEPT', page: 2, size: 20 })
+    expect(capturedParams[0]).toEqual({ status: 'TO_ACCEPT', page: 2, size: 20 })
+    expect(res.total).toBe(21)
+    expect(res.records[0].id).toBe(21)
+  })
+
+  it('OverviewDashboard 展示待处理/维修中独立状态卡片及独立状态分布区块并支持类别筛选导出', async () => {
+    const html = await renderComponent(OverviewDashboard, {
+      roles: ['LOGISTICS_ADMIN'],
+      path: '/statistics/overview'
+    })
+    expect(html).toContain('待处理工单')
+    expect(html).toContain('维修中工单')
+    expect(html).toContain('工单独立状态分布')
+    expect(html).toContain('全部报修类型')
+    expect(html).toContain('重置')
+
+    const calls: Array<{ url?: string; params?: Record<string, unknown> }> = []
+    http.defaults.adapter = async (config) => {
+      calls.push({ url: config.url, params: (config.params ?? {}) as Record<string, unknown> })
+      if (config.url === '/statistics/export') {
+        return {
+          config,
+          data: new Blob(['\uFEFF指标名称,指标值\n'], { type: 'text/csv' }),
+          status: 200,
+          statusText: 'OK',
+          headers: new AxiosHeaders()
+        }
+      }
+      return okResponse(config, { totalOrders: 0, statusDistribution: [], faultCategoryDistribution: [] })
+    }
+
+    await getOverviewStatistics({ startDate: '2026-12-01', endDate: '2026-12-07', campusId: 1, categoryId: 2 })
+    await downloadOverviewCsv({ startDate: '2026-12-01', endDate: '2026-12-07', campusId: 1, categoryId: 2 })
+
+    expect(calls[0]).toEqual({
+      url: '/statistics/overview',
+      params: { startDate: '2026-12-01', endDate: '2026-12-07', campusId: 1, categoryId: 2 }
+    })
+    expect(calls[1]).toEqual({
+      url: '/statistics/export',
+      params: { startDate: '2026-12-01', endDate: '2026-12-07', campusId: 1, categoryId: 2 }
+    })
+  })
+
+  it('PerformanceDashboardView 正确渲染性能看板并支持慢阈值查询参数', async () => {
+    const html = await renderComponent(PerformanceDashboardView, {
+      roles: ['SYS_ADMIN'],
+      path: '/admin/performance'
+    })
+    expect(html).toContain('接口性能监控看板')
+    expect(html).toContain('审计采样请求总数')
+    expect(html).toContain('平均接口耗时')
+    expect(html).toContain('慢操作阈值(ms)')
+
+    const calls: Array<{ url?: string; params?: Record<string, unknown> }> = []
+    http.defaults.adapter = async (config) => {
+      calls.push({ url: config.url, params: (config.params ?? {}) as Record<string, unknown> })
+      return okResponse(config, {
+        slowThresholdMs: 250,
+        summary: {
+          totalCount: 4,
+          successCount: 3,
+          failedCount: 1,
+          rolledBackCount: 0,
+          failureRatePercent: 25,
+          avgDurationMs: 120.5,
+          maxDurationMs: 420,
+          slowCount: 1
+        },
+        actionStats: [],
+        dailyTrends: [],
+        slowOperations: []
+      })
+    }
+
+    const dashboard = await getPerformanceDashboard({
+      startTime: '2026-12-10T00:00:00Z',
+      endTime: '2026-12-10T23:59:59Z',
+      slowThresholdMs: 250
+    })
+    expect(calls[0]).toEqual({
+      url: '/admin/operation-logs/performance',
+      params: {
+        startTime: '2026-12-10T00:00:00Z',
+        endTime: '2026-12-10T23:59:59Z',
+        slowThresholdMs: 250
+      }
+    })
+    expect(dashboard.summary.totalCount).toBe(4)
+    expect(dashboard.summary.slowCount).toBe(1)
   })
 })

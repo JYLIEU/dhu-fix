@@ -279,10 +279,10 @@ class SlaIdempotencyIT {
     void shouldFilterSlaEventsByCampusForLogisticsAdmin() {
         jdbc.update("INSERT INTO campus_location (id, parent_id, level, name) VALUES (1, NULL, 1, '松江校区')");
         jdbc.update("INSERT INTO campus_location (id, parent_id, level, name) VALUES (2, NULL, 1, '延安路校区')");
-        jdbc.update("INSERT INTO repair_order (id, order_no, reporter_id, worker_id, category_id, location_id, title, priority, status, version, repair_round) "
-                + "VALUES (701, 'WX-701', 2001, 101, 1, 1, 'A', 'NORMAL', 'ASSIGNED', 1, 1)");
-        jdbc.update("INSERT INTO repair_order (id, order_no, reporter_id, worker_id, category_id, location_id, title, priority, status, version, repair_round) "
-                + "VALUES (702, 'WX-702', 2001, 101, 1, 2, 'B', 'NORMAL', 'ASSIGNED', 1, 1)");
+        jdbc.update("INSERT INTO repair_order (id, order_no, reporter_id, worker_id, category_id, location_id, campus_id, title, priority, status, version, repair_round) "
+                + "VALUES (701, 'WX-701', 2001, 101, 1, 1, 1, 'A', 'NORMAL', 'ASSIGNED', 1, 1)");
+        jdbc.update("INSERT INTO repair_order (id, order_no, reporter_id, worker_id, category_id, location_id, campus_id, title, priority, status, version, repair_round) "
+                + "VALUES (702, 'WX-702', 2001, 101, 1, 2, 2, 'B', 'NORMAL', 'ASSIGNED', 1, 1)");
         insertReassignedEvent(701L, 1, 1L);
         insertReassignedEvent(702L, 1, 1L);
 

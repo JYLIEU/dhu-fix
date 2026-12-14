@@ -13,6 +13,7 @@
         <result property="repairRound" column="repair_round"/>
         <result property="categoryId" column="category_id"/>
         <result property="locationId" column="location_id"/>
+        <result property="campusId" column="campus_id"/>
         <result property="reporterId" column="reporter_id"/>
         <result property="workerId" column="worker_id"/>
         <result property="deadline" column="deadline"/>
@@ -32,6 +33,7 @@
         o.repair_round,
         o.category_id,
         o.location_id,
+        o.campus_id,
         o.reporter_id,
         o.worker_id,
         o.deadline,

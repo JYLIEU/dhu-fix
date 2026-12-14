@@ -21,9 +21,29 @@ import java.time.Instant;
 @TestConfiguration
 public class M4TestSupportConfig {
 
-    private static final String MYSQL_URL =
-            "jdbc:mysql://127.0.0.1:3306/dhu_fix_m4_test?connectionTimeZone=UTC"
+    private static final String MYSQL_URL_TEMPLATE =
+            "jdbc:mysql://127.0.0.1:%d/dhu_fix_m4_test?connectionTimeZone=UTC"
                     + "&sslMode=DISABLED&allowPublicKeyRetrieval=true";
+
+    private static int resolveMysqlPort(Environment env) {
+        String raw = env.getProperty("M4_MYSQL_PORT");
+        if (!StringUtils.hasText(raw)) {
+            raw = System.getenv("M4_MYSQL_PORT");
+        }
+        if (!StringUtils.hasText(raw)) {
+            return 3306;
+        }
+        int port;
+        try {
+            port = Integer.parseInt(raw.trim());
+        } catch (NumberFormatException ex) {
+            throw new IllegalStateException("Invalid M4_MYSQL_PORT: " + raw, ex);
+        }
+        if (port < 1024 || port > 65535) {
+            throw new IllegalStateException("M4_MYSQL_PORT must be between 1024 and 65535: " + port);
+        }
+        return port;
+    }
 
     @Bean
     public static BeanFactoryPostProcessor m4DataSourceConfigurationGuard(Environment env) {
@@ -31,8 +51,10 @@ public class M4TestSupportConfig {
             String url = env.getRequiredProperty("spring.datasource.url");
             String poolUrl = env.getProperty("spring.datasource.hikari.jdbc-url", url);
             if (env.acceptsProfiles(Profiles.of("mysql-m4"))) {
-                if (!MYSQL_URL.equals(url) || !MYSQL_URL.equals(poolUrl)) {
-                    throw new IllegalStateException("M4 MySQL tests require 127.0.0.1:3306/dhu_fix_m4_test");
+                int port = resolveMysqlPort(env);
+                String expectedUrl = MYSQL_URL_TEMPLATE.formatted(port);
+                if (!expectedUrl.equals(url) || !expectedUrl.equals(poolUrl)) {
+                    throw new IllegalStateException("M4 MySQL tests require 127.0.0.1:" + port + "/dhu_fix_m4_test");
                 }
                 if (!StringUtils.hasText(System.getenv("M4_MYSQL_USERNAME"))
                         || !StringUtils.hasLength(System.getenv("M4_MYSQL_PASSWORD"))) {

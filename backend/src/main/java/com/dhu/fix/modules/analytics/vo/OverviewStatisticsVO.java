@@ -18,6 +18,13 @@ public record OverviewStatisticsVO(
         Double avgSatisfactionStar,
         long evaluationCount,
         BigDecimal totalMaterialCost,
-        List<FaultCategoryStatVO> faultCategoryDistribution
+        List<FaultCategoryStatVO> faultCategoryDistribution,
+        long pendingOrders,
+        long processingOrders,
+        long toAcceptOrders,
+        long reworkOrders,
+        long cancelledOrders,
+        long rejectedOrders,
+        List<OrderStatusStatVO> statusDistribution
 ) {
 }

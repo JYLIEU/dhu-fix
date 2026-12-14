@@ -5,6 +5,7 @@ import { ElMessage } from 'element-plus'
 import { useAuthStore } from '../../stores/auth'
 import { authenticatedDestination, installAuthGuard, safeRedirect } from '../authGuard'
 import m3Routes from '../inventory.routes'
+import m2Routes from '../modules/m2-workorder'
 import m4Routes from '../modules/m4-quality'
 import m1Routes from '../modules/m1-auth'
 import systemRoutes from '../modules/m1-system'
@@ -35,6 +36,7 @@ describe('统一认证守卫、404兜底与站内回跳', () => {
         ...routeStubs(systemRoutes),
         ...routeStubs(m3Routes),
         ...routeStubs(m4Routes),
+        ...routeStubs(m2Routes),
         ...routeStubs(notFoundRoutes),
         { path: '/public-info', component: { render: () => null }, meta: { public: true } }
       ]
@@ -110,10 +112,19 @@ describe('统一认证守卫、404兜底与站内回跳', () => {
     expect(router.currentRoute.value.fullPath).toBe('/maintenance/workspace/42?tab=records')
   })
 
-  it('已登录访问登录页返回安全默认页面', async () => {
-    signIn()
+  it.each([
+    { roles: ['WORKER'], home: '/maintenance/tasks' },
+    { roles: ['REPORTER'], home: '/m2/orders' },
+    { roles: ['LOGISTICS_ADMIN'], home: '/statistics/overview' },
+    { roles: ['SYS_ADMIN'], home: '/statistics/overview' },
+    { roles: ['UNKNOWN'], home: '/account/profile' },
+    { roles: [], home: '/account/profile' },
+    { roles: ['REPORTER', 'SYS_ADMIN'], home: '/statistics/overview' },
+    { roles: ['SYS_ADMIN', 'WORKER'], home: '/maintenance/tasks' }
+  ])('登录页按 $roles 跳转至 $home', async ({ roles, home }) => {
+    signIn(roles)
     await router.push('/login')
-    expect(router.currentRoute.value.path).toBe('/maintenance/tasks')
+    expect(router.currentRoute.value.path).toBe(home)
   })
 
   it('基础服务入口进入首页，合法业务回跳优先于默认首页', async () => {
@@ -128,7 +139,7 @@ describe('统一认证守卫、404兜底与站内回跳', () => {
   it('登录页尾斜线同样避免已登录用户留在登录页', async () => {
     signIn()
     await router.push('/login/')
-    expect(router.currentRoute.value.path).toBe('/maintenance/tasks')
+    expect(router.currentRoute.value.path).toBe('/m2/orders')
   })
 
   it.each([
@@ -142,7 +153,7 @@ describe('统一认证守卫、404兜底与站内回跳', () => {
   it('未知路径不会被当作合法登录回跳，仍使用安全默认页面', async () => {
     signIn()
     expect(safeRedirect(router, '/not-a-real-route', ['REPORTER'])).toBeNull()
-    expect(authenticatedDestination(router, '/not-a-real-route', ['REPORTER'])).toBe('/maintenance/tasks')
+    expect(authenticatedDestination(router, '/not-a-real-route', ['REPORTER'])).toBe('/m2/orders')
   })
 
   it('拒绝多值query参数并保留合法站内路径', () => {
@@ -154,13 +165,13 @@ describe('统一认证守卫、404兜底与站内回跳', () => {
   it('已登录访问含外部回跳的登录页仅进入安全默认页', async () => {
     signIn()
     await router.push({ path: '/login', query: { redirect: 'https://evil.example' } })
-    expect(router.currentRoute.value.path).toBe('/maintenance/tasks')
+    expect(router.currentRoute.value.path).toBe('/m2/orders')
   })
 
   it('复用M4审计角色限制，REPORTER不得进入', async () => {
     signIn()
     await router.push('/admin/operation-logs')
-    expect(router.currentRoute.value.path).toBe('/maintenance/tasks')
+    expect(router.currentRoute.value.path).toBe('/m2/orders')
     expect(ElMessage.error).toHaveBeenCalledWith('无权限访问此页面')
     expect(auth.isAuthenticated).toBe(true)
   })
@@ -186,7 +197,7 @@ describe('统一认证守卫、404兜底与站内回跳', () => {
   it('新增M1维护页拒绝普通用户', async () => {
     signIn(['REPORTER'])
     await router.push('/admin/system/directory')
-    expect(router.currentRoute.value.path).toBe('/maintenance/tasks')
+    expect(router.currentRoute.value.path).toBe('/m2/orders')
     expect(ElMessage.error).toHaveBeenCalledWith('无权限访问此页面')
   })
 

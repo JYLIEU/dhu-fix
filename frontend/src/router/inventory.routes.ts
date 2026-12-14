@@ -1,4 +1,19 @@
 import type { RouteRecordRaw } from 'vue-router'
+import { useAuthStore } from '@/stores/auth'
+
+/**
+ * 按当前登录用户角色分配默认首页（与 M1 约定的口径）：
+ * WORKER → 维修任务；LOGISTICS_ADMIN/SYS_ADMIN → M4 统计总览；REPORTER → M2 我的工单列表。
+ * 未登录或角色信息尚未恢复时回退个人信息页，由认证守卫接管登录跳转；
+ * 此处只决定落地页，各页面自身的 meta.roles 权限检查保持不变。
+ */
+function defaultHome(): string {
+  const roles = useAuthStore().currentUser?.roles ?? []
+  if (roles.includes('WORKER')) return '/maintenance/tasks'
+  if (roles.includes('LOGISTICS_ADMIN') || roles.includes('SYS_ADMIN')) return '/statistics/overview'
+  if (roles.includes('REPORTER')) return '/m2/orders'
+  return '/account/profile'
+}
 
 /**
  * M3 维修执行与物料库存路由，由主路由统一导入。
@@ -7,7 +22,7 @@ const m3Routes: RouteRecordRaw[] = [
   {
     path: '/',
     component: () => import('@/layouts/M3Layout.vue'),
-    redirect: '/maintenance/tasks',
+    redirect: defaultHome,
     children: [
       {
         path: 'maintenance/tasks',
