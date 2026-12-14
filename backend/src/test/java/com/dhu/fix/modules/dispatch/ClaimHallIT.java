@@ -14,6 +14,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.jdbc.Sql;
 
 import java.util.List;
 import java.util.Set;
@@ -29,6 +31,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 @SpringBootTest(properties = "dhu-fix.m4.scheduling.enabled=false")
 @ActiveProfiles("test")
+// 抢单大厅需要 M1 正式目录的账号-角色联查（sys_user/sys_role/sys_user_role），
+// 沿用派单并发测试的 H2 扩展脚本补齐这些表；
+// 用随机库名隔离，避免扩展脚本建的精简 sys_user 污染共享默认库的其他 IT。
+@TestPropertySource(properties = {
+        "spring.datasource.url=jdbc:h2:mem:claim_hall_${random.uuid};MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=10000"
+})
+@Sql(scripts = "classpath:assignment-directory-h2.sql", executionPhase = Sql.ExecutionPhase.BEFORE_TEST_CLASS)
 class ClaimHallIT {
 
     private static final Actor REPORTER = new Actor(1L, Set.of("REPORTER"), false);
@@ -51,6 +60,13 @@ class ClaimHallIT {
         jdbcTemplate.update("DELETE FROM order_flow");
         jdbcTemplate.update("DELETE FROM order_attachment");
         jdbcTemplate.update("DELETE FROM repair_order");
+        // 抢单大厅现在需要解析当前工人在目录中的档案与剩余容量，
+        // 为 WORKER（用户 2）准备一条在岗且有剩余容量的档案。
+        jdbcTemplate.update("DELETE FROM worker_profile WHERE user_id = 2");
+        jdbcTemplate.update("""
+                INSERT INTO worker_profile (user_id, on_duty, capacity, active_count)
+                VALUES (2, TRUE, 5, 0)
+                """);
     }
 
     @Test
