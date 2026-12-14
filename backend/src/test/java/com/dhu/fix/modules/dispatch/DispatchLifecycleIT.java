@@ -9,6 +9,7 @@ import com.dhu.fix.common.exception.BusinessException;
 import com.dhu.fix.modules.dispatch.contracts.DispatchResult;
 import com.dhu.fix.modules.dispatch.contracts.DispatchService;
 import com.dhu.fix.modules.sla.spi.SlaOrderCandidate;
+import com.dhu.fix.modules.workorder.contracts.WorkOrderQueryService;
 import com.dhu.fix.modules.workorder.contracts.WorkOrderService;
 import com.dhu.fix.modules.workorder.dto.CreateOrderDTO;
 import com.dhu.fix.modules.workorder.service.WorkOrderCommandService;
@@ -55,6 +56,8 @@ class DispatchLifecycleIT {
     @Autowired
     private WorkOrderService workOrderService;
     @Autowired
+    private WorkOrderQueryService workOrderQueryService;
+    @Autowired
     private WorkOrderCommandService workOrderCommandService;
     @Autowired
     private M2SlaOrderQueryAdapter slaOrderQueryAdapter;
@@ -69,6 +72,10 @@ class DispatchLifecycleIT {
         jdbc.update("DELETE FROM dispatch_command");
         jdbc.update("DELETE FROM dispatch_record");
         jdbc.update("DELETE FROM order_flow");
+        jdbc.update("DELETE FROM material_request_detail");
+        jdbc.update("DELETE FROM material_request");
+        jdbc.update("DELETE FROM repair_record");
+        jdbc.update("DELETE FROM sys_user_campus");
         jdbc.update("DELETE FROM repair_order");
         jdbc.update("DELETE FROM worker_area");
         jdbc.update("DELETE FROM worker_skill");
@@ -126,6 +133,69 @@ class DispatchLifecycleIT {
         assertEquals("TO_ASSIGN", snapshot.status());
         assertNull(snapshot.workerId());
         assertEquals(0, activeCount(workerId), "拒单必须归还容量");
+    }
+
+    // ---------------------------------------------------------------- M2-C2
+
+    @Test
+    void logisticsAdminIsScopedByAuthorizedCampus() {
+        long workerA = insertWorker(811L, 1);
+        long workerB = insertWorker(812L, 1);
+        long orderA = insertOrder("WX-CAMPUS-1", "PROCESSING", 1, workerA, 1L, null, null);
+        long orderB = insertOrder("WX-CAMPUS-2", "PROCESSING", 1, workerB, 1L, null, null);
+        jdbc.update("UPDATE repair_order SET campus_id = 3 WHERE id = ?", orderA);
+        jdbc.update("UPDATE repair_order SET campus_id = 4 WHERE id = ?", orderB);
+        jdbc.update("DELETE FROM sys_user_campus WHERE user_id = 9101");
+        jdbc.update("DELETE FROM sys_user_role WHERE user_id = 9101");
+        jdbc.update("DELETE FROM sys_user WHERE id = 9101");
+        jdbc.update("INSERT INTO sys_user (id, status) VALUES (9101, 'ENABLED')");
+        jdbc.update("MERGE INTO sys_role (id, role_code) KEY(id) VALUES (9101, 'LOGISTICS_ADMIN')");
+        jdbc.update("INSERT INTO sys_user_role (user_id, role_id) VALUES (9101, 9101)");
+        jdbc.update("INSERT INTO sys_user_campus (user_id, campus_id, created_by, created_at) "
+                + "VALUES (9101, 3, 1, CURRENT_TIMESTAMP)");
+        Actor logisticsAdmin = new Actor(9101L, Set.of(RoleCodes.LOGISTICS_ADMIN), false);
+
+        var page = workOrderQueryService.listOrders(null, 1, 10, logisticsAdmin);
+        assertEquals(1, page.total(), "仅返回授权校区工单");
+        assertEquals(orderA, page.records().get(0).getId());
+
+        BusinessException denied = assertThrows(BusinessException.class,
+                () -> dispatchService.transfer(orderB, 1L, workerA, logisticsAdmin));
+        assertEquals(403, denied.getCode(), "跨校区转派必须拒绝");
+        assertEquals(workerB, jdbc.queryForObject(
+                "SELECT worker_id FROM repair_order WHERE id = ?", Long.class, orderB));
+    }
+
+    // ---------------------------------------------------------------- M2-C3
+
+    @Test
+    void transferShouldRejectWhenMaterialNotSettled() {
+        long workerId = insertWorker(801L, 1);
+        long targetWorkerId = insertWorker(802L, 0);
+        long orderId = insertOrder("WX-TRANSFER-1", "PROCESSING", 1, workerId, 1L, null, null);
+        jdbc.update("INSERT INTO repair_record (order_id, repair_round, worker_id, progress, started_at) "
+                + "VALUES (?, 1, ?, 'IN_PROGRESS', CURRENT_TIMESTAMP)", orderId, workerId);
+        Long recordId = jdbc.queryForObject(
+                "SELECT id FROM repair_record WHERE order_id = ?", Long.class, orderId);
+        jdbc.update("INSERT INTO material_request (repair_record_id, requester_id, status) VALUES (?, 1, 'PENDING')",
+                recordId);
+
+        BusinessException rejected = assertThrows(BusinessException.class,
+                () -> dispatchService.transfer(orderId, 1L, targetWorkerId, ADMIN));
+        assertEquals(409, rejected.getCode());
+        assertEquals("PROCESSING", statusOf(orderId), "校验失败不得变更工单状态");
+        assertEquals(workerId, jdbc.queryForObject(
+                "SELECT worker_id FROM repair_order WHERE id = ?", Long.class, orderId));
+        assertEquals(1, activeCount(workerId), "校验失败不得释放原维修人员容量");
+        assertEquals(0, activeCount(targetWorkerId), "校验失败不得占用目标维修人员容量");
+
+        // 结算完成后允许转派
+        jdbc.update("UPDATE material_request SET status = 'ISSUED' WHERE repair_record_id = ?", recordId);
+        DispatchResult result = dispatchService.transfer(orderId, 1L, targetWorkerId, ADMIN);
+        assertTrue(result.assigned());
+        assertEquals("ASSIGNED", statusOf(orderId));
+        assertEquals(0, activeCount(workerId));
+        assertEquals(1, activeCount(targetWorkerId));
     }
 
     // ---------------------------------------------------------------- M2-A

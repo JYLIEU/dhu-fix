@@ -7,6 +7,7 @@ import com.dhu.fix.modules.workorder.entity.RepairOrder;
 import com.dhu.fix.modules.workorder.mapper.OrderAttachmentMapper;
 import com.dhu.fix.modules.workorder.mapper.RepairOrderMapper;
 import com.dhu.fix.modules.workorder.service.impl.AttachmentAccessServiceImpl;
+import com.dhu.fix.modules.workorder.spi.AdminCampusScopePort;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -35,6 +36,8 @@ class AttachmentAccessServiceImplTest {
     @Mock
     private RepairOrderMapper repairOrderMapper;
     @Mock
+    private AdminCampusScopePort adminCampusScopePort;
+    @Mock
     private ObjectProvider<WorkerDirectoryPort> workerDirectoryPortProvider;
     @Mock
     private WorkerDirectoryPort workerDirectoryPort;
@@ -44,7 +47,7 @@ class AttachmentAccessServiceImplTest {
     @BeforeEach
     void setUp() {
         service = new AttachmentAccessServiceImpl(
-                orderAttachmentMapper, repairOrderMapper, workerDirectoryPortProvider);
+                orderAttachmentMapper, repairOrderMapper, adminCampusScopePort, workerDirectoryPortProvider);
     }
 
     @Test
@@ -86,11 +89,20 @@ class AttachmentAccessServiceImplTest {
     }
 
     @Test
-    void adminCanAccess() {
+    void adminCanAccessWithinAuthorizedCampus() {
+        givenLinks(link(10L));
+        givenOrder(order(1L, 2L));
+        when(adminCampusScopePort.hasCampusAccess(3L, null)).thenReturn(true);
+
+        assertThat(service.canAccess(FILE_ID, ADMIN)).isTrue();
+    }
+
+    @Test
+    void logisticsAdminOutsideCampusIsDenied() {
         givenLinks(link(10L));
         givenOrder(order(1L, 2L));
 
-        assertThat(service.canAccess(FILE_ID, ADMIN)).isTrue();
+        assertThat(service.canAccess(FILE_ID, ADMIN)).isFalse();
     }
 
     @Test

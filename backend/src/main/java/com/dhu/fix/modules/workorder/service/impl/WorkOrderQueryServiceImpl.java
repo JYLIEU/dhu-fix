@@ -15,6 +15,7 @@ import com.dhu.fix.modules.workorder.mapper.OrderAttachmentMapper;
 import com.dhu.fix.modules.workorder.mapper.OrderFlowMapper;
 import com.dhu.fix.modules.workorder.mapper.RepairOrderMapper;
 import com.dhu.fix.modules.workorder.service.OrderStateWriter;
+import com.dhu.fix.modules.workorder.spi.AdminCampusScopePort;
 import com.dhu.fix.modules.workorder.vo.OrderAttachmentView;
 import com.dhu.fix.modules.workorder.vo.OrderDuplicateView;
 import com.dhu.fix.modules.workorder.vo.OrderFlowView;
@@ -38,15 +39,18 @@ public class WorkOrderQueryServiceImpl implements WorkOrderQueryService {
     private final OrderFlowMapper orderFlowMapper;
     private final OrderAttachmentMapper orderAttachmentMapper;
     private final WorkerDirectoryPort workerDirectoryPort;
+    private final AdminCampusScopePort adminCampusScopePort;
 
     public WorkOrderQueryServiceImpl(RepairOrderMapper repairOrderMapper,
                                      OrderFlowMapper orderFlowMapper,
                                      OrderAttachmentMapper orderAttachmentMapper,
-                                     WorkerDirectoryPort workerDirectoryPort) {
+                                     WorkerDirectoryPort workerDirectoryPort,
+                                     AdminCampusScopePort adminCampusScopePort) {
         this.repairOrderMapper = repairOrderMapper;
         this.orderFlowMapper = orderFlowMapper;
         this.orderAttachmentMapper = orderAttachmentMapper;
         this.workerDirectoryPort = workerDirectoryPort;
+        this.adminCampusScopePort = adminCampusScopePort;
     }
 
     @Override
@@ -66,6 +70,10 @@ public class WorkOrderQueryServiceImpl implements WorkOrderQueryService {
     @Transactional(readOnly = true)
     public PageResult<OrderView> listOrders(OrderQuery query, Integer page, Integer size, Actor actor) {
         PageQuery pq = PageQuery.of(page, size);
+        List<Long> adminCampusIds = logisticsAdminCampusIds(actor);
+        if (adminCampusIds != null && adminCampusIds.isEmpty()) {
+            return PageResult.of(List.of(), 0, pq.page(), pq.size());
+        }
         OrderQuery scoped = scopeOf(query, actor);
         long total = repairOrderMapper.countByQuery(scoped);
         List<OrderView> records = total == 0
@@ -173,7 +181,7 @@ public class WorkOrderQueryServiceImpl implements WorkOrderQueryService {
 
     /**
      * 按角色收敛查询范围。
-     * 管理员的数据范围当前为全量；校区隔离需接入 M1 AdminScopeService 后在此追加 campus_id 条件。
+     * SYS_ADMIN 为全量；LOGISTICS_ADMIN 按 M1 授权校区过滤；未授权时由调用方返回空页。
      */
     private OrderQuery scopeOf(OrderQuery query, Actor actor) {
         requireActor(actor);
@@ -184,7 +192,12 @@ public class WorkOrderQueryServiceImpl implements WorkOrderQueryService {
             scoped.setPriority(normalize(query.getPriority()));
             scoped.setKeyword(normalize(query.getKeyword()));
         }
-        if (RoleGuard.isAdmin(actor) || actor.system()) {
+        List<Long> adminCampusIds = logisticsAdminCampusIds(actor);
+        if (adminCampusIds != null) {
+            scoped.setCampusIds(adminCampusIds);
+            return scoped;
+        }
+        if (actor.system() || RoleGuard.isAdmin(actor)) {
             return scoped;
         }
         if (RoleGuard.hasAny(actor, RoleCodes.WORKER)) {
@@ -199,10 +212,25 @@ public class WorkOrderQueryServiceImpl implements WorkOrderQueryService {
         return scoped;
     }
 
+    /** LOGISTICS_ADMIN 返回授权校区；其他角色返回 null 表示不做校区过滤。 */
+    private List<Long> logisticsAdminCampusIds(Actor actor) {
+        if (actor == null || actor.system() || RoleGuard.hasAny(actor, RoleCodes.SYS_ADMIN)) {
+            return null;
+        }
+        if (!RoleGuard.isAdmin(actor)) {
+            return null;
+        }
+        return List.copyOf(adminCampusScopePort.listAuthorizedCampusIds(actor.userId()));
+    }
+
     private boolean canSee(RepairOrder order, Actor actor) {
         requireActor(actor);
-        if (actor.system() || RoleGuard.isAdmin(actor)) {
+        if (actor.system() || RoleGuard.hasAny(actor, RoleCodes.SYS_ADMIN)) {
             return true;
+        }
+        if (RoleGuard.isAdmin(actor)) {
+            // 后勤管理员仅可访问授权校区；校区缺失按无权限处理（失败关闭）
+            return adminCampusScopePort.hasCampusAccess(actor.userId(), order.getCampusId());
         }
         if (actor.userId().equals(order.getReporterId())) {
             return true;

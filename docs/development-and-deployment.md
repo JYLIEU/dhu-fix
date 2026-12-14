@@ -81,7 +81,7 @@ Set-Location 'D:\DHU-FIX\backend'
 
 标准Spring属性也可通过进程环境变量或命令行配置，例如`SPRING_DATASOURCE_URL`。当前开发JDBC URL使用`useSSL=false`，不能据此宣称已满足生产TLS配置；生产由部署方配置加密连接及网络边界，不打印含敏感参数的URL。
 
-M2 派单的分布式锁依赖 Redis；没有 Redis 的受控开发环境可设置 Spring 属性 `dhu-fix.dispatch.redis-lock.enabled=false`，抢锁接口按未启用处理（`OrderLockServiceTest` 覆盖该开关）。
+M2 派单默认不启用 Redis 分布式锁，按单机部署运行，并发安全由 MySQL 行锁与 `version` 条件更新保证。只有多实例部署时才设置 `dhu-fix.dispatch.redis-lock.enabled=true` 并配置 `spring.data.redis.*`；此时 Redis 不可用会拒绝派单（503），不降级为无锁（`OrderLockServiceTest` 覆盖该开关）。
 
 M4定时任务默认启用；无需后台任务的受控开发运行可设置Spring属性`dhu-fix.m4.scheduling.enabled=false`（例如IDEA程序参数）。本批专属测试明确关闭该调度，不改变其业务实现。
 

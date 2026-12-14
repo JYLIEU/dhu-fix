@@ -37,6 +37,11 @@ mybatis-plus:
 # M1 认证服务未接入前的本地开发身份，生产必须保持关闭。
 # 由 common/actor/DevActorProvider 读取，不属于生产实现。
 dhu-fix:
+  auth:
+    login-window-seconds: ${AUTH_LOGIN_WINDOW_SECONDS:60}
+    login-max-count: ${AUTH_LOGIN_MAX_COUNT:5}
+    register-window-seconds: ${AUTH_REGISTER_WINDOW_SECONDS:60}
+    register-max-count: ${AUTH_REGISTER_MAX_COUNT:5}
   files:
     enabled: ${FILE_STORAGE_ENABLED:false}
     root-directory: ${FILE_STORAGE_ROOT:./var/private-files}

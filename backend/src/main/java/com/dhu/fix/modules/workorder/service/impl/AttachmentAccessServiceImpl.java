@@ -9,6 +9,7 @@ import com.dhu.fix.modules.workorder.entity.OrderAttachment;
 import com.dhu.fix.modules.workorder.entity.RepairOrder;
 import com.dhu.fix.modules.workorder.mapper.OrderAttachmentMapper;
 import com.dhu.fix.modules.workorder.mapper.RepairOrderMapper;
+import com.dhu.fix.modules.workorder.spi.AdminCampusScopePort;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -26,13 +27,16 @@ public class AttachmentAccessServiceImpl implements AttachmentAccessService {
 
     private final OrderAttachmentMapper orderAttachmentMapper;
     private final RepairOrderMapper repairOrderMapper;
+    private final AdminCampusScopePort adminCampusScopePort;
     private final ObjectProvider<WorkerDirectoryPort> workerDirectoryPortProvider;
 
     public AttachmentAccessServiceImpl(OrderAttachmentMapper orderAttachmentMapper,
                                        RepairOrderMapper repairOrderMapper,
+                                       AdminCampusScopePort adminCampusScopePort,
                                        ObjectProvider<WorkerDirectoryPort> workerDirectoryPortProvider) {
         this.orderAttachmentMapper = orderAttachmentMapper;
         this.repairOrderMapper = repairOrderMapper;
+        this.adminCampusScopePort = adminCampusScopePort;
         this.workerDirectoryPortProvider = workerDirectoryPortProvider;
     }
 
@@ -61,7 +65,7 @@ public class AttachmentAccessServiceImpl implements AttachmentAccessService {
         if (actor.userId().equals(order.getReporterId())) {
             return true;
         }
-        if (RoleGuard.isAdmin(actor)) {
+        if (canAdminAccess(order, actor)) {
             return true;
         }
         if (!RoleGuard.hasAny(actor, RoleCodes.WORKER) || order.getWorkerId() == null) {
@@ -74,5 +78,16 @@ public class AttachmentAccessServiceImpl implements AttachmentAccessService {
         return directory.findWorkerIdByUserId(actor.userId())
                 .filter(workerId -> workerId.equals(order.getWorkerId()))
                 .isPresent();
+    }
+
+    /** 后勤管理员仅可访问授权校区附件；校区缺失或授权异常按拒绝处理。 */
+    private boolean canAdminAccess(RepairOrder order, Actor actor) {
+        if (!RoleGuard.isAdmin(actor)) {
+            return false;
+        }
+        if (RoleGuard.hasAny(actor, RoleCodes.SYS_ADMIN)) {
+            return true;
+        }
+        return adminCampusScopePort.hasCampusAccess(actor.userId(), order.getCampusId());
     }
 }

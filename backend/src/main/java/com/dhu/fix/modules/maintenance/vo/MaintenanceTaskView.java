@@ -17,6 +17,7 @@ public class MaintenanceTaskView {
     private Integer repairRound;
     private Long categoryId;
     private Long locationId;
+    private Long campusId;
     private Long reporterId;
     private Long workerId;
     private Instant deadline;
@@ -95,6 +96,14 @@ public class MaintenanceTaskView {
 
     public void setLocationId(Long locationId) {
         this.locationId = locationId;
+    }
+
+    public Long getCampusId() {
+        return campusId;
+    }
+
+    public void setCampusId(Long campusId) {
+        this.campusId = campusId;
     }
 
     public Long getReporterId() {

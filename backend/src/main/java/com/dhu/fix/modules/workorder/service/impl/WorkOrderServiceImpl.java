@@ -21,6 +21,7 @@ import com.dhu.fix.modules.workorder.mapper.OrderAttachmentMapper;
 import com.dhu.fix.modules.workorder.mapper.RepairOrderMapper;
 import com.dhu.fix.modules.workorder.service.OrderStateWriter;
 import com.dhu.fix.modules.workorder.service.WorkOrderCommandService;
+import com.dhu.fix.modules.workorder.spi.AdminCampusScopePort;
 import com.dhu.fix.modules.workorder.spi.CampusResolverPort;
 import com.dhu.fix.modules.workorder.spi.SlaDeadlinePort;
 import com.dhu.fix.modules.workorder.state.WorkOrderStateMachine;
@@ -61,6 +62,7 @@ public class WorkOrderServiceImpl implements WorkOrderService, WorkOrderCommandS
     private final WorkerDirectoryPort workerDirectoryPort;
     private final SlaDeadlinePort slaDeadlinePort;
     private final CampusResolverPort campusResolverPort;
+    private final AdminCampusScopePort adminCampusScopePort;
     private final ObjectProvider<FileStorageService> fileStorageServiceProvider;
     private final Clock clock;
 
@@ -70,6 +72,7 @@ public class WorkOrderServiceImpl implements WorkOrderService, WorkOrderCommandS
                                 WorkerDirectoryPort workerDirectoryPort,
                                 SlaDeadlinePort slaDeadlinePort,
                                 CampusResolverPort campusResolverPort,
+                                AdminCampusScopePort adminCampusScopePort,
                                 ObjectProvider<FileStorageService> fileStorageServiceProvider,
                                 Clock clock) {
         this.repairOrderMapper = repairOrderMapper;
@@ -78,6 +81,7 @@ public class WorkOrderServiceImpl implements WorkOrderService, WorkOrderCommandS
         this.workerDirectoryPort = workerDirectoryPort;
         this.slaDeadlinePort = slaDeadlinePort;
         this.campusResolverPort = campusResolverPort;
+        this.adminCampusScopePort = adminCampusScopePort;
         this.fileStorageServiceProvider = fileStorageServiceProvider;
         this.clock = clock;
     }
@@ -122,16 +126,17 @@ public class WorkOrderServiceImpl implements WorkOrderService, WorkOrderCommandS
         repairOrderMapper.insert(order);
 
         List<Long> fileIds = dto.getFileIds();
-        if (fileIds != null) {
+        if (fileIds != null && !fileIds.isEmpty()) {
+            FileStorageService fileStorageService = fileStorageServiceProvider.getIfAvailable();
+            if (fileStorageService == null) {
+                throw new BusinessException(503, "文件服务未启用，无法关联报修附件");
+            }
             for (Long fileId : fileIds) {
                 if (fileId == null || orderAttachmentMapper.countByOrderFileType(order.getId(), fileId, "REPORT") > 0) {
                     continue;
                 }
                 // 文件绑定与附件关联同事务提交/回滚，避免附件已写入而文件仍为 UNBOUND
-                FileStorageService fileStorageService = fileStorageServiceProvider.getIfAvailable();
-                if (fileStorageService != null) {
-                    fileStorageService.bind(fileId, order.getId(), actor);
-                }
+                fileStorageService.bind(fileId, order.getId(), actor);
                 OrderAttachment attachment = new OrderAttachment();
                 attachment.setOrderId(order.getId());
                 attachment.setFileId(fileId);
@@ -159,6 +164,7 @@ public class WorkOrderServiceImpl implements WorkOrderService, WorkOrderCommandS
         if (order == null) {
             throw new BusinessException(404, "工单不存在");
         }
+        requireAdminCampusAccess(order, actor);
         OrderStatus current = OrderStatus.of(order.getStatus());
         OrderStatus target = WorkOrderStateMachine.target(current, cmd.action());
         authorizeTransition(cmd.action(), order, actor);
@@ -179,7 +185,7 @@ public class WorkOrderServiceImpl implements WorkOrderService, WorkOrderCommandS
             }
             case DECLINE -> {
                 workerId = null;
-                consecutive = consecutive + 1;
+                // 主动拒单不消耗 SLA 超时重派额度；拒单次数以 order_flow 的 DECLINE 记录统计
                 phaseStartedAt = now;
             }
             case REQUEST_REWORK -> {
@@ -243,7 +249,11 @@ public class WorkOrderServiceImpl implements WorkOrderService, WorkOrderCommandS
         if (actor == null || actor.userId() == null) {
             throw new BusinessException(401, "未认证");
         }
-        if (actor.system() || RoleGuard.isAdmin(actor)) {
+        if (actor.system() || RoleGuard.hasAny(actor, RoleCodes.SYS_ADMIN)) {
+            return;
+        }
+        if (RoleGuard.isAdmin(actor)) {
+            requireAdminCampusAccess(order, actor);
             return;
         }
         if (actor.userId().equals(order.getReporterId())) {
@@ -256,6 +266,17 @@ public class WorkOrderServiceImpl implements WorkOrderService, WorkOrderCommandS
             return;
         }
         throw new BusinessException(404, "工单不存在或无权访问");
+    }
+
+    /** 后勤管理员只能操作授权校区工单；校区缺失或授权异常按拒绝处理。 */
+    private void requireAdminCampusAccess(RepairOrder order, Actor actor) {
+        if (actor == null || actor.system() || RoleGuard.hasAny(actor, RoleCodes.SYS_ADMIN)) {
+            return;
+        }
+        if (RoleGuard.isAdmin(actor)
+                && !adminCampusScopePort.hasCampusAccess(actor.userId(), order.getCampusId())) {
+            throw new BusinessException(403, "无权操作该校区工单");
+        }
     }
 
     private static void requireVersion(RepairOrder order, long expectedVersion) {

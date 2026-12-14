@@ -14,6 +14,7 @@ import com.dhu.fix.modules.workorder.contracts.AttachmentAccessService;
 import com.dhu.fix.modules.workorder.mapper.OrderAttachmentMapper;
 import com.dhu.fix.modules.workorder.mapper.RepairOrderMapper;
 import com.dhu.fix.modules.workorder.service.impl.AttachmentAccessServiceImpl;
+import com.dhu.fix.modules.workorder.spi.AdminCampusScopePort;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -35,6 +36,8 @@ import java.util.Set;
 
 import static com.dhu.fix.modules.files.FileStorageServiceTest.OWNER;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -85,10 +88,12 @@ class FileAccessIntegrationTest {
         var workers = mock(WorkerDirectoryPort.class);
         when(workers.findWorkerIdByUserId(45L)).thenReturn(Optional.of(81L));
         when(workers.findWorkerIdByUserId(46L)).thenReturn(Optional.of(82L));
+        var scopes = mock(AdminCampusScopePort.class);
+        when(scopes.hasCampusAccess(anyLong(), any())).thenReturn(true);
         context.getBeanFactory().registerSingleton("workers", workers);
         context.getBeanFactory().registerSingleton("access", new AttachmentAccessServiceImpl(
                 session.getMapper(OrderAttachmentMapper.class), session.getMapper(RepairOrderMapper.class),
-                context.getBeanProvider(WorkerDirectoryPort.class)));
+                scopes, context.getBeanProvider(WorkerDirectoryPort.class)));
     }
 
     private void denied(int code) throws Exception {

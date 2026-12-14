@@ -1,5 +1,7 @@
 package com.dhu.fix.modules.system.service;
 
+import com.dhu.fix.modules.audit.annotation.OperationLog;
+
 import com.dhu.fix.common.exception.BusinessException;
 import com.dhu.fix.modules.system.dto.PasswordChangeRequest;
 import com.dhu.fix.modules.system.entity.SysUser;
@@ -34,6 +36,7 @@ public class CredentialService {
         return user;
     }
     @Transactional
+    @OperationLog(action = "AUTH_PASSWORD_CHANGE", targetType = "SYS_USER")
     public void changePassword(PasswordChangeRequest request) {
         var user=lockCurrentUser();
         String next=request.newPassword();
@@ -42,6 +45,7 @@ public class CredentialService {
         if(credentials.changePassword(user.getId(),user.getAuthVersion(),passwords.encode(next))!=1) throw new BusinessException(409,"凭证更新冲突，请重新登录");
     }
     @Transactional
+    @OperationLog(action = "AUTH_LOGOUT", targetType = "SYS_USER")
     public void logout() {
         var user=lockCurrentUser();
         if(users.incrementAuthVersion(user.getId())!=1) throw new BusinessException(409,"凭证更新冲突，请重新登录");

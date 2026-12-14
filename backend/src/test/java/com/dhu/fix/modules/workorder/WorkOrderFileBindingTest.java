@@ -11,6 +11,7 @@ import com.dhu.fix.modules.workorder.mapper.RepairOrderMapper;
 import com.dhu.fix.modules.workorder.service.OrderStateWriter;
 import com.dhu.fix.modules.workorder.service.impl.WorkOrderServiceImpl;
 import com.dhu.fix.modules.workorder.spi.CampusResolverPort;
+import com.dhu.fix.modules.workorder.spi.AdminCampusScopePort;
 import com.dhu.fix.modules.workorder.spi.SlaDeadlinePort;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -59,6 +60,8 @@ class WorkOrderFileBindingTest {
     @Mock
     private CampusResolverPort campusResolverPort;
     @Mock
+    private AdminCampusScopePort adminCampusScopePort;
+    @Mock
     private ObjectProvider<FileStorageService> fileStorageServiceProvider;
     @Mock
     private FileStorageService fileStorageService;
@@ -69,10 +72,13 @@ class WorkOrderFileBindingTest {
     void setUp() {
         Clock clock = Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC);
         service = new WorkOrderServiceImpl(repairOrderMapper, orderAttachmentMapper, orderStateWriter,
-                workerDirectoryPort, slaDeadlinePort, campusResolverPort, fileStorageServiceProvider, clock);
+                workerDirectoryPort, slaDeadlinePort, campusResolverPort, adminCampusScopePort,
+                fileStorageServiceProvider, clock);
         when(campusResolverPort.resolveCampusId(anyLong())).thenReturn(Optional.empty());
-        when(orderAttachmentMapper.countByOrderFileType(anyLong(), anyLong(), anyString())).thenReturn(0);
-        doAnswer(invocation -> {
+        org.mockito.Mockito.lenient()
+                .when(orderAttachmentMapper.countByOrderFileType(anyLong(), anyLong(), anyString()))
+                .thenReturn(0);
+        org.mockito.Mockito.lenient().doAnswer(invocation -> {
             RepairOrder order = invocation.getArgument(0);
             order.setId(ORDER_ID);
             return 1;
@@ -103,10 +109,11 @@ class WorkOrderFileBindingTest {
     }
 
     @Test
-    void attachmentStillRecordedWhenFilesModuleDisabled() {
-        service.create(dto(), REPORTER);
-
-        verify(orderAttachmentMapper).insert(any());
+    void attachmentRequestIsRejectedWhenFilesModuleDisabled() {
+        assertThatThrownBy(() -> service.create(dto(), REPORTER))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getCode()).isEqualTo(503));
+        verify(orderAttachmentMapper, never()).insert(any());
     }
 
     private static CreateOrderDTO dto() {

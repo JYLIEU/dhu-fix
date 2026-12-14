@@ -1,5 +1,7 @@
 package com.dhu.fix.modules.system.service;
 
+import com.dhu.fix.modules.audit.annotation.OperationLog;
+
 import com.dhu.fix.common.contract.Actor;
 import com.dhu.fix.common.contract.RoleCodes;
 import com.dhu.fix.common.exception.BusinessException;
@@ -28,6 +30,7 @@ public class WorkerAccountCreationService {
     }
 
     @Transactional
+    @OperationLog(action = "WORKER_ACCOUNT_CREATE", targetType = "SYS_USER")
     public long create(RegisterRequest request, Actor actor) {
         DictionaryCatalogService.requireAdmin(actor);
 

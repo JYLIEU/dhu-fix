@@ -100,6 +100,12 @@
             <if test="q.workerId != null">
                 AND o.worker_id = #{q.workerId}
             </if>
+            <if test="q.campusIds != null and q.campusIds.size() > 0">
+                AND o.campus_id IN
+                <foreach collection="q.campusIds" item="campusId" open="(" separator="," close=")">
+                    #{campusId}
+                </foreach>
+            </if>
             <if test="q.status != null and q.status != ''">
                 AND o.status = #{q.status}
             </if>

@@ -9,6 +9,7 @@ import com.dhu.fix.modules.workorder.mapper.OrderAttachmentMapper;
 import com.dhu.fix.modules.workorder.mapper.OrderFlowMapper;
 import com.dhu.fix.modules.workorder.mapper.RepairOrderMapper;
 import com.dhu.fix.modules.workorder.service.impl.WorkOrderQueryServiceImpl;
+import com.dhu.fix.modules.workorder.spi.AdminCampusScopePort;
 import com.dhu.fix.modules.workorder.vo.OrderAttachmentView;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -42,13 +43,15 @@ class OrderAttachmentQueryTest {
     private OrderAttachmentMapper orderAttachmentMapper;
     @Mock
     private WorkerDirectoryPort workerDirectoryPort;
+    @Mock
+    private AdminCampusScopePort adminCampusScopePort;
 
     private WorkOrderQueryServiceImpl service;
 
     @BeforeEach
     void setUp() {
         service = new WorkOrderQueryServiceImpl(
-                repairOrderMapper, orderFlowMapper, orderAttachmentMapper, workerDirectoryPort);
+                repairOrderMapper, orderFlowMapper, orderAttachmentMapper, workerDirectoryPort, adminCampusScopePort);
     }
 
     @Test
@@ -73,11 +76,21 @@ class OrderAttachmentQueryTest {
     }
 
     @Test
-    void adminSeesAttachments() {
+    void adminSeesAttachmentsWithinAuthorizedCampus() {
         when(repairOrderMapper.selectById(ORDER_ID)).thenReturn(order(1L, 2L));
+        when(adminCampusScopePort.hasCampusAccess(3L, null)).thenReturn(true);
         when(orderAttachmentMapper.selectByOrderId(ORDER_ID)).thenReturn(List.of(attachment(100L, 7L)));
 
         assertThat(service.listAttachments(ORDER_ID, ADMIN)).hasSize(1);
+    }
+
+    @Test
+    void logisticsAdminOutsideCampusGetsNotFound() {
+        when(repairOrderMapper.selectById(ORDER_ID)).thenReturn(order(1L, 2L));
+
+        assertThatThrownBy(() -> service.listAttachments(ORDER_ID, ADMIN))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getCode()).isEqualTo(404));
     }
 
     @Test
@@ -96,6 +109,18 @@ class OrderAttachmentQueryTest {
         assertThatThrownBy(() -> service.listAttachments(ORDER_ID, REPORTER))
                 .isInstanceOfSatisfying(BusinessException.class,
                         e -> assertThat(e.getCode()).isEqualTo(404));
+    }
+
+    @Test
+    void logisticsAdminWithoutCampusGrantSeesEmptyList() {
+        when(adminCampusScopePort.listAuthorizedCampusIds(3L)).thenReturn(Set.of());
+
+        var page = service.listOrders(new com.dhu.fix.modules.workorder.dto.OrderQuery(), 1, 10, ADMIN);
+
+        assertThat(page.total()).isZero();
+        assertThat(page.records()).isEmpty();
+        org.mockito.Mockito.verify(repairOrderMapper, org.mockito.Mockito.never())
+                .countByQuery(org.mockito.ArgumentMatchers.any());
     }
 
     private static RepairOrder order(long reporterId, Long workerId) {

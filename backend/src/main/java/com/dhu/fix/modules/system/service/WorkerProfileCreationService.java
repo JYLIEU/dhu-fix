@@ -1,5 +1,7 @@
 package com.dhu.fix.modules.system.service;
 
+import com.dhu.fix.modules.audit.annotation.OperationLog;
+
 import com.dhu.fix.common.contract.*;
 import com.dhu.fix.common.exception.BusinessException;
 import com.dhu.fix.modules.system.dto.CatalogModels.*;
@@ -27,6 +29,7 @@ public class WorkerProfileCreationService {
         DictionaryCatalogService.requireAdmin(actor);int offset=DictionaryCatalogService.offset(page,size);
         return com.dhu.fix.common.result.PageResult.of(mapper.workerAccounts(keyword,offset,size,RoleCodes.WORKER),mapper.countWorkerAccounts(keyword,RoleCodes.WORKER),page,size);
     }
+    @OperationLog(action = "WORKER_PROFILE_CREATE", targetType = "SYS_USER", targetIdSpel = "#request.userId()")
     public long create(WorkerProfileCreate request,Actor actor) {
         DictionaryCatalogService.requireAdmin(actor);
         if(request==null || request.userId()==null || request.userId()<=0 || request.capacity()==null || request.capacity()<0
