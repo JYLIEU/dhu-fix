@@ -12,13 +12,34 @@ import com.dhu.fix.modules.system.mapper.CatalogMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
+import com.dhu.fix.modules.system.contracts.AdminScopeService;
 import java.util.*;
 
 @Service
 public class DictionaryCatalogService {
     private final CatalogMapper mapper;
     private final Clock clock;
-    public DictionaryCatalogService(CatalogMapper mapper, Clock clock) { this.mapper=mapper; this.clock=clock; }
+    private final AdminScopeService scopes;
+    public DictionaryCatalogService(CatalogMapper mapper, Clock clock, AdminScopeService scopes) {
+        this.mapper=mapper;
+        this.clock=clock;
+        this.scopes=scopes;
+    }
+
+    @Transactional(readOnly=true)
+    public PageResult<Item> visible(String type, Long parentId, Long id, int page, int size, Actor actor) {
+        validate(type,parentId);
+        int start = offset(page,size);
+        if ("locations".equals(type) && RoleGuard.hasAny(actor,RoleCodes.LOGISTICS_ADMIN)
+                && !RoleGuard.hasAny(actor,RoleCodes.SYS_ADMIN)) {
+            List<Long> campuses = scopes.listCampusIds(actor.userId());
+            if (campuses.isEmpty()) return PageResult.of(List.of(),0L,page,size);
+            return PageResult.of(mapper.scopedLocations(campuses,id,parentId,start,size),
+                    mapper.countScopedLocations(campuses,id,parentId),page,size);
+        }
+        if (id != null) return PageResult.of(List.of(item(type,id)),1L,page,size);
+        return list(type,parentId,"ENABLED",null,page,size);
+    }
     public static void requireAdmin(Actor actor) {
         if (!RoleGuard.hasAny(actor, RoleCodes.SYS_ADMIN)) throw new BusinessException(403,"仅系统管理员可维护基础目录");
     }
@@ -46,11 +67,11 @@ public class DictionaryCatalogService {
         return items.get(0);
     }
     @Transactional(readOnly=true)
-    public Map<String,PageResult<Item>> batch(List<String> types,int page,int size) {
+    public Map<String,PageResult<Item>> batch(List<String> types,int page,int size,Actor actor) {
         if(types==null || types.isEmpty() || types.size()>2) throw new BusinessException(400,"字典类型数量不合法");
         for(String type:types) validate(type,null);
         Map<String,PageResult<Item>> result=new LinkedHashMap<>();
-        for(String type:types) result.put(type,list(type,null,"ENABLED",null,page,size));
+        for(String type:types) result.put(type,visible(type,null,null,page,size,actor));
         return result;
     }
     @Transactional

@@ -2,13 +2,16 @@
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
-import { safeRedirect } from '../router/authGuard'
+import { authenticatedDestination, safeRedirect } from '../router/authGuard'
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 const isAdmin = computed(() => auth.currentUser?.roles.includes('SYS_ADMIN') ?? false)
-const requestedReturn = safeRedirect(router, route.query.returnTo, auth.currentUser?.roles ?? [])
-const returnPath = requestedReturn && /^\/(maintenance|inventory|quality|statistics|notifications|admin\/(sla-rules|sla-events|operation-logs))(\/|\?|#|$)/.test(requestedReturn) ? requestedReturn : '/maintenance/tasks'
+const returnPath = computed(() => {
+  const roles = auth.currentUser?.roles ?? []
+  const requestedReturn = safeRedirect(router, route.query.returnTo, roles)
+  return requestedReturn && /^\/(m2|maintenance|inventory|quality|statistics|notifications|admin\/(sla-rules|sla-events|operation-logs))(\/|\?|#|$)/.test(requestedReturn) ? requestedReturn : authenticatedDestination(router, undefined, roles)
+})
 </script>
 
 <template>

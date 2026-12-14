@@ -38,6 +38,7 @@ class CatalogManagementTest {
     @Autowired com.dhu.fix.modules.system.service.DictionaryWriteService writes;
     private String admin;
     private String reporter;
+    @Autowired org.apache.ibatis.session.SqlSessionFactory sessions;
     @BeforeEach void seed() throws Exception {
         try(var c=jdbc.getDataSource().getConnection()) {assertTrue(c.getMetaData().getURL().startsWith("jdbc:h2:mem:m1_catalog"));}
         for(String table:new String[]{"worker_skill","worker_area","worker_profile","campus_location","fault_category","sys_user_role","sys_role","sys_user"}) jdbc.update("DELETE FROM "+table);
@@ -49,7 +50,27 @@ class CatalogManagementTest {
         jdbc.update("INSERT INTO worker_profile(id,user_id,base_location_id,on_duty,capacity,active_count) VALUES(101,20,2,TRUE,3,2),(102,40,2,FALSE,0,0)");
         jdbc.update("INSERT INTO worker_skill VALUES(101,7,50)");
         jdbc.update("INSERT INTO worker_area VALUES(101,1)");
+        // Direct JDBC fixtures bypass MyBatis cache invalidation.
+        sessions.getConfiguration().getCache(com.dhu.fix.modules.system.mapper.CatalogMapper.class.getName()).clear();
         admin="Bearer "+tokens.issue(1,0);reporter="Bearer "+tokens.issue(30,0);
+    }
+    @Test void logisticsLocationsRespectScopeBeforePagination() throws Exception {
+        jdbc.update("CREATE TABLE IF NOT EXISTS sys_user_campus(user_id BIGINT,campus_id BIGINT)");
+        jdbc.update("DELETE FROM sys_user_campus");
+        jdbc.update("INSERT INTO sys_role(id,role_code,role_name) VALUES(4,'LOGISTICS_ADMIN','logistics')");
+        jdbc.update("UPDATE sys_user_role SET role_id=4 WHERE user_id=30");
+        jdbc.update("INSERT INTO campus_location(id,level,name,status) VALUES(9,1,'Other','ENABLED')");
+        String url = "/api/dictionaries/locations";
+        mvc.perform(get(url).header("Authorization",admin)).andExpect(jsonPath("$.data.total").value(4));
+        mvc.perform(get(url).header("Authorization",reporter)).andExpect(jsonPath("$.data.total").value(0));
+        jdbc.update("INSERT INTO sys_user_campus VALUES(30,1)");
+        mvc.perform(get(url).param("size","1").header("Authorization",reporter))
+            .andExpect(jsonPath("$.data.total").value(3)).andExpect(jsonPath("$.data.records[0].id").value(1));
+        mvc.perform(get(url+"/3").header("Authorization",reporter)).andExpect(status().isOk());
+        mvc.perform(get(url+"/9").header("Authorization",reporter)).andExpect(status().isNotFound());
+        jdbc.update("DELETE FROM sys_user_campus");
+        mvc.perform(get("/api/dictionaries").param("types","locations").header("Authorization",reporter))
+            .andExpect(jsonPath("$.data.locations.total").value(0));
     }
     @Test void activeCategoriesArePagedSortedAndUnwrappedAsPageResult() throws Exception {
         mvc.perform(get("/api/dictionaries/fault-types").header("Authorization",reporter).param("size","1"))

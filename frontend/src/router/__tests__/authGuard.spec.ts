@@ -44,6 +44,15 @@ describe('统一认证守卫、404兜底与站内回跳', () => {
     installAuthGuard(router, auth)
   })
 
+  it.each(['SYS_ADMIN', 'LOGISTICS_ADMIN', 'REPORTER'])('rejects stale task redirects for %s', async role => {
+    signIn([role])
+    const home = role === 'REPORTER' ? '/m2/orders' : '/statistics/overview'
+    await router.push('/login?redirect=/maintenance/tasks')
+    expect(router.currentRoute.value.path).toBe(home)
+    await router.push('/maintenance/tasks')
+    expect(router.currentRoute.value.path).toBe(home)
+  })
+
   function signIn(roles = ['REPORTER']) {
     auth.accessToken = 'test-memory-token'
     auth.currentUser = { userId: 2001, username: 'user', displayName: '用户', roles }
@@ -158,7 +167,7 @@ describe('统一认证守卫、404兜底与站内回跳', () => {
 
   it('拒绝多值query参数并保留合法站内路径', () => {
     expect(safeRedirect(router, ['/maintenance/tasks', '//evil.example'], ['REPORTER'])).toBeNull()
-    expect(safeRedirect(router, '/maintenance/tasks?status=ASSIGNED', ['REPORTER']))
+    expect(safeRedirect(router, '/maintenance/tasks?status=ASSIGNED', ['WORKER']))
       .toBe('/maintenance/tasks?status=ASSIGNED')
   })
 

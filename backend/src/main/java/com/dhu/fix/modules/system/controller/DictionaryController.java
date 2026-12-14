@@ -27,14 +27,18 @@ public class DictionaryController {
     @GetMapping("/dictionaries/{type}")
     public ApiResponse<PageResult<Item>> list(@PathVariable String type,@RequestParam(required=false) Long parentId,
             @RequestParam(defaultValue="1") int page,@RequestParam(defaultValue="20") int size) {
-        return ApiResponse.success(service.list(type,parentId,"ENABLED",null,page,size));
+        return ApiResponse.success(service.visible(type,parentId,null,page,size,actors.requireActor()));
     }
     @GetMapping("/dictionaries/{type}/{id}")
-    public ApiResponse<Item> item(@PathVariable String type,@PathVariable long id) { return ApiResponse.success(service.item(type,id)); }
+    public ApiResponse<Item> item(@PathVariable String type,@PathVariable long id) {
+        var records = service.visible(type,null,id,1,1,actors.requireActor()).records();
+        if (records.isEmpty()) throw new com.dhu.fix.common.exception.BusinessException(404,"Location unavailable");
+        return ApiResponse.success(records.get(0));
+    }
     @GetMapping("/dictionaries")
     public ApiResponse<Map<String,PageResult<Item>>> batch(@RequestParam List<String> types,
             @RequestParam(defaultValue="1") int page,@RequestParam(defaultValue="20") int size) {
-        return ApiResponse.success(service.batch(types,page,size));
+        return ApiResponse.success(service.batch(types,page,size,actors.requireActor()));
     }
     @GetMapping("/admin/dictionaries/{type}")
     public ApiResponse<PageResult<Item>> adminList(@PathVariable String type,@RequestParam(required=false) Long parentId,
