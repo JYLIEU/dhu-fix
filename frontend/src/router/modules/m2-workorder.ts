@@ -31,19 +31,21 @@ const m2Routes: RouteRecordRaw[] = [
         path: 'review',
         name: 'm2-order-review',
         component: () => import('@/views/workorder/OrderReviewView.vue'),
-        meta: { title: '工单审核' }
+        meta: { title: '工单审核', roles: ['LOGISTICS_ADMIN', 'SYS_ADMIN'] }
       },
       {
         path: 'dispatch',
         name: 'm2-dispatch',
         component: () => import('@/views/dispatch/DispatchBoardView.vue'),
-        meta: { title: '调度中心' }
+        // 派单台与策略配置后端均为 RoleGuard.requireAdmin，前端同步收口。
+        meta: { title: '调度中心', roles: ['LOGISTICS_ADMIN', 'SYS_ADMIN'] }
       },
       {
         path: 'claim',
         name: 'm2-claim-hall',
         component: () => import('@/views/dispatch/ClaimHallView.vue'),
-        meta: { title: '抢单大厅' }
+        // 后端 listClaimable/claim 均为 RoleGuard.requireWorker，管理员不应看到此页面。
+        meta: { title: '抢单大厅', roles: ['WORKER'] }
       }
     ]
   }

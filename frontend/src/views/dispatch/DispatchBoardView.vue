@@ -5,7 +5,6 @@ import { listOrders, type OrderView } from '@/api/orders'
 import {
   autoAssign,
   batchAutoAssign,
-  claimOrder,
   getDispatchConfig,
   listCandidates,
   manualAssign,
@@ -112,13 +111,6 @@ async function submitManual() {
   await load()
 }
 
-async function runClaim() {
-  if (!selected.value) return ElMessage.warning('请先选择工单')
-  const result = await claimOrder(selected.value.id, selected.value.version)
-  showResult(result)
-  await load()
-}
-
 async function saveStrategy() {
   configSaving.value = true
   try {
@@ -166,7 +158,6 @@ onMounted(() => Promise.all([load(), loadConfig()]))
         <el-button type="primary" :disabled="!selected" @click="runAutoAssign">自动派单</el-button>
         <el-button type="primary" plain :disabled="!selectedRows.length" @click="runBatchAssign">批量派单</el-button>
         <el-button type="success" :disabled="!selected" @click="openManual">人工派单</el-button>
-        <el-button type="warning" plain :disabled="!selected" @click="runClaim">抢单</el-button>
       </div>
 
       <el-table
