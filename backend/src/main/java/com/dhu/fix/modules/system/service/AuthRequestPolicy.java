@@ -22,14 +22,20 @@ public class AuthRequestPolicy implements WebMvcConfigurer {
     private static final String START = AuthRequestPolicy.class.getName() + ".start";
     private final AuthRateLimitGateway limits;
     private final M1OutcomeAudit audit;
+    private final long loginWindow;
+    private final int loginMax;
     private final long registerWindow;
     private final int registerMax;
 
     public AuthRequestPolicy(AuthRateLimitGateway limits, M1OutcomeAudit audit,
+                             @Value("${dhu-fix.auth.login-window-seconds:60}") long loginWindow,
+                             @Value("${dhu-fix.auth.login-max-count:5}") int loginMax,
                              @Value("${dhu-fix.auth.register-window-seconds:60}") long registerWindow,
                              @Value("${dhu-fix.auth.register-max-count:5}") int registerMax) {
         this.limits = limits;
         this.audit = audit;
+        this.loginWindow = loginWindow;
+        this.loginMax = loginMax;
         this.registerWindow = registerWindow;
         this.registerMax = registerMax;
     }
@@ -44,7 +50,7 @@ public class AuthRequestPolicy implements WebMvcConfigurer {
         String normalized = Normalizer.normalize(username, Normalizer.Form.NFKC).strip().toLowerCase(Locale.ROOT);
         try {
             byte[] hash = MessageDigest.getInstance("SHA-256").digest(normalized.getBytes(StandardCharsets.UTF_8));
-            limits.loginAccount(HexFormat.of().formatHex(hash), 60, 5);
+            limits.loginAccount(HexFormat.of().formatHex(hash), loginWindow, loginMax);
         } catch (NoSuchAlgorithmException failure) {
             throw new BusinessException(503, "限流服务暂不可用");
         }
@@ -67,7 +73,7 @@ public class AuthRequestPolicy implements WebMvcConfigurer {
             try {
                 String ip = request.getRemoteAddr();
                 if (ip == null || ip.isBlank()) throw new BusinessException(503, "限流服务暂不可用");
-                if ("AUTH_LOGIN".equals(action)) limits.loginIp(ip, 60, 5);
+                if ("AUTH_LOGIN".equals(action)) limits.loginIp(ip, loginWindow, loginMax);
                 else limits.registerIp(ip, registerWindow, registerMax);
                 return true;
             } catch (RuntimeException failure) {
