@@ -6,6 +6,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import {
   ID_INJECTION_KEY,
   ZINDEX_INJECTION_KEY,
+  ElConfigProvider,
   ElContainer,
   ElAside,
   ElMenu,
@@ -40,6 +41,7 @@ async function renderLayoutForRoles(roles: string[], path = '/quality/workbench'
   })
   app.use(pinia).use(router)
   for (const [name, comp] of Object.entries({
+    ElConfigProvider,
     ElContainer,
     ElAside,
     ElMenu,

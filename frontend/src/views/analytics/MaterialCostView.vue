@@ -3,6 +3,7 @@ import { nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import * as echarts from 'echarts'
 import { getMaterialCostStats, type MaterialCostStat } from '@/api/analytics'
 import { formatCurrency, getDefaultShanghaiDateRange } from '@/utils/m4Formatters'
+import CampusScopeSelect from './CampusScopeSelect.vue'
 
 const loading = ref(false)
 const loadError = ref<string | null>(null)
@@ -97,7 +98,7 @@ onBeforeUnmount(() => {
         start-placeholder="开始日期"
         end-placeholder="结束日期"
       />
-      <el-input-number v-model="filters.campusId" :min="1" placeholder="校区编号（可选）" controls-position="right" />
+      <CampusScopeSelect v-model="filters.campusId" />
       <el-button type="primary" :loading="loading" @click="loadData">查询</el-button>
     </div>
 

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { listOperationLogs, type OperationLogItem } from '@/api/audit'
 import {
@@ -8,7 +9,8 @@ import {
   formatAuditAction,
   formatAuditOutcome,
   formatAuditTarget,
-  formatShanghaiTime
+  formatShanghaiTime,
+  shanghaiPickerTimeToUtc
 } from '@/utils/m4Formatters'
 
 const loading = ref(false)
@@ -17,13 +19,14 @@ const total = ref(0)
 const records = ref<OperationLogItem[]>([])
 const drawerVisible = ref(false)
 const activeItem = ref<OperationLogItem | null>(null)
+const route = useRoute()
 let loadSeq = 0
 
 const query = reactive({
   actorUserId: undefined as number | undefined,
   action: '',
   outcome: '',
-  traceId: '',
+  traceId: typeof route.query.traceId === 'string' ? route.query.traceId : '',
   timeRange: [] as string[],
   page: 1,
   size: 20
@@ -34,13 +37,13 @@ async function fetchLogs() {
   loading.value = true
   loadError.value = null
   try {
-    const startTime = query.timeRange?.[0] ? new Date(query.timeRange[0]).toISOString() : undefined
-    const endTime = query.timeRange?.[1] ? new Date(query.timeRange[1]).toISOString() : undefined
+    const startTime = shanghaiPickerTimeToUtc(query.timeRange?.[0])
+    const endTime = shanghaiPickerTimeToUtc(query.timeRange?.[1])
     const res = await listOperationLogs({
       actorUserId: query.actorUserId,
       action: query.action || undefined,
       outcome: query.outcome || undefined,
-      traceId: query.traceId || undefined,
+      traceId: query.traceId.trim() || undefined,
       startTime,
       endTime,
       page: query.page,
@@ -87,7 +90,7 @@ async function copyTraceId(traceId: string) {
       return
     }
     await navigator.clipboard.writeText(traceId)
-    ElMessage.success('已复制请求追踪号')
+    ElMessage.success('已复制请求追踪编号')
   } catch {
     ElMessage.warning('复制失败，请手动复制')
   }
@@ -103,18 +106,23 @@ onMounted(fetchLogs)
         <div class="header-title">
           <span>系统操作日志</span>
           <el-tooltip
-            content="自动记录关键业务操作与接口耗时，日志仅追加不可篡改，敏感参数已自动脱敏（基于后端 AOP 审计切面）"
+            content="记录关键业务操作和耗时，日志摘要隐藏敏感参数。操作时间使用北京时间。"
             placement="top"
           >
-            <span class="tech-note">（审计与脱敏说明）</span>
+            <span class="tech-note">（记录说明）</span>
           </el-tooltip>
         </div>
-        <el-tag type="warning" effect="plain">仅系统管理员可见</el-tag>
+        <router-link
+          v-if="route.query.from === 'performance'"
+          :to="{ name: 'performance-dashboard', query: { start: route.query.start, end: route.query.end, threshold: route.query.threshold } }"
+        >返回接口性能监控</router-link>
       </div>
     </template>
 
     <div class="filters">
-      <el-input-number v-model="query.actorUserId" :min="1" placeholder="操作人编号" controls-position="right" />
+      <el-tooltip content="排查指定账号的操作时，可填写该账号的系统用户编号。" placement="top">
+        <el-input-number v-model="query.actorUserId" :min="1" :precision="0" placeholder="系统用户编号" controls-position="right" />
+      </el-tooltip>
       <el-select
         v-model="query.action"
         filterable
@@ -139,7 +147,7 @@ onMounted(fetchLogs)
           :value="opt.value"
         />
       </el-select>
-      <el-input v-model="query.traceId" placeholder="请求追踪号" clearable style="width: 200px" />
+      <el-input v-model="query.traceId" placeholder="请求追踪编号" clearable style="width: 200px" />
       <el-date-picker
         v-model="query.timeRange"
         type="datetimerange"
@@ -157,7 +165,7 @@ onMounted(fetchLogs)
         <el-button type="primary" link @click="fetchLogs">重新加载</el-button>
       </template>
     </el-alert>
-    <el-empty v-else-if="!loading && records.length === 0" description="暂无系统操作日志" />
+    <el-empty v-else-if="!loading && records.length === 0" description="当前筛选条件下暂无已记录的操作" />
     <el-table v-else v-loading="loading" :data="records" stripe>
       <el-table-column label="操作类型" width="160">
         <template #default="{ row }">{{ formatAuditAction(row.action) }}</template>
@@ -167,7 +175,7 @@ onMounted(fetchLogs)
       </el-table-column>
       <el-table-column label="操作人" width="120">
         <template #default="{ row }">
-          {{ row.actorUserId != null ? `用户 #${row.actorUserId}` : '系统自动' }}
+          {{ row.actorUserId != null ? `账号 ${row.actorUserId}` : '未记录账号' }}
         </template>
       </el-table-column>
       <el-table-column label="执行结果" width="130">
@@ -212,7 +220,7 @@ onMounted(fetchLogs)
             {{ formatAuditTarget(activeItem.targetType, activeItem.targetId) }}
           </el-descriptions-item>
           <el-descriptions-item label="操作人">
-            {{ activeItem.actorUserId != null ? `用户 #${activeItem.actorUserId}` : '系统自动' }}
+            {{ activeItem.actorUserId != null ? `账号 ${activeItem.actorUserId}` : '未记录账号' }}
           </el-descriptions-item>
           <el-descriptions-item label="执行结果">
             <el-tag :type="formatAuditOutcome(activeItem.outcome).tagType" size="small">
@@ -233,15 +241,16 @@ onMounted(fetchLogs)
         </el-descriptions>
 
         <el-descriptions title="技术与排障信息" :column="1" border style="margin-top: 20px">
-          <el-descriptions-item label="请求追踪号 (traceId)">
+          <el-descriptions-item label="请求追踪编号">
             <div class="trace-row">
-              <span>{{ activeItem.traceId }}</span>
-              <el-button type="primary" link size="small" @click="copyTraceId(activeItem.traceId)">
+              <span>{{ activeItem.traceId || '未记录' }}</span>
+              <el-button v-if="activeItem.traceId" type="primary" link size="small" @click="copyTraceId(activeItem.traceId)">
                 复制
               </el-button>
             </div>
           </el-descriptions-item>
           <el-descriptions-item label="原始动作编码">{{ activeItem.action }}</el-descriptions-item>
+          <el-descriptions-item label="原始对象类型">{{ activeItem.targetType }}</el-descriptions-item>
           <el-descriptions-item label="异常类型">{{ activeItem.errorType ?? '--' }}</el-descriptions-item>
           <el-descriptions-item label="脱敏参数摘要">{{ activeItem.summary ?? '--' }}</el-descriptions-item>
         </el-descriptions>

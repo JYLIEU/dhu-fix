@@ -1,4 +1,5 @@
 import { request } from './http'
+import { M4_ERROR_MESSAGES } from './m4Errors'
 import type { PageResult } from './notification'
 
 export interface OperationLogItem {
@@ -100,6 +101,7 @@ export async function listOperationLogs(
   return request<PageResult<OperationLogItem>>({
     url: '/admin/operation-logs',
     method: 'GET',
+    errorMessageByStatus: M4_ERROR_MESSAGES,
     params
   })
 }
@@ -147,6 +149,7 @@ export async function getPerformanceDashboard(
   return request<PerformanceDashboard>({
     url: '/admin/operation-logs/performance',
     method: 'GET',
+    errorMessageByStatus: M4_ERROR_MESSAGES,
     params
   })
 }

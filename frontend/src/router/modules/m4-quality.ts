@@ -1,4 +1,6 @@
 import type { RouteRecordRaw } from 'vue-router'
+import { useAuthStore } from '@/stores/auth'
+import { isAdmin } from '@/utils/m4Formatters'
 
 /**
  * M4 验收评价与自动化运维独立路由模块，由主路由 router/index.ts 导入。
@@ -7,7 +9,10 @@ const m4Routes: RouteRecordRaw[] = [
   {
     path: '/m4',
     component: () => import('@/layouts/M4Layout.vue'),
-    redirect: '/statistics/overview',
+    redirect: (to) => {
+      const roles = useAuthStore().currentUser?.roles ?? []
+      return { name: isAdmin(roles) ? 'statistics-overview' : 'quality-workbench', query: to.query }
+    },
     children: [
       {
         path: '/quality/workbench',
@@ -68,3 +73,5 @@ const m4Routes: RouteRecordRaw[] = [
 ]
 
 export default m4Routes
+
+export const m4Pages = m4Routes[0].children ?? []

@@ -11,7 +11,6 @@ import {
 } from '@/api/analytics'
 import {
   listActiveSkillCategories,
-  listLocationOptions,
   type DictionaryItem
 } from '@/api/system'
 import {
@@ -21,14 +20,16 @@ import {
   formatOrderStatus,
   getDefaultShanghaiDateRange
 } from '@/utils/m4Formatters'
+import CampusScopeSelect from './CampusScopeSelect.vue'
 
 const loading = ref(false)
 const loadError = ref<string | null>(null)
 const exporting = ref(false)
 const overview = ref<OverviewStatistics | null>(null)
 const trends = ref<TrendPoint[]>([])
-const campusOptions = ref<DictionaryItem[]>([])
 const categoryOptions = ref<DictionaryItem[]>([])
+const categoriesLoading = ref(false)
+const categoriesFailed = ref(false)
 let loadSeq = 0
 
 const trendChartEl = ref<HTMLElement | null>(null)
@@ -172,19 +173,19 @@ function renderCharts() {
 }
 
 async function loadFilterDictionaries() {
+  categoriesLoading.value = true
+  categoriesFailed.value = false
   try {
-    const [locRes, catRes] = await Promise.allSettled([
-      listLocationOptions(1),
-      listActiveSkillCategories(1)
-    ])
-    if (locRes.status === 'fulfilled') {
-      campusOptions.value = (locRes.value.records ?? []).filter((item) => item.level === 1 || item.parentId === null)
-    }
-    if (catRes.status === 'fulfilled') {
-      categoryOptions.value = catRes.value.records ?? []
-    }
+    const first = await listActiveSkillCategories(1)
+    const remaining = await Promise.all(Array.from(
+      { length: Math.max(0, Math.ceil(first.total / first.size) - 1) },
+      (_, index) => listActiveSkillCategories(index + 2)
+    ))
+    categoryOptions.value = [...first.records, ...remaining.flatMap(({ records }) => records)]
   } catch {
-    // 字典加载失败不阻塞统计主流程，管理员仍可直接查看当前范围汇总
+    categoriesFailed.value = true
+  } finally {
+    categoriesLoading.value = false
   }
 }
 
@@ -248,6 +249,8 @@ async function handleExportCsv() {
     a.click()
     URL.revokeObjectURL(url)
     ElMessage.success('统计报表已导出（CSV 格式）')
+  } catch {
+    // API 层呈现导出失败原因，退出加载状态后可重试。
   } finally {
     exporting.value = false
   }
@@ -287,31 +290,14 @@ onBeforeUnmount(() => {
             start-placeholder="开始日期"
             end-placeholder="结束日期"
           />
-          <el-select
-            v-if="campusOptions.length > 0"
-            v-model="filters.campusId"
-            placeholder="全部授权校区"
-            clearable
-            style="width: 170px"
-          >
-            <el-option
-              v-for="c in campusOptions"
-              :key="c.id"
-              :label="`${c.name} (#${c.id})`"
-              :value="c.id"
-            />
-          </el-select>
-          <el-input-number
-            v-else
-            v-model="filters.campusId"
-            :min="1"
-            placeholder="校区编号（可选）"
-            controls-position="right"
-          />
+          <CampusScopeSelect v-model="filters.campusId" />
           <el-select
             v-model="filters.categoryId"
-            placeholder="全部报修类型"
+            :placeholder="categoriesLoading ? '正在加载报修类型' : categoriesFailed ? '报修类型加载失败' : '全部报修类型'"
+            :loading="categoriesLoading"
+            :disabled="categoriesLoading || categoriesFailed"
             clearable
+            filterable
             style="width: 160px"
           >
             <el-option
@@ -321,6 +307,7 @@ onBeforeUnmount(() => {
               :value="cat.id"
             />
           </el-select>
+          <el-button v-if="categoriesFailed" link type="primary" @click="loadFilterDictionaries">重试报修类型加载</el-button>
           <el-radio-group v-model="filters.granularity" @change="loadData">
             <el-radio-button value="DAY">按日</el-radio-button>
             <el-radio-button value="WEEK">按周</el-radio-button>
@@ -335,12 +322,11 @@ onBeforeUnmount(() => {
               <el-button link type="info">统计口径说明</el-button>
             </template>
             <div class="metric-note">
-              <p>1. 所有趋势与区间汇总均按北京时间（Asia/Shanghai）自然日（工单创建时间）统计。</p>
-              <p>2. 校区归属按工单保存的校区快照（campus_id）隔离；未回填历史空校区不隐式归属局部校区。</p>
+              <p>1. 按工单创建时间所属的北京时间自然日统计。</p>
+              <p>2. 按工单创建时记录的校区归属统计。未记录校区的历史工单仅计入全校汇总。</p>
               <p>3. 已完成、待处理、维修中、待验收、待返修、已撤销与已驳回均保留独立计数，不混合计算。</p>
-              <p>4. 自动派单成功率按请求编号（request_id）去重，工单返修率按唯一工单去重。</p>
+              <p>4. 同一次自动派单的多次尝试只计一次，同一工单的多次返修只计一个返修工单。</p>
               <p>5. 物料消耗净成本按出库时锁定单价扣除退库金额核算，不含人工费用。</p>
-              <p>6. 导出报表为标准 CSV 格式，已开启表格公式注入安全防护。</p>
             </div>
           </el-popover>
           <el-button type="success" plain :loading="exporting" @click="handleExportCsv">

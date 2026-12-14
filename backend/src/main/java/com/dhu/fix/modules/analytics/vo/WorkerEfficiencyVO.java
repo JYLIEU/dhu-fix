@@ -10,6 +10,7 @@ public record WorkerEfficiencyVO(
         Double avgRepairMinutes,
         BigDecimal reworkRate,
         Double avgSatisfactionStar,
-        long evaluationCount
+        long evaluationCount,
+        String workerDisplayName
 ) {
 }

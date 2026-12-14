@@ -81,8 +81,8 @@ describe('M4 质量工作台、时间线与 SLA 权限视图', () => {
       roles: ['REPORTER'],
       path: '/quality/workbench'
     })
-    expect(authedHtml).toContain('真实工单与身份')
-    expect(authedHtml).toContain('我的相关工单')
+    expect(authedHtml).toContain('验收与评价工作台')
+    expect(authedHtml).toContain('与我相关的工单')
     expect(authedHtml).toContain('待验收')
     expect(authedHtml).toContain('el-pagination')
     expect(authedHtml).not.toContain('体验身份')
@@ -128,7 +128,7 @@ describe('M4 质量工作台、时间线与 SLA 权限视图', () => {
     expect(html).not.toContain('/api/files/')
   })
 
-  it('QualityActionPanel 保留报修人催办与验收交互按钮并兼容 OrderDetailView 嵌入 Props/Emits', async () => {
+  it('QualityActionPanel 等待催办条件确认并兼容 OrderDetailView 嵌入 Props/Emits', async () => {
     const urgeHtml = await renderComponent(QualityActionPanel, {
       props: {
         orderId: 66,
@@ -140,7 +140,8 @@ describe('M4 质量工作台、时间线与 SLA 权限视图', () => {
         currentUserRoles: ['REPORTER']
       }
     })
-    expect(urgeHtml).toContain('催办进度')
+    expect(urgeHtml).toContain('正在确认是否可以催办')
+    expect(urgeHtml).not.toContain('催办进度')
     expect(urgeHtml).not.toContain('确认验收 / 申请返修')
 
     const inspectHtml = await renderComponent(QualityActionPanel, {
@@ -169,7 +170,8 @@ describe('M4 质量工作台、时间线与 SLA 权限视图', () => {
       'repairRound',
       'reporterId',
       'status',
-      'version'
+      'version',
+      'workerAssigned'
     ])
     expect(panelMeta.emits ?? []).toEqual(['state-changed', 'conflict-refresh'])
 
@@ -355,10 +357,12 @@ describe('M4 质量工作台、时间线与 SLA 权限视图', () => {
       roles: ['SYS_ADMIN'],
       path: '/admin/performance'
     })
-    expect(html).toContain('接口性能监控看板')
-    expect(html).toContain('审计采样请求总数')
-    expect(html).toContain('平均接口耗时')
-    expect(html).toContain('慢操作阈值(ms)')
+    expect(html).toContain('接口性能监控')
+    expect(html).toContain('已记录操作总数')
+    expect(html).toContain('平均操作耗时')
+    expect(html).toContain('慢操作阈值（毫秒）')
+    expect(html).toContain('根据已记录的系统操作统计')
+    expect(html).not.toContain('operation_log')
 
     const calls: Array<{ url?: string; params?: Record<string, unknown> }> = []
     http.defaults.adapter = async (config) => {

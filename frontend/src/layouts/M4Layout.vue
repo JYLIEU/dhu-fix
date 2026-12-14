@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
+import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import NotificationBell from '@/views/notification/NotificationBell.vue'
 import { useAuthStore } from '@/stores/auth'
 import { formatUserRole } from '@/utils/m4Formatters'
+import { m4Pages } from '@/router/modules/m4-quality'
 
 interface MenuItemDef {
   index: string
@@ -22,7 +24,10 @@ const title = computed(() => (route.meta.title as string | undefined) ?? '服务
 const currentRoles = computed(() => authStore.currentUser?.roles ?? [])
 
 const ALL_ROLES = ['REPORTER', 'WORKER', 'LOGISTICS_ADMIN', 'SYS_ADMIN']
-const ADMIN_ROLES = ['LOGISTICS_ADMIN', 'SYS_ADMIN']
+function m4MenuItem(path: string): MenuItemDef {
+  const page = m4Pages.find((item) => item.path === path)
+  return { index: path, label: page?.meta?.title as string, roles: page?.meta?.roles as string[] }
+}
 
 const visibleMenuGroups = computed<MenuGroupDef[]>(() => {
   const m1Entry = `/m1?returnTo=${encodeURIComponent(route.fullPath)}`
@@ -31,26 +36,20 @@ const visibleMenuGroups = computed<MenuGroupDef[]>(() => {
       title: '日常服务',
       items: [
         { index: '/m2/orders', label: '报修工单', roles: ALL_ROLES },
-        { index: '/quality/workbench', label: '验收与评价工作台', roles: ALL_ROLES },
-        { index: '/notifications', label: '我的消息中心', roles: ALL_ROLES },
+        m4MenuItem('/quality/workbench'),
+        m4MenuItem('/notifications'),
         { index: '/maintenance/tasks', label: '维修任务', roles: ['WORKER'] }
       ]
     },
     {
       title: '运营与监控',
-      items: [
-        { index: '/statistics/overview', label: '报修服务总览', roles: ADMIN_ROLES },
-        { index: '/statistics/workers', label: '维修人员效率排行', roles: ADMIN_ROLES },
-        { index: '/statistics/materials', label: '物料成本分析', roles: ADMIN_ROLES },
-        { index: '/admin/sla-rules', label: '服务时限标准', roles: ADMIN_ROLES },
-        { index: '/admin/sla-events', label: '超时预警与处置', roles: ADMIN_ROLES }
-      ]
+      items: ['/statistics/overview', '/statistics/workers', '/statistics/materials', '/admin/sla-rules', '/admin/sla-events'].map(m4MenuItem)
     },
     {
       title: '系统管理',
       items: [
-        { index: '/admin/operation-logs', label: '系统操作日志', roles: ['SYS_ADMIN'] },
-        { index: '/admin/performance', label: '接口性能监控', roles: ['SYS_ADMIN'] },
+        m4MenuItem('/admin/operation-logs'),
+        m4MenuItem('/admin/performance'),
         { index: m1Entry, label: '基础服务' }
       ]
     }
@@ -81,6 +80,7 @@ const audienceHint = computed(() => {
 </script>
 
 <template>
+  <el-config-provider :locale="zhCn">
   <el-container class="m4-layout">
     <el-aside width="230px" class="m4-aside">
       <div class="brand">东华报修 · 服务与运维</div>
@@ -106,6 +106,7 @@ const audienceHint = computed(() => {
       </el-main>
     </el-container>
   </el-container>
+  </el-config-provider>
 </template>
 
 <style scoped>

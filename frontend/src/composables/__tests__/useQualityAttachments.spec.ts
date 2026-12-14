@@ -214,10 +214,11 @@ describe('useQualityAttachments 私有附件 Blob 鉴权、竞态与生命周期
       messages[status] = state.errorMessage
     }
 
-    expect(messages[401]).toContain('401')
+    expect(messages[401]).toContain('请重新登录')
     expect(messages[403]).toContain('无权')
     expect(messages[404]).toContain('不存在')
-    expect(messages[503]).toContain('503')
+    expect(messages[503]).toContain('附件服务暂不可用')
+    for (const status of statuses) expect(messages[status]).not.toContain(String(status))
 
     // 对 503 失败项进行单张重试恢复
     failMode = null
@@ -235,7 +236,7 @@ describe('useQualityAttachments 私有附件 Blob 鉴权、竞态与生命周期
     const netErrAtt = makeAttachment({ id: 599, orderId: 699, fileId: 999 })
     await mgr.syncAttachments(699, [netErrAtt])
     expect(mgr.getAttachmentState(599).status).toBe('error')
-    expect(mgr.getAttachmentState(599).errorMessage).toContain('Network Timeout')
+    expect(mgr.getAttachmentState(599).errorMessage).toContain('请检查网络')
 
     mgr.dispose()
   })

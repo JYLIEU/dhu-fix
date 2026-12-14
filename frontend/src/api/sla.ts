@@ -1,4 +1,5 @@
 import { request } from './http'
+import { M4_ERROR_MESSAGES } from './m4Errors'
 import type { PageResult } from './notification'
 
 export interface SlaRuleItem {
@@ -85,6 +86,7 @@ export async function listSlaRules(
   return request<SlaRuleItem[]>({
     url: '/admin/sla-rules',
     method: 'GET',
+    errorMessageByStatus: M4_ERROR_MESSAGES,
     params
   })
 }
@@ -105,6 +107,7 @@ export async function publishSlaRule(payload: SlaRuleUpdatePayload): Promise<Sla
   return request<SlaRuleItem>({
     url: '/admin/sla-rules',
     method: 'PUT',
+    errorMessageByStatus: { ...M4_ERROR_MESSAGES, 409: '服务时限标准已更新，请刷新后再试' },
     data: payload
   })
 }
@@ -139,6 +142,7 @@ export async function listSlaEvents(
   return request<PageResult<SlaEventItem>>({
     url: '/admin/sla-events',
     method: 'GET',
+    errorMessageByStatus: { ...M4_ERROR_MESSAGES, 403: '您无权查看所选校区的超时预警' },
     params
   })
 }
