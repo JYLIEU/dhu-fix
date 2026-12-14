@@ -4,17 +4,19 @@ import { appMenus, filterMenus } from '../appMenus'
 const groupsOf = (roles: string[]) => filterMenus(roles).map((g) => g.title)
 
 describe('统一外壳菜单按角色聚合过滤', () => {
-  it('无角色时只看到不限制角色的菜单（验收工作台、账号与系统）', () => {
+  it('无角色时只看到不限制角色的菜单（报修工单、验收工作台、账号与系统）', () => {
     const groups = filterMenus([])
-    expect(groups.map((g) => g.title)).toEqual(['验收与统计（M4）', '账号与系统（M1）'])
+    expect(groups.map((g) => g.title)).toEqual(['报修与工单（M2）', '验收与统计（M4）', '账号与系统（M1）'])
   })
 
-  it('WORKER 只看到维修任务入口，不看到物料与管理员统计菜单', () => {
-    expect(groupsOf(['WORKER'])).toEqual(['维修执行（M3）', '验收与统计（M4）', '账号与系统（M1）'])
+  it('WORKER 看到维修任务与抢单大厅，不看到物料与管理员统计菜单', () => {
+    expect(groupsOf(['WORKER'])).toEqual(['维修执行（M3）', '报修与工单（M2）', '验收与统计（M4）', '账号与系统（M1）'])
     const items = filterMenus(['WORKER']).flatMap((g) => g.items.map((i) => i.path))
     expect(items).toContain('/maintenance/tasks')
+    expect(items).toContain('/m2/claim')
     expect(items).not.toContain('/inventory/materials')
     expect(items).not.toContain('/statistics/overview')
+    expect(items).not.toContain('/m2/review')
   })
 
   it('LOGISTICS_ADMIN 看到物料库存与服务总览，看不到维修任务', () => {
@@ -25,6 +27,14 @@ describe('统一外壳菜单按角色聚合过滤', () => {
 
   it('SYS_ADMIN 与 LOGISTICS_ADMIN 菜单一致', () => {
     expect(filterMenus(['SYS_ADMIN'])).toEqual(filterMenus(['LOGISTICS_ADMIN']))
+  })
+
+  it('LOGISTICS_ADMIN 看到工单审核与调度中心，WORKER 看不到', () => {
+    const items = filterMenus(['LOGISTICS_ADMIN']).flatMap((g) => g.items.map((i) => i.path))
+    expect(items).toContain('/m2/review')
+    expect(items).toContain('/m2/dispatch')
+    expect(items).not.toContain('/m2/claim')
+    expect(items).toContain('/m2/orders')
   })
 
   it('REPORTER 看到报修入口，看不到维修任务与物料库存', () => {
