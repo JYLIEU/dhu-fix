@@ -24,6 +24,12 @@ const form = reactive({
 
 const priorityLabel = computed(() => formatSlaPriority(form.priority).label)
 
+const MAX_MINUTES = 2_147_483_647
+function validMinutes(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= MAX_MINUTES
+}
+const canPublish = computed(() => validMinutes(form.acceptMinutes) && validMinutes(form.repairMinutes))
+
 async function fetchRules() {
   const seq = ++loadSeq
   loading.value = true
@@ -52,10 +58,11 @@ function openPublish(row: SlaRuleItem) {
 }
 
 async function handlePublish() {
-  if (!canEditRules.value || submitting.value) return
+  const { priority, acceptMinutes, repairMinutes } = form
+  if (!canEditRules.value || submitting.value || !validMinutes(acceptMinutes) || !validMinutes(repairMinutes)) return
   try {
     await ElMessageBox.confirm(
-      `新调整的「${priorityLabel.value}」时限标准仅对后续新进入接单或维修阶段的工单生效，不会更改已在途工单的截止时间，确认发布？`,
+      `发布后，工单下一次进入接单或维修阶段时采用「${priorityLabel.value}」新标准。确认发布？`,
       '确认调整服务时限标准',
       { type: 'warning' }
     )
@@ -65,9 +72,9 @@ async function handlePublish() {
   submitting.value = true
   try {
     const next = await publishSlaRule({
-      priority: form.priority,
-      acceptMinutes: form.acceptMinutes,
-      repairMinutes: form.repairMinutes
+      priority,
+      acceptMinutes,
+      repairMinutes
     })
     ElMessage.success(`已发布「${formatSlaPriority(next.priority).label}」第 ${next.version} 版标准`)
     dialogVisible.value = false
@@ -87,13 +94,7 @@ onMounted(fetchRules)
     <template #header>
       <div class="header-row">
         <div class="header-title">
-          <span>服务时限标准配置</span>
-          <el-tooltip
-            content="后台采用 SLA 规则版本化管理，历史版本自动归档以保证统计口径一致"
-            placement="top"
-          >
-            <span class="tech-note">（版本机制说明）</span>
-          </el-tooltip>
+          <span>服务时限标准</span>
         </div>
         <div class="right-tools">
           <el-tag v-if="!canEditRules" size="small" type="info" effect="plain">只读视图</el-tag>
@@ -106,7 +107,7 @@ onMounted(fetchRules)
       type="info"
       show-icon
       :closable="false"
-      title="权限与生效说明：系统管理员可调整并发布新标准，后勤管理员仅可查看。新标准仅对后续新进入接单或维修阶段的工单生效，不影响已在途工单。"
+      title="工单进入接单或维修阶段时，按当时生效的标准确定该阶段截止时间。"
       style="margin-bottom: 16px"
     />
 
@@ -123,7 +124,7 @@ onMounted(fetchRules)
       </template>
     </el-alert>
 
-    <el-table v-else v-loading="loading" :data="rules" stripe>
+    <el-table v-else v-loading="loading" :data="rules" empty-text="暂无已配置的服务时限标准" stripe>
       <el-table-column label="工单优先级" width="130">
         <template #default="{ row }">
           <el-tag :type="formatSlaPriority(row.priority).tagType" size="small">
@@ -163,20 +164,20 @@ onMounted(fetchRules)
       <el-form label-width="130px">
         <el-form-item label="接单时限（分钟）">
           <div class="input-with-hint">
-            <el-input-number v-model="form.acceptMinutes" :min="1" />
-            <span class="duration-preview">约 {{ formatRuleDuration(form.acceptMinutes) }}</span>
+            <el-input-number v-model="form.acceptMinutes" :min="1" :max="MAX_MINUTES" :precision="0" />
+            <span class="duration-preview">{{ validMinutes(form.acceptMinutes) ? formatRuleDuration(form.acceptMinutes) : '请输入至少 1 分钟的整数' }}</span>
           </div>
         </el-form-item>
         <el-form-item label="维修时限（分钟）">
           <div class="input-with-hint">
-            <el-input-number v-model="form.repairMinutes" :min="1" />
-            <span class="duration-preview">约 {{ formatRuleDuration(form.repairMinutes) }}</span>
+            <el-input-number v-model="form.repairMinutes" :min="1" :max="MAX_MINUTES" :precision="0" />
+            <span class="duration-preview">{{ validMinutes(form.repairMinutes) ? formatRuleDuration(form.repairMinutes) : '请输入至少 1 分钟的整数' }}</span>
           </div>
         </el-form-item>
       </el-form>
       <template #footer>
         <el-button :disabled="submitting" @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="submitting" :disabled="submitting" @click="handlePublish">
+        <el-button type="primary" :loading="submitting" :disabled="submitting || !canPublish" @click="handlePublish">
           确认发布新标准
         </el-button>
       </template>
@@ -199,11 +200,6 @@ onMounted(fetchRules)
   display: flex;
   align-items: center;
   gap: 10px;
-}
-.tech-note {
-  font-size: 12px;
-  color: #909399;
-  cursor: help;
 }
 .input-with-hint {
   display: flex;

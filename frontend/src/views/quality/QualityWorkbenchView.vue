@@ -3,7 +3,8 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getOrder, listOrders, type OrderView } from '@/api/orders'
 import { useAuthStore } from '@/stores/auth'
-import { formatOrderStatus, formatShanghaiTime } from '@/utils/m4Formatters'
+import { formatOrderStatus, formatShanghaiTime, isAdmin } from '@/utils/m4Formatters'
+import { m2QualitySource, optionQueryValue, positiveQueryInteger, qualityReturnPath } from '@/utils/m4Navigation'
 import QualityActionPanel from './QualityActionPanel.vue'
 
 const route = useRoute()
@@ -13,21 +14,31 @@ const authStore = useAuthStore()
 const currentUserId = computed(() => authStore.currentUser?.userId ?? 0)
 const currentUserRoles = computed(() => authStore.currentUser?.roles ?? [])
 const isAuthenticated = computed(() => authStore.isAuthenticated)
-
-const inputOrderId = ref<number | undefined>(undefined)
-const order = ref<OrderView | null>(null)
-const myOrders = ref<OrderView[]>([])
-const statusFilter = ref<string>('TO_ACCEPT')
-const keywordFilter = ref<string>('')
-const page = ref(1)
-const size = ref(20)
-const total = ref(0)
-const loadingOrder = ref(false)
-const loadingList = ref(false)
-const loadError = ref<string | null>(null)
-const listError = ref<string | null>(null)
-let loadSeq = 0
-let listLoadSeq = 0
+const workerOnly = computed(() => !isAdmin(currentUserRoles.value) && currentUserRoles.value.includes('WORKER'))
+const orderListPath = computed(() => workerOnly.value ? '/maintenance/tasks' : '/m2/orders')
+const orderListLabel = computed(() => workerOnly.value ? '返回维修任务' : '返回工单列表')
+const sourcePath = computed(() => qualityReturnPath(router, route.query, currentUserRoles.value))
+const sourceRoute = computed(() => sourcePath.value ? router.resolve(sourcePath.value) : undefined)
+const sourceLabel = computed(() => {
+  const name = sourceRoute.value?.name
+  if (name === 'notification-center') return '返回消息中心'
+  if (name === 'sla-events') return '返回超时预警'
+  if (name === 'repair-workspace') return '返回维修工作台'
+  if (name === 'maintenance-tasks') return '返回维修任务'
+  if (name === 'm2-order-detail') return '返回原工单详情'
+  return name ? '返回工单列表' : ''
+})
+const relatedRound = computed(() => positiveQueryInteger(route.query.repairRound))
+const repairWorkspaceLink = computed(() => {
+  const selected = order.value
+  if (sourceRoute.value?.name === 'repair-workspace' || !workerOnly.value || !selected?.workerId || selected.reporterId === currentUserId.value
+    || !['ASSIGNED', 'PROCESSING'].includes(selected.status)) return undefined
+  return {
+    name: 'repair-workspace',
+    params: { orderId: selected.id },
+    query: { returnTo: route.fullPath }
+  }
+})
 
 const STATUS_FILTER_OPTIONS = [
   { label: '待验收', value: 'TO_ACCEPT' },
@@ -36,20 +47,35 @@ const STATUS_FILTER_OPTIONS = [
   { label: '已完成', value: 'COMPLETED' },
   { label: '维修中', value: 'PROCESSING' }
 ]
+const PAGE_SIZES = [10, 20, 50]
+
+const inputOrderId = ref<number | undefined>(undefined)
+const order = ref<OrderView | null>(null)
+const myOrders = ref<OrderView[]>([])
+const statusFilter = ref(route.query.status === '' ? '' : optionQueryValue(route.query.status, STATUS_FILTER_OPTIONS) || 'TO_ACCEPT')
+const keywordFilter = ref(typeof route.query.keyword === 'string' ? route.query.keyword : '')
+const page = ref(positiveQueryInteger(route.query.page) ?? 1)
+const routeSize = positiveQueryInteger(route.query.size) ?? 20
+const size = ref(PAGE_SIZES.includes(routeSize) ? routeSize : 20)
+const total = ref(0)
+const loadingOrder = ref(false)
+const loadingList = ref(false)
+const loadError = ref<string | null>(null)
+const listError = ref<string | null>(null)
+let loadSeq = 0
+let listLoadSeq = 0
 
 const routeOrderError = computed(() => {
   const raw = route.query.orderId
   if (raw === undefined || raw === null || raw === '') return null
-  const num = Number(raw)
-  return Number.isInteger(num) && num > 0
+  return positiveQueryInteger(raw)
     ? null
     : '工单编号格式无效，请从工单列表或消息提醒选择有效工单'
 })
 
 function parsePositiveOrderId(raw: unknown): number | null {
   if (raw === undefined || raw === null || raw === '') return null
-  const num = Number(raw)
-  return Number.isInteger(num) && num > 0 ? num : -1
+  return positiveQueryInteger(raw) ?? -1
 }
 
 async function fetchOrderList() {
@@ -105,6 +131,7 @@ async function loadOrder(targetId: number) {
   }
   const seq = ++loadSeq
   loadingOrder.value = true
+  order.value = null
   loadError.value = null
   try {
     const detail = await getOrder(targetId)
@@ -137,12 +164,42 @@ function handleManualSearch() {
     order.value = null
     return
   }
-  router.replace({ path: '/quality/workbench', query: { orderId: String(inputOrderId.value) } })
+  handleSelectOrder(inputOrderId.value)
 }
 
 function handleSelectOrder(selectedId: number) {
   if (!selectedId) return
-  router.replace({ path: '/quality/workbench', query: { orderId: String(selectedId) } })
+  if (selectedId === positiveQueryInteger(route.query.orderId)) return
+  router.replace({ name: 'quality-workbench', query: workbenchQuery(selectedId) })
+}
+
+function workbenchQuery(orderId: number, repairRound?: number) {
+  const source = m2QualitySource(sourceRoute.value?.name)
+  const returnTo = qualityReturnPath(router, { orderId: String(orderId), source, returnTo: sourcePath.value }, currentUserRoles.value)
+  return {
+    orderId,
+    repairRound,
+    source: returnTo ? source : undefined,
+    returnTo,
+    status: statusFilter.value,
+    keyword: keywordFilter.value.trim() || undefined,
+    page: page.value,
+    size: size.value
+  }
+}
+
+function openOrderDetail(current: OrderView) {
+  if (sourcePath.value && sourceRoute.value?.name === 'm2-order-detail') {
+    return router.push(sourcePath.value)
+  }
+  return router.push({
+    name: 'm2-order-detail',
+    params: { orderId: current.id },
+    query: {
+      repairRound: relatedRound.value ?? current.repairRound,
+      returnTo: router.resolve({ name: 'quality-workbench', query: workbenchQuery(current.id, relatedRound.value) }).fullPath
+    }
+  })
 }
 
 function handleOrderMutated(targetOrderId: number) {
@@ -211,7 +268,11 @@ onMounted(() => {
       <template #header>
         <div class="workbench-header">
           <span>验收与评价工作台</span>
-          <el-tag size="small" type="success" effect="plain">真实工单与身份</el-tag>
+          <div class="workbench-links">
+            <router-link v-if="repairWorkspaceLink" :to="repairWorkspaceLink">打开维修工作台</router-link>
+            <router-link v-if="sourcePath" :to="sourcePath">{{ sourceLabel }}</router-link>
+            <router-link v-else-if="isAuthenticated" :to="orderListPath">{{ orderListLabel }}</router-link>
+          </div>
         </div>
       </template>
 
@@ -231,7 +292,7 @@ onMounted(() => {
 
       <template v-else>
         <div class="list-toolbar">
-          <div class="list-title">我的相关工单</div>
+          <div class="list-title">{{ isAdmin(currentUserRoles) ? '管辖范围内的工单' : '与我相关的工单' }}</div>
           <div class="list-filters">
             <el-radio-group v-model="statusFilter" size="small" @change="handleFilterChange">
               <el-radio-button
@@ -298,7 +359,7 @@ onMounted(() => {
                 link
                 @click="handleSelectOrder(row.id)"
               >
-                {{ order?.id === row.id ? '当前处理' : '进入处理' }}
+                {{ order?.id === row.id ? '当前工单' : '查看工单' }}
               </el-button>
             </template>
           </el-table-column>
@@ -308,7 +369,7 @@ onMounted(() => {
           <el-pagination
             v-model:current-page="page"
             v-model:page-size="size"
-            :page-sizes="[10, 20, 50]"
+            :page-sizes="PAGE_SIZES"
             layout="total, sizes, prev, pager, next"
             :total="total"
             @current-change="fetchOrderList"
@@ -319,13 +380,13 @@ onMounted(() => {
         <el-divider style="margin: 12px 0" />
 
         <el-form inline class="toolbar-form">
-          <el-form-item label="工单编号">
-            <el-input-number v-model="inputOrderId" :min="1" :precision="0" controls-position="right" />
+          <el-form-item label="按系统编号定位">
+            <el-input-number v-model="inputOrderId" :min="1" :precision="0" controls-position="right" placeholder="系统工单编号" />
           </el-form-item>
 
           <el-form-item>
             <el-button type="primary" :loading="loadingOrder" @click="handleManualSearch">加载工单</el-button>
-            <el-button v-if="order" @click="router.push(`/m2/orders/${order.id}`)">前往工单详情</el-button>
+            <el-button v-if="order" @click="openOrderDetail(order)">查看业务详情</el-button>
           </el-form-item>
         </el-form>
       </template>
@@ -333,7 +394,8 @@ onMounted(() => {
       <div v-if="order" class="order-brief">
         <span>工单号：{{ order.orderNo }}</span>
         <span>标题：{{ order.title }}</span>
-        <span>报修人：#{{ order.reporterId }}</span>
+        <span v-if="relatedRound">关联记录：第 {{ relatedRound }} 轮维修</span>
+        <span v-if="order.reporterId === currentUserId">由我提交</span>
       </div>
     </el-card>
 
@@ -349,7 +411,7 @@ onMounted(() => {
     >
       <template #default>
         <el-button type="primary" link @click="reloadCurrent">重新加载</el-button>
-        <el-button type="info" link @click="router.push('/m2/orders')">返回工单列表</el-button>
+        <el-button type="info" link @click="router.push(sourcePath || orderListPath)">{{ sourceLabel || orderListLabel }}</el-button>
       </template>
     </el-alert>
 
@@ -365,6 +427,7 @@ onMounted(() => {
       :version="order.version"
       :repair-round="order.repairRound"
       :reporter-id="order.reporterId"
+      :worker-assigned="order.workerId != null"
       :current-user-id="currentUserId"
       :current-user-roles="currentUserRoles"
       @state-changed="handleOrderMutated(order.id)"
@@ -378,6 +441,11 @@ onMounted(() => {
   display: flex;
   justify-content: space-between;
   align-items: center;
+}
+.workbench-links a {
+  color: var(--el-color-primary);
+  font-size: 13px;
+  text-decoration: none;
 }
 .list-toolbar {
   display: flex;

@@ -3,6 +3,7 @@ package com.dhu.fix.modules.analytics.controller;
 import com.dhu.fix.common.actor.ActorAccessor;
 import com.dhu.fix.common.result.ApiResponse;
 import com.dhu.fix.modules.analytics.service.AnalyticsService;
+import com.dhu.fix.modules.analytics.vo.CampusOptionVO;
 import com.dhu.fix.modules.analytics.vo.MaterialCostStatVO;
 import com.dhu.fix.modules.analytics.vo.OverviewStatisticsVO;
 import com.dhu.fix.modules.analytics.vo.TrendPointVO;
@@ -30,6 +31,11 @@ public class AnalyticsController {
     public AnalyticsController(ActorAccessor actorAccessor, AnalyticsService analyticsService) {
         this.actorAccessor = actorAccessor;
         this.analyticsService = analyticsService;
+    }
+
+    @GetMapping("/campus-options")
+    public ApiResponse<List<CampusOptionVO>> campusOptions() {
+        return ApiResponse.success(analyticsService.listCampusOptions(actorAccessor.requireActor()));
     }
 
     @GetMapping("/overview")

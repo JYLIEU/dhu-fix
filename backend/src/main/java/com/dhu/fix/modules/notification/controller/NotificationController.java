@@ -49,6 +49,11 @@ public class NotificationController {
         return ApiResponse.success(notificationQueryService.markRead(id, actorAccessor.requireActor()));
     }
 
+    @GetMapping("/orders/{id}/urge-availability")
+    public ApiResponse<Boolean> urgeAvailability(@PathVariable("id") long orderId) {
+        return ApiResponse.success(urgeService.canNotify(orderId, actorAccessor.requireActor()));
+    }
+
     @PostMapping("/orders/{id}/urge")
     public ApiResponse<Void> urge(@PathVariable("id") long orderId) {
         urgeService.urge(orderId, actorAccessor.requireActor());

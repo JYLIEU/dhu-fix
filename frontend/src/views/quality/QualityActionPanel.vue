@@ -1,3 +1,8 @@
+<script lang="ts">
+const urgeCooldowns = new Map<string, number>()
+const URGE_WINDOW_MS = 30 * 60 * 1000
+</script>
+
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
@@ -11,7 +16,7 @@ import {
   type QualityAttachment,
   type RepairRecordView
 } from '@/api/evaluation'
-import { urgeOrder } from '@/api/notification'
+import { getUrgeAvailability, urgeOrder } from '@/api/notification'
 import { useQualityAttachments } from '@/composables/useQualityAttachments'
 import {
   canReporterEvaluate,
@@ -28,7 +33,7 @@ import ReworkTimeline from './ReworkTimeline.vue'
 /**
  * 供 M2 工单详情页嵌入的质量控制插槽组件（符合开发指南 §6.6 Props/Emit 契约）。
  */
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   orderId: number
   status: string
   version: number
@@ -36,7 +41,8 @@ const props = defineProps<{
   reporterId: number
   currentUserId: number
   currentUserRoles: string[]
-}>()
+  workerAssigned?: boolean
+}>(), { workerAssigned: undefined })
 
 const emit = defineEmits<{
   (e: 'state-changed', passed?: boolean): void
@@ -46,10 +52,15 @@ const emit = defineEmits<{
 const loading = ref(false)
 const urging = ref(false)
 const urgeCooldown = ref(false)
+const urgeAvailable = ref<boolean>()
+const urgeAvailabilityFailed = ref(false)
+const urgeKey = computed(() => `${props.currentUserId}:${props.orderId}`)
+let urgeTimer: ReturnType<typeof setTimeout> | undefined
 const inspectVisible = ref(false)
 const evalVisible = ref(false)
 const acceptances = ref<AcceptanceRecord[]>([])
 const acceptancesError = ref<string | null>(null)
+const acceptancesLoaded = ref(false)
 const repairRecords = ref<RepairRecordView[]>([])
 const repairRecordsError = ref<string | null>(null)
 const attachments = ref<QualityAttachment[]>([])
@@ -80,17 +91,23 @@ const {
 const previewTitle = computed(() => {
   const att = previewAttachment.value
   if (!att) return '现场附件预览'
-  const label = ATTACHMENT_TYPE_LABELS[att.type] ?? att.type
+  const label = ATTACHMENT_TYPE_LABELS[att.type] ?? '现场附件'
   return `第 ${att.repairRound} 轮 · ${label}（文件 #${att.fileId}）`
 })
 
 const statusMeta = computed(() => formatOrderStatus(props.status))
 
-const isReporterOwner = computed(() => props.reporterId === props.currentUserId)
-const showUrge = computed(() => canReporterUrge(props.status, props.reporterId, props.currentUserId))
-const showInspect = computed(() => canReporterInspect(props.status, props.reporterId, props.currentUserId))
+const isReporterOwner = computed(() => props.currentUserId > 0 && props.reporterId === props.currentUserId)
+const hasNoAssignedWorker = computed(() => props.workerAssigned === false && ['ASSIGNED', 'PROCESSING'].includes(props.status))
+const canCheckUrge = computed(() => isReporterOwner.value && !hasNoAssignedWorker.value && canReporterUrge(props.status, props.reporterId, props.currentUserId))
+const showUrge = computed(() => canCheckUrge.value && urgeAvailable.value === true)
+const hasRoundAcceptance = computed(() => acceptancesLoaded.value && acceptances.value.some((record) => record.repairRound === props.repairRound))
+const showInspect = computed(() => isReporterOwner.value && !hasRoundAcceptance.value && canReporterInspect(props.status, props.reporterId, props.currentUserId))
+const canSubmitInspection = computed(() => showInspect.value && acceptancesLoaded.value && !acceptancesError.value)
 const showEvaluate = computed(
   () =>
+    isReporterOwner.value &&
+    props.workerAssigned !== false &&
     evaluationLoaded.value &&
     !evaluationError.value &&
     canReporterEvaluate(props.status, props.reporterId, props.currentUserId, evaluation.value !== null)
@@ -133,13 +150,25 @@ const groupedRounds = computed(() => {
 const roleGuidance = computed(() => {
   if (isReporterOwner.value) {
     if (props.status === 'TO_ACCEPT') {
+      if (hasRoundAcceptance.value) return '本轮已提交验收，可在下方查看验收记录。'
+      if (acceptancesError.value) return '暂无法确认本轮验收状态，请重试加载验收记录。'
+      if (!acceptancesLoaded.value) return '正在确认本轮验收状态。'
       return '维修人员已完成处理，请核实维修记录、现场照片与效果后选择验收通过或申请返修。'
     }
-    if (props.status === 'COMPLETED' && evaluationLoaded.value && !evaluationError.value && !evaluation.value) {
+    if (showEvaluate.value) {
       return '工单已验收完成，欢迎对本次维修服务进行评分与反馈。'
     }
+    if (props.status === 'COMPLETED' && props.workerAssigned === false && !evaluation.value) {
+      return '该工单没有关联维修人员，暂无法提交服务评价。'
+    }
+    if (hasNoAssignedWorker.value) return '当前尚无维修人员负责处理，暂无法催办。'
     if (showUrge.value) {
       return '若工单处理进度较慢，您可发起催办提醒（30 分钟内限催办 1 次）。'
+    }
+    if (canCheckUrge.value) {
+      if (urgeAvailabilityFailed.value) return '暂无法确认催办条件，请刷新后重试。'
+      if (urgeAvailable.value === false) return '当前暂无可通知的处理人，暂无法催办。'
+      return '正在确认是否可以催办。'
     }
     return '您可在此查看本工单的各轮维修记录、验收历史与服务评价记录。'
   }
@@ -157,10 +186,21 @@ async function loadQualityData() {
   const seq = ++loadSeq
   loading.value = true
   acceptancesError.value = null
+  acceptancesLoaded.value = false
   repairRecordsError.value = null
   attachmentsError.value = null
   evaluationError.value = null
   evaluationLoaded.value = false
+  urgeAvailable.value = undefined
+  urgeAvailabilityFailed.value = false
+  if (canCheckUrge.value) {
+    // 与质量历史并行，处理人可用性不受附件或评价查询耗时影响。
+    void getUrgeAvailability(props.orderId).then((available) => {
+      if (seq === loadSeq) urgeAvailable.value = available
+    }).catch(() => {
+      if (seq === loadSeq) urgeAvailabilityFailed.value = true
+    })
+  }
   try {
     const [accResult, recResult, attResult, evalResult] = await Promise.allSettled([
       listAcceptances(props.orderId),
@@ -172,6 +212,7 @@ async function loadQualityData() {
 
     if (accResult.status === 'fulfilled') {
       acceptances.value = accResult.value
+      acceptancesLoaded.value = true
     } else {
       acceptances.value = []
       acceptancesError.value = '验收历史加载失败，请重试'
@@ -208,20 +249,36 @@ async function loadQualityData() {
   }
 }
 
+function refreshUrgeCooldown() {
+  clearTimeout(urgeTimer)
+  const now = Date.now()
+  for (const [key, expiry] of urgeCooldowns) {
+    if (expiry <= now) urgeCooldowns.delete(key)
+  }
+  const expiry = urgeCooldowns.get(urgeKey.value)
+  urgeCooldown.value = expiry !== undefined
+  if (expiry !== undefined) urgeTimer = setTimeout(refreshUrgeCooldown, expiry - now)
+}
+
 async function handleUrge() {
-  if (urging.value || urgeCooldown.value) return
+  if (!showUrge.value || urging.value || urgeCooldown.value) return
+  const key = urgeKey.value
+  const orderId = props.orderId
   urging.value = true
   try {
-    await urgeOrder(props.orderId)
-    urgeCooldown.value = true
+    await urgeOrder(orderId)
+    urgeCooldowns.set(key, Date.now() + URGE_WINDOW_MS)
     ElMessage.success('已向当前处理人发送催办提醒，30 分钟内限催办 1 次')
   } catch (err: unknown) {
     const status = (err as { response?: { status?: number } })?.response?.status
     if (status === 429) {
-      urgeCooldown.value = true
+      urgeCooldowns.set(key, Date.now() + URGE_WINDOW_MS)
+    } else if (status === 409 && key === urgeKey.value) {
+      loadQualityData()
     }
   } finally {
     urging.value = false
+    refreshUrgeCooldown()
   }
 }
 
@@ -241,15 +298,17 @@ function onConflictRefresh() {
 }
 
 onMounted(loadQualityData)
+onMounted(refreshUrgeCooldown)
 onBeforeUnmount(disposeAttachments)
+onBeforeUnmount(() => clearTimeout(urgeTimer))
+watch(urgeKey, refreshUrgeCooldown)
 watch(
   () => props.orderId,
   () => {
-    urgeCooldown.value = false
     resetAttachments()
   }
 )
-watch(() => [props.orderId, props.status, props.version], loadQualityData)
+watch(() => [props.orderId, props.status, props.version, props.repairRound, props.currentUserId], loadQualityData)
 </script>
 
 <template>
@@ -271,10 +330,10 @@ watch(() => [props.orderId, props.status, props.version], loadQualityData)
             :disabled="urgeCooldown"
             @click="handleUrge"
           >
-            {{ urgeCooldown ? '30 分钟内已催办' : '催办进度' }}
+            {{ urgeCooldown ? '稍后可再次催办' : '催办进度' }}
           </el-button>
 
-          <el-button v-if="showInspect" type="primary" @click="inspectVisible = true">
+          <el-button v-if="showInspect" type="primary" :disabled="!canSubmitInspection" @click="inspectVisible = canSubmitInspection">
             确认验收 / 申请返修
           </el-button>
 
@@ -365,13 +424,13 @@ watch(() => [props.orderId, props.status, props.version], loadQualityData)
             <div class="round-block-head">
               <strong>第 {{ item.round }} 轮维修</strong>
               <el-tag v-if="item.record" size="small" effect="plain">
-                {{ PROGRESS_LABELS[item.record.progress] ?? item.record.progress }}
+                {{ PROGRESS_LABELS[item.record.progress] ?? '维修进度待确认' }}
               </el-tag>
             </div>
 
             <el-descriptions v-if="item.record" :column="2" size="small" border style="margin-bottom: 10px">
-              <el-descriptions-item label="维修人员档案 ID">
-                #{{ item.record.workerId }}（业务档案编号）
+              <el-descriptions-item label="维修人员档案">
+                {{ item.record.workerId }}
               </el-descriptions-item>
               <el-descriptions-item label="维修时段">
                 {{ formatShanghaiTime(item.record.startedAt) }} ~
@@ -389,7 +448,7 @@ watch(() => [props.orderId, props.status, props.version], loadQualityData)
               <div v-for="att in item.attachments" :key="att.id" class="attachment-item">
                 <div class="attachment-meta">
                   <el-tag size="small" type="info" effect="plain">
-                    {{ ATTACHMENT_TYPE_LABELS[att.type] ?? att.type }}
+                    {{ ATTACHMENT_TYPE_LABELS[att.type] ?? '现场附件' }}
                   </el-tag>
                   <span class="file-id">文件 #{{ att.fileId }}</span>
                 </div>
@@ -399,7 +458,7 @@ watch(() => [props.orderId, props.status, props.version], loadQualityData)
                     <img
                       v-if="getAttachmentState(att.id).status === 'loaded' && getAttachmentState(att.id).blobUrl"
                       :src="getAttachmentState(att.id).blobUrl!"
-                      :alt="`${ATTACHMENT_TYPE_LABELS[att.type] ?? att.type} #${att.fileId}`"
+                      :alt="ATTACHMENT_TYPE_LABELS[att.type] ?? '现场附件'"
                       class="attachment-thumb clickable"
                       @click="openPreview(att)"
                     />
@@ -427,9 +486,9 @@ watch(() => [props.orderId, props.status, props.version], loadQualityData)
                 </template>
 
                 <div v-else class="attachment-blocked">
-                  <el-tag size="small" type="warning">{{ att.accessStatus }}</el-tag>
+                  <el-tag size="small" type="warning">{{ att.accessStatus === 'BLOCKED_403' ? '无权查看' : '暂不可查看' }}</el-tag>
                   <div class="blocked-msg">
-                    {{ att.errorMessage || '附件暂不可访问，需服务端文件授权' }}
+                    {{ att.accessStatus === 'BLOCKED_403' ? '当前账号无权打开该附件。' : '暂时无法打开该附件，请刷新后重试。' }}
                   </div>
                 </div>
               </div>

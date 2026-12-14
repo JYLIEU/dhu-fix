@@ -5,7 +5,8 @@ import { ElMessage } from 'element-plus'
 import { getUnreadCount, listNotifications, markNotificationRead, type NotificationItem } from '@/api/notification'
 import { useAuthStore } from '@/stores/auth'
 import { emitNotificationSync, onNotificationSync } from '@/utils/m4NotificationSync'
-import { formatNotificationType, formatShanghaiTime } from '@/utils/m4Formatters'
+import { notificationOrderLocation } from '@/utils/m4Navigation'
+import { formatNotificationContent, formatNotificationType, formatShanghaiTime } from '@/utils/m4Formatters'
 
 const router = useRouter()
 const authStore = useAuthStore()
@@ -59,11 +60,7 @@ async function handleItemClick(item: NotificationItem) {
       return
     }
   }
-  if (item.orderId) {
-    router.push(`/m2/orders/${item.orderId}`)
-  } else {
-    router.push('/notifications')
-  }
+  router.push(notificationOrderLocation(item, '/notifications'))
 }
 
 function startPolling() {
@@ -162,7 +159,7 @@ onBeforeUnmount(() => {
             </el-tag>
             <span class="time">{{ formatShanghaiTime(item.createdAt) }}</span>
           </div>
-          <div class="content">{{ item.content }}</div>
+          <div class="content">{{ formatNotificationContent(item.type, item.content) }}</div>
         </div>
       </div>
     </div>

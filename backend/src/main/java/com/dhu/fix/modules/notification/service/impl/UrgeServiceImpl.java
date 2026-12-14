@@ -46,28 +46,48 @@ public class UrgeServiceImpl implements UrgeService {
         this.clock = clock;
     }
 
-    @Override
-    @OperationLog(action = "ORDER_URGE", targetType = "REPAIR_ORDER", targetIdSpel = "#orderId")
-    public void urge(long orderId, Actor actor) {
+    private OrderSnapshot requireOwnedOrder(long orderId, Actor actor) {
         if (actor == null || actor.userId() == null) {
             throw new BusinessException(401, "未登录");
         }
         WorkOrderLifecycleGateway lifecycle = lifecycleGatewayProvider.getIfAvailable();
-        IdentityDirectoryGateway directory = directoryGatewayProvider.getIfAvailable();
-        UrgeRateLimitGateway rateLimiter = rateLimitGatewayProvider.getIfAvailable();
-        if (lifecycle == null || directory == null || rateLimiter == null) {
+        if (lifecycle == null) {
             throw new BusinessException(503, "依赖服务尚未接入，暂时无法催办");
         }
-
         OrderSnapshot snapshot = lifecycle.requireVisible(orderId, actor);
         if (!Objects.equals(snapshot.reporterId(), actor.userId())) {
             throw new BusinessException(403, "仅原报修人可对该工单发起催办");
         }
+        return snapshot;
+    }
+
+    private IdentityDirectoryGateway requireDirectory() {
+        IdentityDirectoryGateway directory = directoryGatewayProvider.getIfAvailable();
+        if (directory == null) {
+            throw new BusinessException(503, "依赖服务尚未接入，暂时无法催办");
+        }
+        return directory;
+    }
+
+    @Override
+    public boolean canNotify(long orderId, Actor actor) {
+        OrderSnapshot snapshot = requireOwnedOrder(orderId, actor);
+        return URGEABLE_STATUSES.contains(snapshot.status()) && !resolveReceivers(snapshot, requireDirectory()).isEmpty();
+    }
+
+    @Override
+    @OperationLog(action = "ORDER_URGE", targetType = "REPAIR_ORDER", targetIdSpel = "#orderId")
+    public void urge(long orderId, Actor actor) {
+        OrderSnapshot snapshot = requireOwnedOrder(orderId, actor);
         if (!URGEABLE_STATUSES.contains(snapshot.status())) {
             throw new BusinessException(409, "当前工单状态不允许催办：" + snapshot.status());
         }
 
-        Set<Long> receivers = resolveReceivers(snapshot, directory);
+        UrgeRateLimitGateway rateLimiter = rateLimitGatewayProvider.getIfAvailable();
+        if (rateLimiter == null) {
+            throw new BusinessException(503, "依赖服务尚未接入，暂时无法催办");
+        }
+        Set<Long> receivers = resolveReceivers(snapshot, requireDirectory());
         if (receivers.isEmpty()) {
             throw new BusinessException(409, "当前工单暂无可通知的处理人");
         }

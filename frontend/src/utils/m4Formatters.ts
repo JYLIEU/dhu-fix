@@ -45,7 +45,7 @@ export const ORDER_STATUS_META: Record<OrderStatus, DisplayMeta> = {
 }
 
 export function formatOrderStatus(status: string): DisplayMeta {
-  return ORDER_STATUS_META[status as OrderStatus] ?? { label: status || '未知状态', tagType: 'info' }
+  return ORDER_STATUS_META[status as OrderStatus] ?? { label: '状态待确认', tagType: 'info' }
 }
 
 export const USER_ROLE_LABELS: Record<string, string> = {
@@ -56,7 +56,7 @@ export const USER_ROLE_LABELS: Record<string, string> = {
 }
 
 export function formatUserRole(role: string): string {
-  return USER_ROLE_LABELS[role] ?? (role || '未知角色')
+  return USER_ROLE_LABELS[role] ?? '其他角色'
 }
 
 export const NOTIFICATION_TYPE_META: Record<string, DisplayMeta> = {
@@ -74,7 +74,12 @@ export const NOTIFICATION_TYPE_OPTIONS: SelectOptionItem[] = [
 ]
 
 export function formatNotificationType(type: string): DisplayMeta {
-  return NOTIFICATION_TYPE_META[type] ?? { label: type || '系统消息', tagType: 'info' }
+  return NOTIFICATION_TYPE_META[type] ?? { label: '系统消息', tagType: 'info' }
+}
+
+export function formatNotificationContent(type: string, content: string): string {
+  if (type !== 'URGE') return content
+  return content.replace(/（当前状态：([A-Z_]+)）/, (_, status: string) => `（当前状态：${formatOrderStatus(status).label}）`)
 }
 
 export const SLA_PRIORITY_META: Record<string, DisplayMeta> = {
@@ -84,7 +89,7 @@ export const SLA_PRIORITY_META: Record<string, DisplayMeta> = {
 }
 
 export function formatSlaPriority(priority: string): DisplayMeta {
-  return SLA_PRIORITY_META[priority] ?? { label: priority || '未知优先级', tagType: 'info' }
+  return SLA_PRIORITY_META[priority] ?? { label: '优先级待确认', tagType: 'info' }
 }
 
 export const SLA_EVENT_TYPE_META: Record<string, DisplayMeta> = {
@@ -118,7 +123,7 @@ export const SLA_EVENT_TYPE_OPTIONS: SelectOptionItem[] = [
 ]
 
 export function formatSlaEventType(eventType: string): DisplayMeta {
-  return SLA_EVENT_TYPE_META[eventType] ?? { label: eventType || '未知事件', tagType: 'info' }
+  return SLA_EVENT_TYPE_META[eventType] ?? { label: '其他预警', tagType: 'info' }
 }
 
 export const SLA_EVENT_STATUS_META: Record<string, DisplayMeta> = {
@@ -144,10 +149,28 @@ export const SLA_EVENT_STATUS_OPTIONS: SelectOptionItem[] = [
 ]
 
 export function formatSlaEventStatus(status: string): DisplayMeta {
-  return SLA_EVENT_STATUS_META[status] ?? { label: status || '未知状态', tagType: 'info' }
+  return SLA_EVENT_STATUS_META[status] ?? { label: '状态待确认', tagType: 'info' }
 }
 
 export const AUDIT_ACTION_LABELS: Record<string, string> = {
+  AUTH_LOGIN: '用户登录',
+  AUTH_LOGOUT: '用户退出',
+  AUTH_REGISTER: '注册账号',
+  AUTH_PASSWORD_CHANGE: '修改密码',
+  ADMIN_CAMPUS_GRANT_REQUEST: '授予校区管理权限',
+  ADMIN_CAMPUS_REVOKE_REQUEST: '撤销校区管理权限',
+  DICTIONARY_CREATE: '新增基础目录项',
+  DICTIONARY_RENAME: '修改基础目录名称',
+  DICTIONARY_STATUS_CHANGE: '启用或停用基础目录项',
+  WORKER_ACCOUNT_CREATE: '创建维修人员账号',
+  WORKER_PROFILE_CREATE: '创建维修人员档案',
+  WORKER_PROFILE_UPDATE: '更新维修人员档案',
+  WORKER_BASE_LOCATION_CHANGE: '调整维修人员驻点',
+  WORKER_SKILL_ADD: '添加维修技能',
+  WORKER_SKILL_UPDATE: '更新维修技能',
+  WORKER_SKILL_DELETE: '移除维修技能',
+  WORKER_AREA_ADD: '添加维修服务区域',
+  WORKER_AREA_DELETE: '移除维修服务区域',
   ORDER_INSPECTION: '工单验收',
   ORDER_EVALUATE: '服务评价',
   ORDER_URGE: '工单催办',
@@ -182,7 +205,7 @@ export const AUDIT_ACTION_OPTIONS: SelectOptionItem[] = Object.entries(AUDIT_ACT
 )
 
 export function formatAuditAction(action: string): string {
-  return AUDIT_ACTION_LABELS[action] ?? (action || '未知操作')
+  return AUDIT_ACTION_LABELS[action] ?? '其他操作'
 }
 
 export const AUDIT_TARGET_TYPE_LABELS: Record<string, string> = {
@@ -193,11 +216,16 @@ export const AUDIT_TARGET_TYPE_LABELS: Record<string, string> = {
   MATERIAL: '维修物料',
   MATERIAL_CATEGORY: '物料分类',
   MATERIAL_REQUEST: '领料申请',
-  SYS_USER: '系统账号'
+  SYS_USER: '系统账号',
+  SYS_USER_CAMPUS: '校区管理权限',
+  DICTIONARY: '基础目录',
+  WORKER_PROFILE: '维修人员档案',
+  WORKER_SKILL: '维修技能',
+  WORKER_AREA: '维修服务区域'
 }
 
 export function formatAuditTarget(targetType: string, targetId?: string | null): string {
-  const typeLabel = AUDIT_TARGET_TYPE_LABELS[targetType] ?? (targetType || '业务对象')
+  const typeLabel = AUDIT_TARGET_TYPE_LABELS[targetType] ?? '业务对象'
   if (!targetId) {
     return typeLabel
   }
@@ -220,7 +248,13 @@ export const AUDIT_OUTCOME_OPTIONS: SelectOptionItem[] = [
 ]
 
 export function formatAuditOutcome(outcome: string): DisplayMeta {
-  return AUDIT_OUTCOME_META[outcome] ?? { label: outcome || '未知结果', tagType: 'danger' }
+  return AUDIT_OUTCOME_META[outcome] ?? { label: '结果未识别', tagType: 'info' }
+}
+
+export function shanghaiPickerTimeToUtc(value?: string): string | undefined {
+  if (!value) return undefined
+  const date = new Date(`${value}+08:00`)
+  return Number.isNaN(date.getTime()) ? undefined : date.toISOString()
 }
 
 export function formatRuleDuration(minutes: number | null | undefined): string {

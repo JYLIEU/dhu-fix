@@ -1,4 +1,5 @@
 import { request } from './http'
+import { M4_ERROR_MESSAGES } from './m4Errors'
 import type { RepairRecordView } from './maintenance'
 
 export type { RepairRecordView }
@@ -71,6 +72,7 @@ export async function submitInspection(
   return request<AcceptanceRecord>({
     url: `/orders/${orderId}/inspection`,
     method: 'POST',
+    errorMessageByStatus: { ...M4_ERROR_MESSAGES, 409: '工单已更新，请刷新后确认本轮验收状态' },
     data: payload
   })
 }
@@ -91,7 +93,8 @@ export async function listAcceptances(orderId: number): Promise<AcceptanceRecord
   }
   return request<AcceptanceRecord[]>({
     url: `/orders/${orderId}/acceptances`,
-    method: 'GET'
+    method: 'GET',
+    errorMessageByStatus: M4_ERROR_MESSAGES
   })
 }
 
@@ -117,6 +120,7 @@ export async function submitEvaluation(
   return request<EvaluationRecord>({
     url: `/orders/${orderId}/evaluation`,
     method: 'POST',
+    errorMessageByStatus: { ...M4_ERROR_MESSAGES, 409: '工单已评价或状态已更新，页面将刷新评价信息' },
     data: payload
   })
 }
@@ -127,7 +131,8 @@ export async function getEvaluation(orderId: number): Promise<EvaluationRecord |
   }
   return request<EvaluationRecord | null>({
     url: `/orders/${orderId}/evaluation`,
-    method: 'GET'
+    method: 'GET',
+    errorMessageByStatus: M4_ERROR_MESSAGES
   })
 }
 
@@ -148,7 +153,8 @@ export async function listOrderRepairRecords(orderId: number): Promise<RepairRec
   }
   return request<RepairRecordView[]>({
     url: `/orders/${orderId}/repair-records`,
-    method: 'GET'
+    method: 'GET',
+    errorMessageByStatus: M4_ERROR_MESSAGES
   })
 }
 
@@ -158,6 +164,7 @@ export async function listOrderAttachments(orderId: number): Promise<QualityAtta
   }
   return request<QualityAttachment[]>({
     url: `/orders/${orderId}/quality-attachments`,
-    method: 'GET'
+    method: 'GET',
+    errorMessageByStatus: M4_ERROR_MESSAGES
   })
 }

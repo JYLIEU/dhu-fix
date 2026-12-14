@@ -1,3 +1,5 @@
+import { m4Pages } from '../router/modules/m4-quality'
+
 /**
  * 统一应用外壳的侧栏菜单配置（样板，M3 侧先行）。
  *
@@ -19,6 +21,8 @@ export interface AppMenuGroup {
   items: AppMenuItem[]
 }
 
+const WORK_ORDER_ROLES = ['REPORTER', 'WORKER', 'LOGISTICS_ADMIN', 'SYS_ADMIN']
+
 export const appMenus: AppMenuGroup[] = [
   {
     title: '维修执行（M3）',
@@ -32,8 +36,8 @@ export const appMenus: AppMenuGroup[] = [
   {
     title: '报修与工单（M2）',
     items: [
-      { path: '/m2/orders', title: '我的工单' },
-      { path: '/m2/orders/create', title: '在线报修' },
+      { path: '/m2/orders', title: '我的工单', roles: WORK_ORDER_ROLES },
+      { path: '/m2/orders/create', title: '在线报修', roles: WORK_ORDER_ROLES },
       { path: '/m2/review', title: '工单审核', roles: ['LOGISTICS_ADMIN', 'SYS_ADMIN'] },
       { path: '/m2/dispatch', title: '调度中心', roles: ['LOGISTICS_ADMIN', 'SYS_ADMIN'] },
       { path: '/m2/claim', title: '抢单大厅', roles: ['WORKER'] }
@@ -41,10 +45,11 @@ export const appMenus: AppMenuGroup[] = [
   },
   {
     title: '验收与统计（M4）',
-    items: [
-      { path: '/quality/workbench', title: '验收与评价' },
-      { path: '/statistics/overview', title: '服务总览', roles: ['LOGISTICS_ADMIN', 'SYS_ADMIN'] }
-    ]
+    items: m4Pages.map(({ path, meta }) => ({
+      path,
+      title: meta?.title as string,
+      roles: meta?.roles as string[]
+    }))
   },
   {
     title: '账号与系统（M1）',
