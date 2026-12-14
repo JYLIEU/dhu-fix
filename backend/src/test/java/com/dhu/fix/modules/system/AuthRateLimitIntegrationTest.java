@@ -21,6 +21,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest(properties = {
+        "dhu-fix.auth.login-window-seconds=60", "dhu-fix.auth.login-max-count=5",
         "spring.datasource.url=jdbc:h2:mem:auth_limits;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
         "spring.sql.init.schema-locations=classpath:schema-m1-auth-h2.sql,classpath:schema-worker-create-h2.sql",
         "dhu-fix.files.enabled=false", "dhu-fix.dev-actor.enabled=false"})
