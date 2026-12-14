@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { onMounted, reactive, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
   getUnreadCount,
@@ -9,13 +9,16 @@ import {
   type NotificationItem
 } from '@/api/notification'
 import { emitNotificationSync } from '@/utils/m4NotificationSync'
+import { notificationOrderLocation, optionQueryValue, positiveQueryInteger } from '@/utils/m4Navigation'
 import {
+  formatNotificationContent,
   formatNotificationType,
   formatShanghaiTime,
   NOTIFICATION_TYPE_OPTIONS
 } from '@/utils/m4Formatters'
 
 const router = useRouter()
+const route = useRoute()
 const loading = ref(false)
 const loadError = ref<string | null>(null)
 const unreadTotal = ref(0)
@@ -24,9 +27,9 @@ const records = ref<NotificationItem[]>([])
 let loadSeq = 0
 
 const query = reactive({
-  type: '',
-  unreadOnly: false,
-  page: 1,
+  type: optionQueryValue(route.query.type, NOTIFICATION_TYPE_OPTIONS),
+  unreadOnly: route.query.unreadOnly === '1',
+  page: positiveQueryInteger(route.query.page) ?? 1,
   size: 20
 })
 
@@ -82,15 +85,25 @@ async function handleOpenOrder(row: NotificationItem) {
   if (!row.read) {
     await handleMarkRead(row)
   }
-  if (row.orderId) {
-    router.push(`/m2/orders/${row.orderId}`)
-  }
+  const returnTo = router.resolve({
+    name: 'notification-center',
+    query: { type: query.type || undefined, unreadOnly: query.unreadOnly ? '1' : undefined, page: query.page }
+  }).fullPath
+  router.push(notificationOrderLocation(row, returnTo))
 }
 
 function resetSearch() {
   query.page = 1
   fetchList()
 }
+
+watch(() => [route.query.type, route.query.unreadOnly, route.query.page], ([type, unreadOnly, page]) => {
+  if (route.name !== 'notification-center') return
+  query.type = optionQueryValue(type, NOTIFICATION_TYPE_OPTIONS)
+  query.unreadOnly = unreadOnly === '1'
+  query.page = positiveQueryInteger(page) ?? 1
+  fetchList()
+})
 
 onMounted(fetchList)
 </script>
@@ -123,7 +136,7 @@ onMounted(fetchList)
         <el-button type="primary" link @click="fetchList">重新加载</el-button>
       </template>
     </el-alert>
-    <el-empty v-else-if="records.length === 0" description="暂无消息记录" />
+    <el-empty v-else-if="records.length === 0" :description="query.unreadOnly ? '当前筛选条件下没有未读消息' : '当前筛选条件下暂无消息记录'" />
     <el-table v-else :data="records" stripe>
       <el-table-column label="阅读状态" width="100">
         <template #default="{ row }">
@@ -144,14 +157,16 @@ onMounted(fetchList)
           {{ row.orderId ? `#${row.orderId}` : '--' }}
         </template>
       </el-table-column>
-      <el-table-column prop="content" label="消息内容" min-width="260" />
+      <el-table-column label="消息内容" min-width="260">
+        <template #default="{ row }">{{ formatNotificationContent(row.type, row.content) }}</template>
+      </el-table-column>
       <el-table-column label="接收时间" width="180">
         <template #default="{ row }">{{ formatShanghaiTime(row.createdAt) }}</template>
       </el-table-column>
       <el-table-column label="操作" width="180" fixed="right">
         <template #default="{ row }">
           <el-button v-if="!row.read" type="primary" link @click="handleMarkRead(row)">标为已读</el-button>
-          <el-button v-if="row.orderId" type="success" link @click="handleOpenOrder(row)">查看工单</el-button>
+          <el-button v-if="row.orderId" type="success" link @click="handleOpenOrder(row)">查看相关工单</el-button>
         </template>
       </el-table-column>
     </el-table>

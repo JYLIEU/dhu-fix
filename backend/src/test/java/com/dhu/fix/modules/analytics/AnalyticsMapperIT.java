@@ -17,6 +17,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
@@ -34,6 +36,17 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @ActiveProfiles(resolver = M4ActiveProfilesResolver.class)
 @Import(M4TestSupportConfig.class)
 class AnalyticsMapperIT {
+
+    @DynamicPropertySource
+    static void configureH2IdentitySchema(DynamicPropertyRegistry registry) {
+        if ("test".equals(new M4ActiveProfilesResolver().resolve(AnalyticsMapperIT.class)[0])) {
+            registry.add("spring.datasource.url", () ->
+                    "jdbc:h2:mem:m4_analytics_mapper_it;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=10000");
+            registry.add("spring.sql.init.schema-locations", () ->
+                    "classpath:schema-h2.sql,classpath:schema-m2-h2.sql,classpath:schema-m4-h2.sql,"
+                            + "classpath:schema-files-h2.sql,classpath:schema-m1-auth-h2.sql");
+        }
+    }
 
     @Autowired
     private JdbcTemplate jdbc;

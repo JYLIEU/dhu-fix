@@ -4,6 +4,7 @@ import com.dhu.fix.common.contract.Actor;
 import com.dhu.fix.common.contract.RoleCodes;
 import com.dhu.fix.modules.dispatch.spi.EvaluationQualityScoreAdapter;
 import com.dhu.fix.modules.evaluation.service.impl.AcceptanceServiceImpl;
+import com.dhu.fix.modules.files.contracts.FileStorageService;
 import com.dhu.fix.modules.maintenance.contracts.MaintenanceQueryService;
 import com.dhu.fix.modules.maintenance.contracts.RepairRecordView;
 import com.dhu.fix.modules.notification.spi.IdentityDirectoryGateway;
@@ -16,18 +17,27 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalInt;
@@ -35,8 +45,10 @@ import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -50,9 +62,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "spring.datasource.username=sa",
         "spring.datasource.password=",
         "spring.sql.init.mode=always",
-        "spring.sql.init.schema-locations=classpath:schema-h2.sql,classpath:schema-m2-h2.sql,classpath:schema-m4-h2.sql,classpath:schema-m1-auth-h2.sql",
+        "spring.sql.init.schema-locations=classpath:schema-h2.sql,classpath:schema-m2-h2.sql,classpath:schema-m4-h2.sql,classpath:schema-m1-auth-h2.sql,classpath:schema-files-h2.sql",
         "dhu-fix.dev-actor.enabled=false",
-        "dhu-fix.files.enabled=false",
+        "dhu-fix.files.enabled=true",
+        "dhu-fix.files.max-pixels=4000000",
+        "dhu-fix.files.unbound-ttl=PT2H",
         "dhu-fix.m4.scheduling.enabled=false",
         "dhu-fix.dispatch.redis-lock.enabled=false"
 })
@@ -62,6 +76,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class M4RealLifecycleAndEvaluationIT {
 
     private static final String PASSWORD = "test-only-valid-password";
+
+    @TempDir
+    static Path privateFileRoot;
+
+    @DynamicPropertySource
+    static void registerPrivateFileRoot(DynamicPropertyRegistry registry) {
+        registry.add("dhu-fix.files.root-directory", () -> privateFileRoot.toAbsolutePath().toString());
+    }
 
     @Autowired
     private ConfigurableApplicationContext context;
@@ -90,12 +112,14 @@ class M4RealLifecycleAndEvaluationIT {
         assertThat(context.getBean(IdentityServiceImpl.class)).isNotNull();
         assertThat(context.getBean(WorkOrderServiceImpl.class)).isNotNull();
         assertThat(context.getBean(AcceptanceServiceImpl.class)).isNotNull();
+        assertThat(context.getBeansOfType(FileStorageService.class)).hasSize(1);
 
         jdbc.update("DELETE FROM order_phase_sla");
         jdbc.update("DELETE FROM dispatch_command");
         jdbc.update("DELETE FROM dispatch_record");
         jdbc.update("DELETE FROM order_flow");
         jdbc.update("DELETE FROM order_attachment");
+        jdbc.update("DELETE FROM file_metadata");
         jdbc.update("DELETE FROM repair_acceptance");
         jdbc.update("DELETE FROM repair_evaluation");
         jdbc.update("DELETE FROM notification");
@@ -437,15 +461,17 @@ class M4RealLifecycleAndEvaluationIT {
                 Map.of("expectedVersion", targetVersion, "targetWorkerId", 1001)).path("data").path("orderVersion").asLong();
         targetVersion = postJson("/api/orders/" + targetOrderId + "/accept", worker1Token,
                 Map.of("expectedVersion", targetVersion)).path("data").path("version").asLong();
+        long round1Before = uploadRepairImage(worker1Token, 0xff113355);
         postJson("/api/orders/" + targetOrderId + "/repair-progress", worker1Token, Map.of(
                 "expectedVersion", targetVersion,
                 "progress", "PROCESSING",
                 "diagnosis", "第1轮排查：接口松动",
                 "measures", "第1轮处理：重新紧固",
-                "fileIds", List.of(7001)
+                "fileIds", List.of(round1Before)
         ));
+        long round1After = uploadRepairImage(worker1Token, 0xff224466);
         targetVersion = postJson("/api/orders/" + targetOrderId + "/complete", worker1Token,
-                Map.of("expectedVersion", targetVersion, "fileIds", List.of(7002))).path("data").path("version").asLong();
+                Map.of("expectedVersion", targetVersion, "fileIds", List.of(round1After))).path("data").path("version").asLong();
 
         // 非 TO_ACCEPT 前不可评价 -> 409
         mvc.perform(post("/api/orders/" + targetOrderId + "/evaluation")
@@ -482,15 +508,17 @@ class M4RealLifecycleAndEvaluationIT {
         String round2Token = assignedWorker2 == 1001L ? worker1Token : login("worker-2");
         targetVersion = postJson("/api/orders/" + targetOrderId + "/accept", round2Token,
                 Map.of("expectedVersion", targetVersion)).path("data").path("version").asLong();
+        long round2Before = uploadRepairImage(round2Token, 0xff335577);
         postJson("/api/orders/" + targetOrderId + "/repair-progress", round2Token, Map.of(
                 "expectedVersion", targetVersion,
                 "progress", "PROCESSING",
                 "diagnosis", "第2轮排查：垫片破损",
                 "measures", "第2轮处理：更换垫片",
-                "fileIds", List.of(7003)
+                "fileIds", List.of(round2Before)
         ));
+        long round2After = uploadRepairImage(round2Token, 0xff446688);
         targetVersion = postJson("/api/orders/" + targetOrderId + "/complete", round2Token,
-                Map.of("expectedVersion", targetVersion, "fileIds", List.of(7004))).path("data").path("version").asLong();
+                Map.of("expectedVersion", targetVersion, "fileIds", List.of(round2After))).path("data").path("version").asLong();
 
         // 3. M4 质量上下文接口：返回完整 2 轮维修记录（保留第 1 轮历史，区分档案 ID 与 userId）
         JsonNode repairRecords = getJson("/api/orders/" + targetOrderId + "/repair-records", reporterAToken).path("data");
@@ -502,15 +530,18 @@ class M4RealLifecycleAndEvaluationIT {
         assertThat(repairRecords.get(1).path("workerId").asLong()).isEqualTo(assignedWorker2);
         assertThat(repairRecords.get(1).path("diagnosis").asText()).isEqualTo("第2轮排查：垫片破损");
 
-        // 4. M4 质量附件接口：返回多轮 REPAIR_BEFORE / REPAIR_AFTER 并诚实标注存储服务未启用（绝不伪造 URL）
+        // 4. 核对多轮附件、实际绑定记录与报修人下载的图片内容。
         JsonNode attachments = getJson("/api/orders/" + targetOrderId + "/quality-attachments", reporterAToken).path("data");
         assertThat(attachments.size()).isEqualTo(4);
-        assertThat(attachments.get(0).path("repairRound").asInt()).isEqualTo(1);
-        assertThat(attachments.get(0).path("type").asText()).isEqualTo("REPAIR_BEFORE");
-        assertThat(attachments.get(0).path("accessStatus").asText()).isEqualTo("UNAVAILABLE");
-        assertThat(attachments.get(0).path("accessUrl").isNull()).isTrue();
-        assertThat(attachments.get(3).path("repairRound").asInt()).isEqualTo(2);
-        assertThat(attachments.get(3).path("type").asText()).isEqualTo("REPAIR_AFTER");
+        List<RepairPhoto> expectedPhotos = List.of(
+                new RepairPhoto(round1Before, 1, "REPAIR_BEFORE", 201L, 0xff113355),
+                new RepairPhoto(round1After, 1, "REPAIR_AFTER", 201L, 0xff224466),
+                new RepairPhoto(round2Before, 2, "REPAIR_BEFORE", assignedWorker2 == 1001L ? 201L : 202L, 0xff335577),
+                new RepairPhoto(round2After, 2, "REPAIR_AFTER", assignedWorker2 == 1001L ? 201L : 202L, 0xff446688)
+        );
+        for (int i = 0; i < expectedPhotos.size(); i++) {
+            assertRepairPhoto(targetOrderId, reporterAToken, attachments.get(i), expectedPhotos.get(i));
+        }
 
         // 无关报修人无权查询维修记录与附件 -> 404
         mvc.perform(get("/api/orders/" + targetOrderId + "/repair-records")
@@ -620,6 +651,51 @@ class M4RealLifecycleAndEvaluationIT {
         assertThat(jdbc.queryForObject(
                 "SELECT COUNT(1) FROM notification WHERE order_id = ? AND type = 'URGE'",
                 Long.class, o3Id)).isZero();
+    }
+
+    private record RepairPhoto(long fileId, int round, String type, long ownerId, int color) {}
+
+    private long uploadRepairImage(String token, int color) throws Exception {
+        BufferedImage image = new BufferedImage(16, 12, BufferedImage.TYPE_INT_ARGB);
+        image.setRGB(0, 0, color);
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        assertThat(ImageIO.write(image, "png", output)).isTrue();
+        String body = mvc.perform(multipart("/api/files/upload")
+                        .file(new MockMultipartFile("file", "repair.png", "image/png", output.toByteArray()))
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        return json.readTree(body).path("data").path("fileId").asLong();
+    }
+
+    private void assertRepairPhoto(long orderId, String token, JsonNode item, RepairPhoto photo) throws Exception {
+        String contentPath = "/api/files/" + photo.fileId() + "/content";
+        assertThat(item.path("fileId").asLong()).isEqualTo(photo.fileId());
+        assertThat(item.path("repairRound").asInt()).isEqualTo(photo.round());
+        assertThat(item.path("type").asText()).isEqualTo(photo.type());
+        assertThat(item.path("accessStatus").asText()).isEqualTo("READY");
+        assertThat(item.path("accessUrl").asText()).isEqualTo(contentPath);
+        assertThat(jdbc.queryForList("""
+                SELECT a.order_id, a.repair_round, a.type, f.owner_id, f.bound_order_id, f.binding_state
+                FROM order_attachment a JOIN file_metadata f ON f.id = a.file_id
+                WHERE a.file_id = ?
+                """, photo.fileId())).singleElement().satisfies(binding -> assertThat(binding)
+                .containsEntry("order_id", orderId)
+                .containsEntry("repair_round", photo.round())
+                .containsEntry("type", photo.type())
+                .containsEntry("owner_id", photo.ownerId())
+                .containsEntry("bound_order_id", orderId)
+                .containsEntry("binding_state", "BOUND"));
+        byte[] bytes = mvc.perform(get(contentPath).header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType(MediaType.IMAGE_PNG))
+                .andReturn().getResponse().getContentAsByteArray();
+        BufferedImage image = ImageIO.read(new ByteArrayInputStream(bytes));
+        assertThat(image).isNotNull();
+        assertThat(image.getWidth()).isEqualTo(16);
+        assertThat(image.getHeight()).isEqualTo(12);
+        assertThat(image.getRGB(0, 0)).isEqualTo(photo.color());
     }
 
     private void insertUser(long id, String username, long roleId) {

@@ -1,4 +1,7 @@
-import http, { request } from './http'
+import { request } from './http'
+import { M4_ERROR_MESSAGES } from './m4Errors'
+
+const statisticsErrors = { ...M4_ERROR_MESSAGES, 403: '您无权查看所选校区的统计数据' }
 
 export interface FaultCategoryStat {
   categoryId: number
@@ -55,6 +58,7 @@ export interface WorkerEfficiency {
   reworkRate: number | null
   avgSatisfactionStar: number | null
   evaluationCount: number
+  workerDisplayName?: string | null
 }
 
 export interface MaterialCostStat {
@@ -72,6 +76,24 @@ export interface StatisticsQueryParams {
   campusId?: number
   categoryId?: number
   granularity?: 'DAY' | 'WEEK' | 'MONTH'
+}
+
+export interface CampusOption {
+  id: number
+  name: string
+}
+
+export function getCampusOptions(): Promise<CampusOption[]> {
+  return request<CampusOption[]>({
+    url: '/statistics/campus-options',
+    method: 'GET',
+    errorMessageByStatus: {
+      ...M4_ERROR_MESSAGES,
+      403: '您无权查询校区选项',
+      404: '校区选项暂不可用，请稍后重试',
+      500: '校区选项加载失败，请稍后重试'
+    }
+  })
 }
 
 const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true'
@@ -118,6 +140,7 @@ export async function getOverviewStatistics(
   return request<OverviewStatistics>({
     url: '/statistics/overview',
     method: 'GET',
+    errorMessageByStatus: statisticsErrors,
     params
   })
 }
@@ -135,6 +158,7 @@ export async function getStatisticsTrends(
   return request<TrendPoint[]>({
     url: '/statistics/trends',
     method: 'GET',
+    errorMessageByStatus: statisticsErrors,
     params
   })
 }
@@ -159,6 +183,7 @@ export async function getWorkerEfficiency(
   return request<WorkerEfficiency[]>({
     url: '/statistics/workers',
     method: 'GET',
+    errorMessageByStatus: statisticsErrors,
     params
   })
 }
@@ -175,6 +200,7 @@ export async function getMaterialCostStats(
   return request<MaterialCostStat[]>({
     url: '/statistics/materials',
     method: 'GET',
+    errorMessageByStatus: statisticsErrors,
     params
   })
 }
@@ -183,11 +209,11 @@ export async function downloadOverviewCsv(params: StatisticsQueryParams = {}): P
   if (USE_MOCK) {
     return new Blob(['\uFEFF指标名称,指标值\n报修总量,8\n'], { type: 'text/csv;charset=utf-8;' })
   }
-  const resp = await http.request({
+  return request<Blob>({
     url: '/statistics/export',
     method: 'GET',
+    errorMessageByStatus: statisticsErrors,
     params,
     responseType: 'blob'
   })
-  return resp as unknown as Blob
 }

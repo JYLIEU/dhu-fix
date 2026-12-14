@@ -4,10 +4,12 @@ import com.dhu.fix.common.contract.Actor;
 import com.dhu.fix.common.contract.RoleCodes;
 import com.dhu.fix.common.contract.RoleGuard;
 import com.dhu.fix.common.exception.BusinessException;
+import com.dhu.fix.common.result.PageResult;
 import com.dhu.fix.modules.analytics.dto.StatisticsQuery;
 import com.dhu.fix.modules.analytics.mapper.AnalyticsMapper;
 import com.dhu.fix.modules.analytics.service.AnalyticsService;
 import com.dhu.fix.modules.analytics.util.CsvFormulaSanitizer;
+import com.dhu.fix.modules.analytics.vo.CampusOptionVO;
 import com.dhu.fix.modules.analytics.vo.DispatchRateRawVO;
 import com.dhu.fix.modules.analytics.vo.FaultCategoryStatVO;
 import com.dhu.fix.modules.analytics.vo.MaterialCostStatVO;
@@ -18,6 +20,8 @@ import com.dhu.fix.modules.analytics.vo.PhaseDurationSlaRawVO;
 import com.dhu.fix.modules.analytics.vo.TrendPointVO;
 import com.dhu.fix.modules.analytics.vo.WorkerEfficiencyVO;
 import com.dhu.fix.modules.notification.spi.IdentityDirectoryGateway;
+import com.dhu.fix.modules.system.dto.CatalogModels.Item;
+import com.dhu.fix.modules.system.service.DictionaryCatalogService;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 
@@ -27,6 +31,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.List;
 
 @Service
@@ -36,14 +41,44 @@ public class AnalyticsServiceImpl implements AnalyticsService {
 
     private final AnalyticsMapper analyticsMapper;
     private final ObjectProvider<IdentityDirectoryGateway> directoryGatewayProvider;
+    private final DictionaryCatalogService dictionaryCatalogService;
     private final Clock clock;
 
     public AnalyticsServiceImpl(AnalyticsMapper analyticsMapper,
                                 ObjectProvider<IdentityDirectoryGateway> directoryGatewayProvider,
+                                DictionaryCatalogService dictionaryCatalogService,
                                 Clock clock) {
         this.analyticsMapper = analyticsMapper;
         this.directoryGatewayProvider = directoryGatewayProvider;
+        this.dictionaryCatalogService = dictionaryCatalogService;
         this.clock = clock;
+    }
+
+    @Override
+    public List<CampusOptionVO> listCampusOptions(Actor actor) {
+        RoleGuard.requireAdmin(actor);
+        boolean allCampusAccess = RoleGuard.hasAny(actor, RoleCodes.SYS_ADMIN);
+        List<Long> allowedCampusIds = allCampusAccess ? List.of() : listGrantedCampusIds(actor);
+        if (!allCampusAccess && allowedCampusIds.isEmpty()) {
+            return List.of();
+        }
+
+        List<CampusOptionVO> options = new ArrayList<>();
+        int page = 1;
+        int size = 100;
+        while (true) {
+            PageResult<Item> result = dictionaryCatalogService.list("locations", null, "ENABLED", null, page, size);
+            for (Item item : result.records()) {
+                if (item.parentId() == null && Integer.valueOf(1).equals(item.level())
+                        && (allCampusAccess || allowedCampusIds.contains(item.id()))) {
+                    options.add(new CampusOptionVO(item.id(), item.name()));
+                }
+            }
+            if ((long) page * size >= result.total() || result.records().isEmpty()) {
+                return options;
+            }
+            page++;
+        }
     }
 
     @Override
@@ -229,16 +264,18 @@ public class AnalyticsServiceImpl implements AnalyticsService {
         boolean allCampusAccess = RoleGuard.hasAny(actor, RoleCodes.SYS_ADMIN);
         List<Long> allowedCampusIds = List.of();
         if (!allCampusAccess) {
-            IdentityDirectoryGateway directory = directoryGatewayProvider.getIfAvailable();
-            allowedCampusIds = directory == null ? List.of() : directory.listCampusIds(actor.userId());
-            if (allowedCampusIds == null) {
-                allowedCampusIds = List.of();
-            }
+            allowedCampusIds = listGrantedCampusIds(actor);
             if (campusId != null && !allowedCampusIds.contains(campusId)) {
                 throw new BusinessException(403, "无权查询非管辖校区统计数据");
             }
         }
         return new StatisticsQuery(startUtc, endUtc, campusId, categoryId, granularity, allCampusAccess, allowedCampusIds);
+    }
+
+    private List<Long> listGrantedCampusIds(Actor actor) {
+        IdentityDirectoryGateway directory = directoryGatewayProvider.getIfAvailable();
+        List<Long> ids = directory == null ? null : directory.listCampusIds(actor.userId());
+        return ids == null ? List.of() : ids;
     }
 
     private boolean isFailClosedEmptyScope(StatisticsQuery query) {

@@ -1,6 +1,7 @@
 package com.dhu.fix.modules.analytics.service;
 
 import com.dhu.fix.common.contract.Actor;
+import com.dhu.fix.modules.analytics.vo.CampusOptionVO;
 import com.dhu.fix.modules.analytics.vo.MaterialCostStatVO;
 import com.dhu.fix.modules.analytics.vo.OverviewStatisticsVO;
 import com.dhu.fix.modules.analytics.vo.TrendPointVO;
@@ -10,6 +11,8 @@ import java.time.LocalDate;
 import java.util.List;
 
 public interface AnalyticsService {
+
+    List<CampusOptionVO> listCampusOptions(Actor actor);
 
     default OverviewStatisticsVO getOverview(LocalDate startDate, LocalDate endDate, Long campusId, Actor actor) {
         return getOverview(startDate, endDate, campusId, null, actor);
