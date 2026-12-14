@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { reactive, ref } from 'vue'
+import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, type FormInstance, type FormRules, type UploadRequestOptions } from 'element-plus'
 import { createOrder, findDuplicateOrders, type OrderDuplicateView } from '@/api/orders'
 import { imageSelectionError, uploadImage } from '@/api/files'
+import { listActiveSkillCategories, listLocationOptions, type DictionaryItem } from '@/api/system'
 import { formatTime, statusText } from '@/utils/m2Formatters'
 
 const router = useRouter()
@@ -21,8 +22,10 @@ function newRequestKey() {
 const form = reactive({
   title: '',
   description: '',
-  categoryId: 1,
-  locationId: 1,
+  categoryId: null as number | null,
+  campusId: null as number | null,
+  buildingId: null as number | null,
+  locationId: null as number | null,
   priority: 'NORMAL',
   requestKey: newRequestKey()
 })
@@ -30,8 +33,125 @@ const form = reactive({
 const rules: FormRules = {
   title: [{ required: true, message: '请填写故障标题', trigger: 'blur' }],
   categoryId: [{ required: true, message: '请选择故障类别', trigger: 'change' }],
-  locationId: [{ required: true, message: '请选择报修位置', trigger: 'change' }]
+  campusId: [{ required: true, message: '请选择校区', trigger: 'change' }],
+  buildingId: [{ required: true, message: '请选择楼栋', trigger: 'change' }],
+  locationId: [{ required: true, message: '请选择报修地点', trigger: 'change' }]
 }
+
+// 故障类别来自 M1 字典（仅启用项），报修位置来自 M1 位置字典的校区→楼栋→地点三级级联。
+const categoryOptions = ref<DictionaryItem[]>([])
+const categoryLoading = ref(false)
+const categoryTotal = ref(0)
+let categoryPage = 0
+let categoryVersion = 0
+
+async function loadCategories(append = false) {
+  if (categoryLoading.value) return
+  const version = ++categoryVersion
+  const page = append ? categoryPage + 1 : 1
+  categoryLoading.value = true
+  try {
+    const result = await listActiveSkillCategories(page)
+    if (version !== categoryVersion) return
+    categoryOptions.value = append ? [...categoryOptions.value, ...result.records] : result.records
+    categoryPage = page
+    categoryTotal.value = result.total
+  } catch { /* 公共HTTP提示，保留已填表单。 */ }
+  finally { if (version === categoryVersion) categoryLoading.value = false }
+}
+
+const campusOptions = ref<DictionaryItem[]>([])
+const campusLoading = ref(false)
+const campusTotal = ref(0)
+let campusPage = 0
+let campusVersion = 0
+
+async function loadCampuses(append = false) {
+  if (campusLoading.value) return
+  const version = ++campusVersion
+  const page = append ? campusPage + 1 : 1
+  campusLoading.value = true
+  try {
+    const result = await listLocationOptions(page)
+    if (version !== campusVersion) return
+    const valid = result.records.filter((item) => item.level === 1 && item.parentId === null && item.status === 'ENABLED')
+    campusOptions.value = append ? [...campusOptions.value, ...valid] : valid
+    campusPage = page
+    campusTotal.value = result.total
+  } catch { /* 公共HTTP提示，保留已填表单。 */ }
+  finally { if (version === campusVersion) campusLoading.value = false }
+}
+
+const buildingOptions = ref<DictionaryItem[]>([])
+const buildingLoading = ref(false)
+const buildingTotal = ref(0)
+let buildingPage = 0
+let buildingVersion = 0
+
+async function loadBuildings(append = false) {
+  if (buildingLoading.value || form.campusId === null) return
+  const version = ++buildingVersion
+  const campus = form.campusId
+  const page = append ? buildingPage + 1 : 1
+  buildingLoading.value = true
+  try {
+    const result = await listLocationOptions(page, campus)
+    if (version !== buildingVersion || campus !== form.campusId) return
+    const valid = result.records.filter((item) => item.level === 2 && item.parentId === campus && item.status === 'ENABLED')
+    buildingOptions.value = append ? [...buildingOptions.value, ...valid] : valid
+    buildingPage = page
+    buildingTotal.value = result.total
+  } catch { /* 公共HTTP提示，保留已填表单。 */ }
+  finally { if (version === buildingVersion) buildingLoading.value = false }
+}
+
+const roomOptions = ref<DictionaryItem[]>([])
+const roomLoading = ref(false)
+const roomTotal = ref(0)
+let roomPage = 0
+let roomVersion = 0
+
+async function loadRooms(append = false) {
+  if (roomLoading.value || form.buildingId === null) return
+  const version = ++roomVersion
+  const building = form.buildingId
+  const page = append ? roomPage + 1 : 1
+  roomLoading.value = true
+  try {
+    const result = await listLocationOptions(page, building)
+    if (version !== roomVersion || building !== form.buildingId) return
+    const valid = result.records.filter((item) => item.level === 3 && item.parentId === building && item.status === 'ENABLED')
+    roomOptions.value = append ? [...roomOptions.value, ...valid] : valid
+    roomPage = page
+    roomTotal.value = result.total
+  } catch { /* 公共HTTP提示，保留已填表单。 */ }
+  finally { if (version === roomVersion) roomLoading.value = false }
+}
+
+function changeCampus() {
+  buildingVersion++
+  roomVersion++
+  form.buildingId = null
+  form.locationId = null
+  buildingOptions.value = []
+  roomOptions.value = []
+  buildingPage = 0
+  roomPage = 0
+  void loadBuildings()
+}
+
+function changeBuilding() {
+  roomVersion++
+  form.locationId = null
+  roomOptions.value = []
+  roomPage = 0
+  void loadRooms()
+}
+
+onMounted(() => {
+  void loadCategories()
+  void loadCampuses()
+})
 
 async function checkDuplicates() {
   duplicates.value = []
@@ -72,14 +192,17 @@ function removeUploaded(index: number) {
 
 async function submit() {
   await formRef.value?.validate()
+  const categoryId = form.categoryId
+  const locationId = form.locationId
+  if (categoryId === null || locationId === null) return
   submitting.value = true
   try {
     const fileIds = uploadedFiles.value.map((item) => item.fileId)
     const snapshot = await createOrder({
       title: form.title,
       description: form.description || undefined,
-      categoryId: form.categoryId,
-      locationId: form.locationId,
+      categoryId,
+      locationId,
       priority: form.priority,
       fileIds: fileIds.length ? fileIds : undefined,
       requestKey: form.requestKey
@@ -93,6 +216,12 @@ async function submit() {
 
 function resetForm() {
   formRef.value?.resetFields()
+  buildingVersion++
+  roomVersion++
+  buildingOptions.value = []
+  roomOptions.value = []
+  buildingPage = 0
+  roomPage = 0
   uploadedFiles.value = []
   form.requestKey = newRequestKey()
 }
@@ -112,12 +241,37 @@ function resetForm() {
         <el-input v-model="form.title" maxlength="255" show-word-limit placeholder="例如：3 号楼 204 宿舍空调不制冷" @blur="checkDuplicates" />
       </el-form-item>
       <el-form-item label="故障类别" prop="categoryId">
-        <el-input-number v-model="form.categoryId" :min="1" controls-position="right" />
-        <span class="field-hint">M1 字典接入后替换为类别下拉框</span>
+        <el-select v-model="form.categoryId" filterable :loading="categoryLoading" placeholder="选择故障类别" style="width: 100%">
+          <el-option v-for="item in categoryOptions" :key="item.id" :label="item.name" :value="item.id" />
+          <template #footer>
+            <el-button v-if="categoryOptions.length < categoryTotal" :loading="categoryLoading" @click="loadCategories(true)">加载更多类别</el-button>
+          </template>
+        </el-select>
       </el-form-item>
-      <el-form-item label="报修位置" prop="locationId">
-        <el-input-number v-model="form.locationId" :min="1" controls-position="right" />
-        <span class="field-hint">M1 校区位置树接入后替换为级联选择</span>
+      <el-form-item label="校区" prop="campusId">
+        <el-select v-model="form.campusId" filterable :loading="campusLoading" placeholder="选择校区" style="width: 100%" @change="changeCampus">
+          <el-option v-for="item in campusOptions" :key="item.id" :label="item.name" :value="item.id" />
+          <template #footer>
+            <el-button v-if="campusOptions.length < campusTotal" :loading="campusLoading" @click="loadCampuses(true)">加载更多校区</el-button>
+          </template>
+        </el-select>
+      </el-form-item>
+      <el-form-item label="楼栋" prop="buildingId">
+        <el-select v-model="form.buildingId" filterable :loading="buildingLoading" :disabled="form.campusId === null" placeholder="先选择校区，再选择楼栋" style="width: 100%" @change="changeBuilding">
+          <el-option v-for="item in buildingOptions" :key="item.id" :label="item.name" :value="item.id" />
+          <template #footer>
+            <el-button v-if="buildingOptions.length < buildingTotal" :loading="buildingLoading" @click="loadBuildings(true)">加载更多楼栋</el-button>
+          </template>
+        </el-select>
+      </el-form-item>
+      <el-form-item label="报修地点" prop="locationId">
+        <el-select v-model="form.locationId" filterable :loading="roomLoading" :disabled="form.buildingId === null" placeholder="先选择楼栋，再选择报修地点" style="width: 100%">
+          <el-option v-for="item in roomOptions" :key="item.id" :label="item.name" :value="item.id" />
+          <template #footer>
+            <el-button v-if="roomOptions.length < roomTotal" :loading="roomLoading" @click="loadRooms(true)">加载更多地点</el-button>
+          </template>
+        </el-select>
+        <span class="field-hint">选项来自 M1 位置字典，仅显示启用节点</span>
       </el-form-item>
       <el-form-item label="优先级">
         <el-radio-group v-model="form.priority">
