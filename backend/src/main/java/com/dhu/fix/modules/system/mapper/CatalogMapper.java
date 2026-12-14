@@ -8,6 +8,10 @@ import java.util.List;
 
 @Mapper
 public interface CatalogMapper {
+    List<Item> scopedLocations(@Param("campuses") List<Long> campuses, @Param("id") Long id,
+            @Param("parentId") Long parentId, @Param("offset") int offset, @Param("size") int size);
+    long countScopedLocations(@Param("campuses") List<Long> campuses, @Param("id") Long id,
+            @Param("parentId") Long parentId);
     List<Long> lockDictionary(@Param("type") String type);
     long countName(@Param("type") String type,@Param("name") String name,
                    @Param("parentId") Long parentId,@Param("excludeId") Long excludeId);

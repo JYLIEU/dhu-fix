@@ -30,6 +30,22 @@
       <if test="keyword != null">AND LOCATE(#{keyword},name)&gt;0</if>
     </where>
   </sql>
+  <sql id="ScopedLocations">
+    <bind name="type" value="'locations'"/>
+    <bind name="status" value="'ENABLED'"/>
+    <bind name="keyword" value="null"/>
+    FROM campus_location <include refid="ItemWhere"/>
+    AND CASE level WHEN 1 THEN id WHEN 2 THEN parent_id
+      WHEN 3 THEN (SELECT b.parent_id FROM campus_location b WHERE b.id=campus_location.parent_id)
+    END IN <foreach collection="campuses" item="campus" open="(" separator="," close=")">#{campus}</foreach>
+  </sql>
+  <select id="scopedLocations" useCache="false" resultType="com.dhu.fix.modules.system.dto.CatalogModels$Item">
+    SELECT id,parent_id,level,name,status <include refid="ScopedLocations"/>
+    ORDER BY level,name,id LIMIT #{size} OFFSET #{offset}
+  </select>
+  <select id="countScopedLocations" useCache="false" resultType="long">
+    SELECT COUNT(*) <include refid="ScopedLocations"/>
+  </select>
   <select id="items" resultType="com.dhu.fix.modules.system.dto.CatalogModels$Item">
     SELECT id,<choose><when test="type == 'locations'">parent_id,level</when><otherwise>NULL AS parent_id,NULL AS level</otherwise></choose>,name,status
     FROM <include refid="ItemTable"/><include refid="ItemWhere"/> ORDER BY name,id LIMIT #{size} OFFSET #{offset}

@@ -7,6 +7,8 @@ const NOT_FOUND_ROUTE_NAME = 'not-found'
 type AuthStore = ReturnType<typeof useAuthStore>
 
 function hasRouteAccess(route: RouteLocationNormalized | RouteLocationResolved, roles: string[]): boolean {
+  // M3 task API requires WORKER even though its route has no roles metadata.
+  if (route.name === 'maintenance-tasks' && !roles.includes('WORKER')) return false
   return route.matched.every((record) => {
     const required = record.meta.roles
     return !Array.isArray(required) || required.some((role) => roles.includes(role))

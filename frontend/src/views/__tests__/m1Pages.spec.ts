@@ -37,7 +37,7 @@ describe('M1页面真实组件结构', () => {
   it('首页主左栏基础服务与原四个业务菜单同级，且仅一个入口', async () => { const html = await render(M3Layout, ['REPORTER'], true); for (const title of ['维修任务', '物料目录', '领用与库存', '入库与流水']) expect(html).toContain(title); expect(html.match(/>基础服务</g)?.length).toBe(1); expect(html).toContain('href="/m1?returnTo=%2Faccount%2Fprofile"') })
   it('M1内部菜单不再包含独立图片上传，品牌统一', async () => { const html = await render(M1Layout, ['SYS_ADMIN']); expect(html).not.toContain('图片上传'); expect(html).not.toContain('DHU Fix ·'); expect(html).toContain('返回业务工作台') })
   it('进入M1后可返回原业务区域', async () => expect(await render(M1Layout, ['REPORTER'], false, '/account/profile?returnTo=%2Finventory%2Fmaterials')).toContain('href="/inventory/materials"'))
-  it('非法返回地址不能跳出站内', async () => expect(await render(M1Layout, ['REPORTER'], false, '/account/profile?returnTo=https%3A%2F%2Fevil.example')).toContain('href="/maintenance/tasks"'))
+  it('非法返回地址不能跳出站内', async () => expect(await render(M1Layout, ['REPORTER'], false, '/account/profile?returnTo=https%3A%2F%2Fevil.example')).toContain('href="/m2/orders"'))
   it('登录具有注册入口和内存会话提示', async () => { const html = await render(LoginView); expect(html).toContain('href="/register"'); expect(html).toContain('刷新或关闭页面后需要重新登录') })
   it('注册表单包含真实DTO字段和确认密码，无角色选择器', async () => { const html = await render(RegisterView); for (const label of ['用户名', '显示名称', '确认密码', 'REPORTER']) expect(html).toContain(label); expect(html).not.toContain('SYS_ADMIN') })
   it('个人信息从当前Store显示，不暴露Token', async () => { const html = await render(ProfileView, ['WORKER']); expect(html).toContain('真实显示名'); expect(html).toContain('WORKER'); expect(html).not.toContain('test-memory') })
