@@ -20,7 +20,7 @@ onMounted(reload)
     <el-skeleton v-if="loading" :rows="4" animated />
     <el-descriptions v-else-if="auth.currentUser" :column="1" border class="details">
       <el-descriptions-item label="用户ID">{{ auth.currentUser.userId }}</el-descriptions-item>
-      <el-descriptions-item label="用户名">{{ auth.currentUser.username }}</el-descriptions-item>
+      <el-descriptions-item label="登录账号">{{ auth.currentUser.username }}</el-descriptions-item>
       <el-descriptions-item label="显示名称">{{ auth.currentUser.displayName }}</el-descriptions-item>
       <el-descriptions-item label="角色"><el-tag v-for="role in auth.currentUser.roles" :key="role" class="role">{{ role }}</el-tag><span v-if="!auth.currentUser.roles.length">暂无角色</span></el-descriptions-item>
     </el-descriptions>

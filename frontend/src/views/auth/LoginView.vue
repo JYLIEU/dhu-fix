@@ -11,7 +11,7 @@ const router = useRouter()
 const formRef = ref<FormInstance>()
 const form = reactive({ username: '', password: '' })
 const rules: FormRules = {
-  username: [{ required: true, message: '请输入用户名', trigger: 'blur' }],
+  username: [{ required: true, message: '请输入登录账号', trigger: 'blur' }],
   password: [{ required: true, message: '请输入密码', trigger: 'blur' }]
 }
 
@@ -35,8 +35,8 @@ async function submit() {
       <h1>DHU Fix</h1>
       <p>校园报修与工单协同管理系统</p>
       <el-form ref="formRef" :model="form" :rules="rules" label-position="top" @submit.prevent="submit">
-        <el-form-item label="用户名" prop="username">
-          <el-input v-model="form.username" autocomplete="username" :disabled="auth.isLoading" />
+        <el-form-item label="登录账号" prop="username">
+          <el-input v-model="form.username" autocomplete="username" placeholder="请输入登录账号" :disabled="auth.isLoading" />
         </el-form-item>
         <el-form-item label="密码" prop="password">
           <el-input v-model="form.password" type="password" autocomplete="current-password" show-password :disabled="auth.isLoading" />
