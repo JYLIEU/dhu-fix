@@ -123,11 +123,12 @@ class TransferOwnershipGuardIT {
                 worker102);
         maintenanceService.complete(10L, new CompleteRepairDTO(version(), List.of()), worker102);
 
-        // 新轮次记录归属 B 且已完工
+        // 新轮次记录归属 B 且已完工，子状态进入完工终态（供前端区分"维修施工中"与"已完工"）
         Map<String, Object> round2 = jdbc.queryForList(
-                "SELECT repair_round AS R, worker_id AS W, finished_at AS F FROM repair_record "
+                "SELECT repair_round AS R, worker_id AS W, progress AS P, finished_at AS F FROM repair_record "
                         + "WHERE order_id = 10 AND repair_round = 2").get(0);
         assertThat(round2.get("W")).isEqualTo(102L);
+        assertThat(round2.get("P")).isEqualTo("COMPLETED");
         assertThat(round2.get("F")).isNotNull();
 
         // A 的旧轮次记录原样保留为历史（未完工）
