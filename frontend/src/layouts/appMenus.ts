@@ -1,3 +1,5 @@
+import { m4Pages } from '../router/modules/m4-quality'
+
 /**
  * 统一应用外壳的侧栏菜单配置（样板，M3 侧先行）。
  *
@@ -11,6 +13,7 @@ export interface AppMenuItem {
   path: string
   title: string
   /** 可见角色；不填表示所有已登录用户可见。 */
+  children?: AppMenuItem[]
   roles?: string[]
 }
 
@@ -18,6 +21,8 @@ export interface AppMenuGroup {
   title: string
   items: AppMenuItem[]
 }
+
+const WORK_ORDER_ROLES = ['REPORTER', 'WORKER', 'LOGISTICS_ADMIN', 'SYS_ADMIN']
 
 export const appMenus: AppMenuGroup[] = [
   {
@@ -32,20 +37,26 @@ export const appMenus: AppMenuGroup[] = [
   {
     title: '报修与工单（M2）',
     items: [
-      { path: '/m2/orders', title: '我的工单', roles: ['REPORTER'] },
-      { path: '/m2/orders/create', title: '在线报修', roles: ['REPORTER'] }
+      { path: '/m2/orders', title: '我的工单', roles: WORK_ORDER_ROLES },
+      { path: '/m2/orders/create', title: '在线报修', roles: WORK_ORDER_ROLES },
+      { path: '/m2/review', title: '工单审核', roles: ['LOGISTICS_ADMIN', 'SYS_ADMIN'] },
+      { path: '/m2/dispatch', title: '调度中心', roles: ['LOGISTICS_ADMIN', 'SYS_ADMIN'] },
+      { path: '/m2/claim', title: '抢单大厅', roles: ['WORKER'] }
     ]
   },
   {
     title: '验收与统计（M4）',
-    items: [
-      { path: '/quality/workbench', title: '验收与评价' },
-      { path: '/statistics/overview', title: '服务总览', roles: ['LOGISTICS_ADMIN', 'SYS_ADMIN'] }
-    ]
+    items: m4Pages.map(({ path, meta }) => ({
+      path,
+      title: meta?.title as string,
+      roles: meta?.roles as string[]
+    }))
   },
   {
     title: '账号与系统（M1）',
     items: [
+      { path: '/admin/system/directory', title: '字典与人员目录', roles: ['SYS_ADMIN'] },
+      { path: '/admin/system/users', title: '账号管理', roles: ['SYS_ADMIN'] },
       { path: '/m1', title: '基础服务' },
       { path: '/account/profile', title: '个人信息' },
       { path: '/account/security', title: '账号安全' }
@@ -57,6 +68,12 @@ export const appMenus: AppMenuGroup[] = [
 export function filterMenus(roles: string[]): AppMenuGroup[] {
   const visible = (item: AppMenuItem) => !item.roles || item.roles.some((r) => roles.includes(r))
   return appMenus
-    .map((group) => ({ ...group, items: group.items.filter(visible) }))
+    .map((group) => {
+      const items = group.items.filter(visible)
+      if (!roles.includes('WORKER') || !items.some(item => item.path === '/m1')) return { ...group, items }
+      const children = items.filter(item => item.path.startsWith('/account/'))
+      return { ...group, items: items.filter(item => !children.includes(item))
+        .map(item => item.path === '/m1' ? { ...item, children } : item) }
+    })
     .filter((group) => group.items.length > 0)
 }

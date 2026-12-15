@@ -2,11 +2,14 @@ import type { RouteRecordRaw } from 'vue-router'
 
 /**
  * M2 报修工单与智能调度路由，由主路由统一导入。
+ *
+ * 统一应用外壳：所有业务页面挂在 AppShell 下（顶栏=应用名+用户信息，
+ * 侧栏=按角色聚合的全站菜单，见 layouts/appMenus.ts），不再使用 M2Layout。
  */
 const m2Routes: RouteRecordRaw[] = [
   {
     path: '/m2',
-    component: () => import('@/layouts/M2Layout.vue'),
+    component: () => import('@/layouts/AppShell.vue'),
     redirect: '/m2/orders',
     children: [
       {

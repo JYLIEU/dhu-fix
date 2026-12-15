@@ -25,9 +25,13 @@ async function handleLogout() {
       <div class="brand">东华校园智能报修</div>
       <el-menu :default-active="activeMenu" router class="app-menu">
         <el-menu-item-group v-for="group in menus" :key="group.title" :title="group.title">
-          <el-menu-item v-for="item in group.items" :key="item.path" :index="item.path">
-            {{ item.title }}
-          </el-menu-item>
+          <template v-for="item in group.items" :key="item.path">
+            <el-sub-menu v-if="item.children" :index="item.path">
+              <template #title>{{ item.title }}</template>
+              <el-menu-item v-for="child in item.children" :key="child.path" :index="child.path">{{ child.title }}</el-menu-item>
+            </el-sub-menu>
+            <el-menu-item v-else :index="item.path">{{ item.title }}</el-menu-item>
+          </template>
         </el-menu-item-group>
       </el-menu>
     </el-aside>
@@ -54,7 +58,7 @@ async function handleLogout() {
   border-bottom: 1px solid rgba(255, 255, 255, .12);
 }
 .app-menu { border-right: none; background: transparent; }
-.app-menu :deep(.el-menu-item) { color: #c0c4cc; }
+.app-menu :deep(.el-sub-menu__title), .app-menu :deep(.el-menu-item) { color: #c0c4cc; }
 .app-menu :deep(.el-menu-item.is-active) { color: #fff; background: var(--el-color-primary); }
 .app-menu :deep(.el-menu-item-group__title) { color: #8a93a6; font-size: 12px; }
 .content { min-width: 0; }

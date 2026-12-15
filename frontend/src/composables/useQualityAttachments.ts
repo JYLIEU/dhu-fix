@@ -22,30 +22,16 @@ const DEFAULT_STATE: AttachmentLoadState = {
 }
 
 function formatAttachmentError(err: unknown): string {
-  const error = err as {
-    response?: { status?: number }
-    parsedResponseData?: { message?: string }
-    message?: string
-  } | null
-  const status = error?.response?.status
-  const serverMessage = error?.parsedResponseData?.message?.trim()
-
-  if (status === 401) {
-    return '登录状态已失效，请重新登录后查看附件（401）'
+  const status = (err as { response?: { status?: number } } | null)?.response?.status
+  switch (status) {
+    case 401: return '登录状态已失效，请重新登录后查看附件'
+    case 403: return '您无权查看该附件'
+    case 404: return '附件不存在或尚未绑定'
+    case 429: return '附件读取过于频繁，请稍后重试'
+    case 503: return '附件服务暂不可用，请稍后重试'
+    case undefined: return '连接异常，请检查网络后重试加载附件'
+    default: return '附件加载失败，请重试'
   }
-  if (status === 403) {
-    if (!serverMessage) return '无权访问该附件（403）'
-    return serverMessage.includes('无权') ? `${serverMessage}（403）` : `无权访问该附件：${serverMessage}（403）`
-  }
-  if (status === 404) {
-    if (!serverMessage) return '附件不存在或尚未绑定（404）'
-    return serverMessage.includes('不存在') ? `${serverMessage}（404）` : `附件不存在或尚未绑定：${serverMessage}（404）`
-  }
-  if (status === 503) {
-    if (!serverMessage) return '文件存储服务暂不可用，请稍后重试（503）'
-    return serverMessage.includes('不可用') ? `${serverMessage}（503）` : `文件存储服务暂不可用：${serverMessage}（503）`
-  }
-  return serverMessage || error?.message || '附件加载失败，请重试'
 }
 
 function resolveFileExtension(blob: Blob): string {

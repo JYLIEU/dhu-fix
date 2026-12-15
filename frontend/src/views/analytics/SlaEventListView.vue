@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { listSlaEvents, type SlaEventItem } from '@/api/sla'
 import {
   formatShanghaiTime,
@@ -9,8 +9,11 @@ import {
   SLA_EVENT_STATUS_OPTIONS,
   SLA_EVENT_TYPE_OPTIONS
 } from '@/utils/m4Formatters'
+import { optionQueryValue, positiveQueryInteger } from '@/utils/m4Navigation'
+import CampusScopeSelect from './CampusScopeSelect.vue'
 
 const router = useRouter()
+const route = useRoute()
 const loading = ref(false)
 const loadError = ref<string | null>(null)
 const total = ref(0)
@@ -20,11 +23,11 @@ const activeEvent = ref<SlaEventItem | null>(null)
 let loadSeq = 0
 
 const query = reactive({
-  orderId: undefined as number | undefined,
-  campusId: undefined as number | undefined,
-  eventType: '',
-  status: '',
-  page: 1,
+  orderId: positiveQueryInteger(route.query.orderId),
+  campusId: positiveQueryInteger(route.query.campusId),
+  eventType: optionQueryValue(route.query.eventType, SLA_EVENT_TYPE_OPTIONS),
+  status: optionQueryValue(route.query.status, SLA_EVENT_STATUS_OPTIONS),
+  page: positiveQueryInteger(route.query.page) ?? 1,
   size: 20
 })
 
@@ -65,8 +68,12 @@ function openDetail(row: SlaEventItem) {
   drawerVisible.value = true
 }
 
-function goDispatchOrder(orderId: number) {
-  router.push(`/m2/orders/${orderId}`)
+function goToOrder(event: SlaEventItem) {
+  const returnTo = router.resolve({
+    name: 'sla-events',
+    query: { ...query, eventType: query.eventType || undefined, status: query.status || undefined }
+  }).fullPath
+  router.push({ name: 'quality-workbench', query: { orderId: event.orderId, repairRound: event.repairRound, returnTo } })
 }
 
 onMounted(fetchEvents)
@@ -76,14 +83,15 @@ onMounted(fetchEvents)
   <el-card shadow="never">
     <template #header>
       <div class="header-row">
-        <span>超时预警与处置追踪</span>
-        <el-tag type="info" effect="plain">供后勤与系统管理员跟进超期工单及人工介入调度</el-tag>
+        <span>超时预警与处置</span>
       </div>
     </template>
 
     <div class="filters">
-      <el-input-number v-model="query.orderId" :min="1" placeholder="工单编号" controls-position="right" />
-      <el-input-number v-model="query.campusId" :min="1" placeholder="校区编号（可选）" controls-position="right" />
+      <el-tooltip content="用于精确定位预警，填写工单的系统编号。" placement="top">
+        <el-input-number v-model="query.orderId" :min="1" :precision="0" placeholder="系统工单编号" controls-position="right" />
+      </el-tooltip>
+      <CampusScopeSelect v-model="query.campusId" />
       <el-select v-model="query.eventType" placeholder="全部预警类型" clearable style="width: 170px">
         <el-option
           v-for="opt in SLA_EVENT_TYPE_OPTIONS"
@@ -136,14 +144,9 @@ onMounted(fetchEvents)
       <el-table-column label="要求截止时间" width="180">
         <template #default="{ row }">{{ formatShanghaiTime(row.deadline) }}</template>
       </el-table-column>
-      <el-table-column label="处置说明" min-width="180" show-overflow-tooltip>
-        <template #default="{ row }">{{ row.lastError || '--' }}</template>
-      </el-table-column>
       <el-table-column label="操作" width="160" fixed="right">
         <template #default="{ row }">
-          <el-button type="primary" link @click="goDispatchOrder(row.orderId)">
-            {{ row.status === 'ESCALATED' || row.status === 'FAILED' ? '人工介入' : '查看工单' }}
-          </el-button>
+          <el-button type="primary" link @click="goToOrder(row)">查看工单</el-button>
           <el-button type="info" link @click="openDetail(row)">详情</el-button>
         </template>
       </el-table-column>

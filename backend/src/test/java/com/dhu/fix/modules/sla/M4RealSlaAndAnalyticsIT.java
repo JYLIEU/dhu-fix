@@ -8,6 +8,7 @@ import com.dhu.fix.common.exception.BusinessException;
 import com.dhu.fix.modules.analytics.vo.OverviewStatisticsVO;
 import com.dhu.fix.modules.analytics.vo.TrendPointVO;
 import com.dhu.fix.modules.dispatch.contracts.DispatchService;
+import com.dhu.fix.modules.files.contracts.FileStorageService;
 import com.dhu.fix.modules.inventory.contracts.InventoryQueryService;
 import com.dhu.fix.modules.maintenance.dto.AcceptOrderDTO;
 import com.dhu.fix.modules.maintenance.service.MaintenanceService;
@@ -41,6 +42,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -263,13 +265,19 @@ class M4RealSlaAndAnalyticsIT {
         Actor sysActor = new Actor(null, Set.of(), true);
         DispatchResult firstRes = slaDispatchGateway.reassignExpired(replayOrderId, 2L, "real-cmd-replay-1", sysActor);
         assertThat(firstRes.assigned()).isTrue();
+        assertThat(timeoutReassigns(replayOrderId)).isEqualTo(1);
         DispatchResult replayRes = slaDispatchGateway.reassignExpired(replayOrderId, 2L, "real-cmd-replay-1", sysActor);
         assertThat(replayRes.workerId()).isEqualTo(firstRes.workerId());
         assertThat(replayRes.orderVersion()).isEqualTo(firstRes.orderVersion());
+        assertThat(timeoutReassigns(replayOrderId)).isEqualTo(1);
 
         assertThatThrownBy(() -> slaDispatchGateway.reassignExpired(replayOrderId, 99L, "real-cmd-replay-1", sysActor))
                 .isInstanceOf(BusinessException.class)
                 .extracting("code").isEqualTo(409);
+        assertThat(timeoutReassigns(replayOrderId)).isEqualTo(1);
+        assertThat(slaDispatchGateway.reassignExpired(replayOrderId, 2L, "real-cmd-replay-stale", sysActor).outcome())
+                .isEqualTo("ALREADY_ACCEPTED");
+        assertThat(timeoutReassigns(replayOrderId)).isEqualTo(1);
 
         // 3. 接单与超时重派真实并发竞态：仅允许一个合法结果，且已接单绝不被覆盖
         ExecutorService pool = Executors.newFixedThreadPool(2);
@@ -311,8 +319,10 @@ class M4RealSlaAndAnalyticsIT {
                 assertThat(finalOrderStatus).isIn("PROCESSING", "ASSIGNED");
                 if ("PROCESSING".equals(finalOrderStatus)) {
                     assertThat(finalSlaStatus).isEqualTo("SKIPPED_CONFLICT");
+                    assertThat(timeoutReassigns(raceOrderId)).isZero();
                 } else {
                     assertThat(finalSlaStatus).isEqualTo("REASSIGNED");
+                    assertThat(timeoutReassigns(raceOrderId)).isEqualTo(1);
                 }
             }
         } finally {
@@ -325,6 +335,7 @@ class M4RealSlaAndAnalyticsIT {
         String reporterToken = login("reporter-a");
         String workerToken = login("worker-1");
         String adminToken = login("sys-admin");
+        String logisticsC3Token = login("logistics-c3");
 
         // 1. 真实经过 M2 流转写入 v1 规则下的 order_phase_sla，同时走 M3 出库 10 退库 3（锁定历史单价 20.00 -> 净成本 140.00）
         JsonNode created = postJson("/api/orders", reporterToken, Map.of(
@@ -367,16 +378,42 @@ class M4RealSlaAndAnalyticsIT {
         postJson("/api/orders/" + orderId + "/inspection", reporterToken,
                 Map.of("expectedVersion", ver, "passed", true, "reason", "已亮"));
 
+        String phaseSnapshotSql = """
+                SELECT repair_round, phase, phase_started_at, phase_ended_at, deadline, rule_version
+                FROM order_phase_sla WHERE order_id = ? AND phase IN ('ACCEPT', 'REPAIR') ORDER BY id
+                """;
+        List<Map<String, Object>> oldPhaseSnapshots = jdbc.queryForList(phaseSnapshotSql, orderId);
+        assertThat(oldPhaseSnapshots).hasSize(2)
+                .allSatisfy(phase -> assertThat(phase).containsEntry("rule_version", 1L));
+
         // 2. 修改物料当前目录单价为 99.00 并发布 SLA v2（极短 1 分钟时限）
         jdbc.update("UPDATE material SET unit_price = 99.00 WHERE id = 1");
-        mvc.perform(put("/api/admin/sla-rules")
+        String ruleEndpoint = "/api/admin/sla-rules";
+        String ruleBody = json.writeValueAsString(Map.of("priority", "NORMAL", "acceptMinutes", 1, "repairMinutes", 1));
+        mvc.perform(get(ruleEndpoint).param("priority", "NORMAL")
+                        .header("Authorization", "Bearer " + logisticsC3Token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].version").value(1));
+        mvc.perform(put(ruleEndpoint)
+                        .header("Authorization", "Bearer " + logisticsC3Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(ruleBody))
+                .andExpect(status().isForbidden());
+        mvc.perform(put(ruleEndpoint)
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(json.writeValueAsString(Map.of(
-                                "priority", "NORMAL", "acceptMinutes", 1, "repairMinutes", 1
-                        ))))
+                        .content(ruleBody))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.version").value(2));
+        mvc.perform(get(ruleEndpoint).param("priority", "NORMAL")
+                        .header("Authorization", "Bearer " + logisticsC3Token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(2))
+                .andExpect(jsonPath("$.data[0].version").value(2))
+                .andExpect(jsonPath("$.data[0].enabled").value(true))
+                .andExpect(jsonPath("$.data[1].version").value(1))
+                .andExpect(jsonPath("$.data[1].enabled").value(false));
+        assertThat(jdbc.queryForList(phaseSnapshotSql, orderId)).isEqualTo(oldPhaseSnapshots);
 
         // 3. 插入一条 CANCELLED 工单，并插入一条无 order_phase_sla 快照的已完成工单，核验总览、趋势与 M3 净成本一致
         LocalDate today = LocalDate.now(clock.withZone(SHANGHAI));
@@ -432,7 +469,6 @@ class M4RealSlaAndAnalyticsIT {
         assertThat(rolledBackCount).isGreaterThanOrEqualTo(1L);
 
         // 5. 真实两校区统计隔离、无授权管理员 Fail-Closed 与 CampusBackfillService 历史回填对照
-        String logisticsC3Token = login("logistics-c3");
         String logisticsC4Token = login("logistics-c4");
         String logisticsNoneToken = login("logistics-none");
 
@@ -477,24 +513,41 @@ class M4RealSlaAndAnalyticsIT {
                         .header("Authorization", "Bearer " + logisticsC3Token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.totalOrders").value(3));
+
+        // 6. 发布后新建的工单按 v2 生成接单和维修阶段快照。
+        JsonNode newerOrder = postJson("/api/orders", reporterToken, Map.of(
+                "title", "SLA v2 快照验收", "description", "新工单使用已发布的 SLA v2",
+                "categoryId", 1, "locationId", 1, "priority", "NORMAL", "requestKey", "real-sla-new-v2")).path("data");
+        String newerOrderPath = "/api/orders/" + newerOrder.path("id").asLong();
+        long newVersion = postJson(newerOrderPath + "/review", adminToken,
+                Map.of("expectedVersion", newerOrder.path("version").asLong(), "decision", "APPROVE"))
+                .path("data").path("version").asLong();
+        newVersion = postJson(newerOrderPath + "/manual-dispatch", adminToken,
+                Map.of("expectedVersion", newVersion, "targetWorkerId", 1001))
+                .path("data").path("orderVersion").asLong();
+        postJson(newerOrderPath + "/accept", workerToken, Map.of("expectedVersion", newVersion));
+        assertThat(jdbc.queryForList(phaseSnapshotSql, newerOrder.path("id").asLong())).hasSize(2)
+                .allSatisfy(phase -> {
+                    assertThat(phase).containsEntry("rule_version", 2L);
+                    Instant started = ((Timestamp) phase.get("phase_started_at")).toInstant();
+                    Instant deadline = ((Timestamp) phase.get("deadline")).toInstant();
+                    assertThat(Duration.between(started, deadline)).isEqualTo(Duration.ofMinutes(1));
+                });
     }
 
     @Test
-    void c4ShouldReproduceDeclineAndTimeoutSharedCounterBehavior() throws Exception {
-        // 复现审查报告 C4：M2 WorkOrderServiceImpl DECLINE 将 consecutive_timeout_reassigns + 1，
-        // 导致“拒单 1 次 -> 重新派单 -> 仅自动超时 1 次后第 2 次超时即提前触发 MAX_RETRY_EXCEEDED”，
-        // 同时验证 REQUEST_REWORK 会将该计数清零。本测试作为提交 M2 确认 C4 契约的客观复现证据。
+    void c4ShouldKeepWorkerDeclineSeparateFromTimeoutBudgetAndEscalateAtTheLimit() throws Exception {
         String reporterToken = login("reporter-a");
         String worker1Token = login("worker-1");
         String adminToken = login("sys-admin");
 
         JsonNode created = postJson("/api/orders", reporterToken, Map.of(
-                "title", "C4拒单与超时共用计数复现",
-                "description", "验证 DECLINE 对超时重派上限的影响",
+                "title", "C4 拒单与超时重派计数回归",
+                "description", "验证主动拒单不消耗接单超时重派次数",
                 "categoryId", 1,
                 "locationId", 1,
                 "priority", "NORMAL",
-                "requestKey", "c4-repro-1"
+                "requestKey", "c4-decline-timeout"
         )).path("data");
         long orderId = created.path("id").asLong();
         long ver = postJson("/api/orders/" + orderId + "/review", adminToken,
@@ -502,44 +555,112 @@ class M4RealSlaAndAnalyticsIT {
         ver = postJson("/api/orders/" + orderId + "/manual-dispatch", adminToken,
                 Map.of("expectedVersion", ver, "targetWorkerId", 1001)).path("data").path("orderVersion").asLong();
 
-        // 1. 维修人员拒单 1 次 -> consecutive_timeout_reassigns 变为 1
-        ver = postJson("/api/orders/" + orderId + "/decline", worker1Token,
-                Map.of("expectedVersion", ver, "reason", "暂无法前往")).path("data").path("version").asLong();
-        assertThat(jdbc.queryForObject(
-                "SELECT consecutive_timeout_reassigns FROM repair_order WHERE id = ?", Integer.class, orderId))
-                .isEqualTo(1);
+        JsonNode declined = postJson("/api/orders/" + orderId + "/decline", worker1Token,
+                Map.of("expectedVersion", ver, "reason", "暂无法前往")).path("data");
+        assertThat(declined.path("status").asText()).isEqualTo("TO_ASSIGN");
+        assertThat(timeoutReassigns(orderId)).isZero();
+        assertThat(jdbc.queryForList("""
+                SELECT action FROM order_flow
+                WHERE order_id = ? AND action IN ('DECLINE', 'REQUEUE_TIMEOUT') ORDER BY id
+                """, String.class, orderId)).containsExactly("DECLINE");
 
-        // 2. 再次派单后发生第 1 次接单超时 -> consecutive_timeout_reassigns 达到 2
-        ver = postJson("/api/orders/" + orderId + "/manual-dispatch", adminToken,
-                Map.of("expectedVersion", ver, "targetWorkerId", 1002)).path("data").path("orderVersion").asLong();
+        postJson("/api/orders/" + orderId + "/manual-dispatch", adminToken,
+                Map.of("expectedVersion", declined.path("version").asLong(), "targetWorkerId", 1002));
         Instant now = clock.instant();
-        jdbc.update("UPDATE repair_order SET deadline = ? WHERE id = ?", Timestamp.from(now.minusSeconds(60)), orderId);
-        DispatchResult firstTimeout = slaDispatchGateway.reassignExpired(
-                orderId, ver, "c4-timeout-1", new Actor(null, Set.of(), true));
-        assertThat(firstTimeout.assigned()).isTrue();
-        ver = firstTimeout.orderVersion();
-        assertThat(jdbc.queryForObject(
-                "SELECT consecutive_timeout_reassigns FROM repair_order WHERE id = ?", Integer.class, orderId))
-                .isEqualTo(2);
+        for (int expectedCount = 1; expectedCount <= 2; expectedCount++) {
+            scanExpiredAcceptance(orderId, now);
+            assertThat(timeoutReassigns(orderId)).isEqualTo(expectedCount);
+            assertThat(jdbc.queryForObject("SELECT status FROM repair_order WHERE id = ?", String.class, orderId))
+                    .isEqualTo("ASSIGNED");
+            assertThat(jdbc.queryForList("""
+                    SELECT n.receiver_id FROM notification n JOIN sla_event e
+                        ON n.event_key = CONCAT('sla:reassigned:', e.event_key) AND n.order_id = e.order_id
+                    WHERE e.order_id = ? AND e.event_type = 'ACCEPT_TIMEOUT' AND e.status = 'REASSIGNED'
+                        AND n.type = 'SLA_ALERT' ORDER BY e.id
+                    """, Long.class, orderId)).hasSize(expectedCount)
+                    .last().isEqualTo(jdbc.queryForObject("""
+                            SELECT w.user_id FROM worker_profile w JOIN repair_order o ON w.id = o.worker_id
+                            WHERE o.id = ?
+                            """, Long.class, orderId));
+        }
 
-        // 3. 仅发生过 1 次自动超时，但第 2 次自动超时即返回 MAX_RETRY_EXCEEDED（因拒单提前消耗 1 次额度）
-        jdbc.update("UPDATE repair_order SET deadline = ? WHERE id = ?", Timestamp.from(now.minusSeconds(60)), orderId);
-        DispatchResult secondTimeout = slaDispatchGateway.reassignExpired(
-                orderId, ver, "c4-timeout-2", new Actor(null, Set.of(), true));
-        assertThat(secondTimeout.outcome()).isEqualTo("MAX_RETRY_EXCEEDED");
-
-        // 4. 完成维修并触发 REQUEST_REWORK 返修 -> consecutive_timeout_reassigns 清零为 0
+        // 第三次实际超时时升级。复扫同一次超时不重复登记、发通知或改派。
+        ver = jdbc.queryForObject("SELECT version FROM repair_order WHERE id = ?", Long.class, orderId);
         long assignedWorker = jdbc.queryForObject("SELECT worker_id FROM repair_order WHERE id = ?", Long.class, orderId);
+        scanExpiredAcceptance(orderId, now);
+        slaEventService.scanAcceptTimeouts(now);
+        slaEventService.processDueEvents(now);
+        assertThat(timeoutReassigns(orderId)).isEqualTo(2);
+        assertThat(jdbc.queryForMap("SELECT status, version, worker_id FROM repair_order WHERE id = ?", orderId))
+                .containsEntry("status", "ASSIGNED").containsEntry("version", ver).containsEntry("worker_id", assignedWorker);
+        assertThat(jdbc.queryForList("""
+                SELECT status FROM sla_event WHERE order_id = ? AND event_type = 'ACCEPT_TIMEOUT' ORDER BY id
+                """, String.class, orderId)).containsExactly("REASSIGNED", "REASSIGNED", "ESCALATED");
+        assertThat(jdbc.queryForList("""
+                SELECT receiver_id FROM notification
+                WHERE order_id = ? AND type = 'SLA_ALERT' AND event_key LIKE 'sla:escalate:%'
+                """, Long.class, orderId)).containsExactly(302L);
+        assertThat(jdbc.queryForList("""
+                SELECT action FROM order_flow
+                WHERE order_id = ? AND action IN ('DECLINE', 'REQUEUE_TIMEOUT') ORDER BY id
+                """, String.class, orderId)).containsExactly("DECLINE", "REQUEUE_TIMEOUT", "REQUEUE_TIMEOUT");
+
+        // 接单后计数清零，后续验收返修保持清零。
         String workerToken = assignedWorker == 1001L ? worker1Token : login(assignedWorker == 1002L ? "worker-2" : "worker-3");
         ver = postJson("/api/orders/" + orderId + "/accept", workerToken, Map.of("expectedVersion", ver)).path("data").path("version").asLong();
+        assertThat(timeoutReassigns(orderId)).isZero();
         postJson("/api/orders/" + orderId + "/repair-progress", workerToken, Map.of(
                 "expectedVersion", ver, "progress", "PROCESSING", "diagnosis", "d", "measures", "m"));
         ver = postJson("/api/orders/" + orderId + "/complete", workerToken, Map.of("expectedVersion", ver)).path("data").path("version").asLong();
         postJson("/api/orders/" + orderId + "/inspection", reporterToken, Map.of(
                 "expectedVersion", ver, "passed", false, "reason", "返修重置验证"));
-        assertThat(jdbc.queryForObject(
-                "SELECT consecutive_timeout_reassigns FROM repair_order WHERE id = ?", Integer.class, orderId))
+        assertThat(timeoutReassigns(orderId)).isZero();
+    }
+
+    @Test
+    void shouldRejectRepairPhotosWhenFileStorageIsDisabledAndRollBackProgress() throws Exception {
+        assertThat(context.getBeansOfType(FileStorageService.class)).isEmpty();
+        Instant now = clock.instant();
+        long orderId = insertOrder("WX-FILES-DISABLED", 101L, 1001L, "ASSIGNED", 2L, 1, now, now.plusSeconds(120), 0);
+        String workerToken = login("worker-1");
+        long version = postJson("/api/orders/" + orderId + "/accept", workerToken, Map.of("expectedVersion", 2L))
+                .path("data").path("version").asLong();
+
+        Map<String, Object> repairProgress = Map.of(
+                "expectedVersion", version, "progress", "PROCESSING", "diagnosis", "确认故障", "measures", "维修处理");
+        Map<String, Object> progressWithFile = new HashMap<>(repairProgress);
+        progressWithFile.put("fileIds", List.of(7001));
+        mvc.perform(post("/api/orders/" + orderId + "/repair-progress")
+                        .header("Authorization", "Bearer " + workerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(progressWithFile)))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.message").value("文件服务未启用，无法绑定维修附件"));
+        assertThat(jdbc.queryForObject("SELECT diagnosis FROM repair_record WHERE order_id = ?", String.class, orderId))
+                .isNull();
+
+        postJson("/api/orders/" + orderId + "/repair-progress", workerToken, repairProgress);
+        mvc.perform(post("/api/orders/" + orderId + "/complete")
+                        .header("Authorization", "Bearer " + workerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("expectedVersion", version, "fileIds", List.of(7002)))))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.message").value("文件服务未启用，无法绑定维修附件"));
+        assertThat(jdbc.queryForObject("SELECT status FROM repair_order WHERE id = ?", String.class, orderId))
+                .isEqualTo("PROCESSING");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM order_attachment WHERE order_id = ?", Long.class, orderId))
                 .isZero();
+    }
+
+    private int timeoutReassigns(long orderId) {
+        return jdbc.queryForObject("SELECT consecutive_timeout_reassigns FROM repair_order WHERE id = ?", Integer.class, orderId);
+    }
+
+    private void scanExpiredAcceptance(long orderId, Instant now) {
+        jdbc.update("UPDATE repair_order SET deadline = ? WHERE id = ?", Timestamp.from(now.minusSeconds(60)), orderId);
+        slaEventService.scanAcceptTimeouts(now);
+        slaEventService.scanAcceptTimeouts(now);
+        slaEventService.processDueEvents(now);
     }
 
     private void insertUser(long id, String username, long roleId) {

@@ -4,6 +4,7 @@ import com.dhu.fix.common.contract.RoleCodes;
 import com.dhu.fix.common.exception.BusinessException;
 import com.dhu.fix.modules.system.contracts.WorkerCandidate;
 import com.dhu.fix.modules.system.contracts.WorkerDirectoryService;
+import com.dhu.fix.modules.system.entity.WorkerProfile;
 import com.dhu.fix.modules.system.mapper.WorkerProfileMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -38,6 +39,13 @@ public class WorkerDirectoryServiceImpl implements WorkerDirectoryService {
     public List<WorkerCandidate> findEligible(long categoryId, long locationId) {
         return List.copyOf(mapper.selectEligible(categoryId, locationId,
                 RoleCodes.WORKER, NEUTRAL_QUALITY_SCORE));
+    }
+
+    @Override
+    public boolean canAcceptMore(long workerId) {
+        if (workerId <= 0) return false;
+        WorkerProfile row = mapper.selectForUpdate(workerId);
+        return row != null && row.onDuty() && row.capacity() > 0 && row.activeCount() < row.capacity();
     }
 
     @Override

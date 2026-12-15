@@ -1,4 +1,5 @@
 import { request } from './http'
+import { M4_ERROR_MESSAGES } from './m4Errors'
 
 export interface NotificationItem {
   id: number
@@ -65,6 +66,7 @@ export async function listNotifications(
   return request<PageResult<NotificationItem>>({
     url: '/notifications',
     method: 'GET',
+    errorMessageByStatus: M4_ERROR_MESSAGES,
     params
   })
 }
@@ -75,7 +77,8 @@ export async function getUnreadCount(): Promise<{ unreadCount: number }> {
   }
   return request<{ unreadCount: number }>({
     url: '/notifications/unread-count',
-    method: 'GET'
+    method: 'GET',
+    errorMessageByStatus: M4_ERROR_MESSAGES
   })
 }
 
@@ -95,7 +98,17 @@ export async function markNotificationRead(id: number): Promise<NotificationItem
   }
   return request<NotificationItem>({
     url: `/notifications/${id}/read`,
-    method: 'PATCH'
+    method: 'PATCH',
+    errorMessageByStatus: { ...M4_ERROR_MESSAGES, 404: '找不到该消息，请刷新消息列表' }
+  })
+}
+
+export function getUrgeAvailability(orderId: number): Promise<boolean> {
+  if (USE_MOCK) return Promise.resolve(true)
+  return request<boolean>({
+    url: `/orders/${orderId}/urge-availability`,
+    method: 'GET',
+    errorMessageByStatus: { ...M4_ERROR_MESSAGES, 503: '暂无法确认催办条件，请刷新后重试' }
   })
 }
 
@@ -105,6 +118,11 @@ export async function urgeOrder(orderId: number): Promise<void> {
   }
   return request<void>({
     url: `/orders/${orderId}/urge`,
-    method: 'POST'
+    method: 'POST',
+    errorMessageByStatus: {
+      ...M4_ERROR_MESSAGES,
+      409: '当前工单状态不支持催办或暂无可通知的处理人，请刷新后确认进度',
+      429: '该工单近期已催办，请稍后再试'
+    }
   })
 }

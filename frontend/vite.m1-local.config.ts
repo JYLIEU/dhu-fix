@@ -1,11 +1,2 @@
-import { mergeConfig } from 'vite'
-import sharedConfig from './vite.config'
-
-// Only the M1 local launcher uses this override.
-export default mergeConfig(sharedConfig, {
-  server: {
-    proxy: {
-      '/api': { target: 'http://localhost:8080' }
-    }
-  }
-})
+// Keep the PowerShell launcher and npm run dev on the same API target.
+export { default } from './vite.config'

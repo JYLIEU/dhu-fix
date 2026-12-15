@@ -4,7 +4,7 @@ import { useAuthStore } from '@/stores/auth'
 /**
  * 按当前登录用户角色分配默认首页（与 M1 约定的口径）：
  * WORKER → 维修任务；LOGISTICS_ADMIN/SYS_ADMIN → M4 统计总览；REPORTER → M2 我的工单列表。
- * 未登录或角色信息尚未恢复时回退个人信息页，由认证守卫接管登录跳转；
+ * 根地址没有业务来源，未登录时直接进入登录页，避免将个人信息页误记为来源。
  * 此处只决定落地页，各页面自身的 meta.roles 权限检查保持不变。
  */
 function defaultHome(): string {
@@ -32,7 +32,7 @@ const m3Routes: RouteRecordRaw[] = [
   {
     path: '/',
     component: () => import('@/layouts/AppShell.vue'),
-    redirect: defaultHome,
+    redirect: () => useAuthStore().isAuthenticated ? defaultHome() : '/login',
     children: [
       {
         path: 'maintenance/tasks',

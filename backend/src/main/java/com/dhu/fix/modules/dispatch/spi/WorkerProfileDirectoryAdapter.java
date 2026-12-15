@@ -52,6 +52,17 @@ public class WorkerProfileDirectoryAdapter implements WorkerDirectoryPort {
     }
 
     @Override
+    public boolean canAcceptMore(long workerId) {
+        WorkerProfileRow row = workerProfileMapper.selectByWorkerId(workerId);
+        if (row == null || !Boolean.TRUE.equals(row.getOnDuty())) {
+            return false;
+        }
+        int capacity = row.getCapacity() == null ? 0 : row.getCapacity();
+        int active = row.getActiveCount() == null ? 0 : row.getActiveCount();
+        return capacity > 0 && active < capacity;
+    }
+
+    @Override
     public boolean lockAndReserve(long workerId, long categoryId, long locationId) {
         WorkerProfileRow locked = workerProfileMapper.selectByWorkerIdForUpdate(workerId);
         if (locked == null

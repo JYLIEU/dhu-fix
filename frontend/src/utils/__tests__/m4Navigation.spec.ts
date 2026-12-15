@@ -1,0 +1,124 @@
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { createPinia } from 'pinia'
+import { describe, expect, it, vi } from 'vitest'
+import type { NotificationItem } from '@/api/notification'
+import { installAuthGuard } from '@/router/authGuard'
+import m4Routes from '@/router/modules/m4-quality'
+import { useAuthStore } from '@/stores/auth'
+import { businessReturnPath, notificationOrderLocation, positiveQueryInteger, qualityReturnPath } from '../m4Navigation'
+
+vi.mock('element-plus', async (importOriginal) => ({
+  ...await importOriginal<typeof import('element-plus')>(),
+  ElMessage: { error: vi.fn() }
+}))
+
+const component = { render: () => null }
+const router = createRouter({
+  history: createMemoryHistory(),
+  routes: [
+    { path: '/quality/workbench', name: 'quality-workbench', component },
+    { path: '/m2/orders', name: 'm2-orders', component },
+    { path: '/m2/orders/:orderId', name: 'm2-order-detail', component },
+    { path: '/maintenance/workspace/:orderId', name: 'repair-workspace', component },
+    { path: '/notifications', name: 'notification-center', component },
+    { path: '/admin/sla-events', name: 'sla-events', component, meta: { roles: ['SYS_ADMIN', 'LOGISTICS_ADMIN'] } },
+    { path: '/admin/performance', name: 'performance-dashboard', component, meta: { roles: ['SYS_ADMIN'] } }
+  ]
+})
+
+describe('M4 业务关联导航', () => {
+  it('按 M2 实际来源校验返回路由并保留列表筛选', () => {
+    const list = '/m2/orders?page=2&status=TO_ACCEPT&keyword=%E6%B0%B4'
+    const detail = router.resolve({
+      name: 'm2-order-detail', params: { orderId: 33 }, query: { returnTo: list }
+    }).fullPath
+    expect(qualityReturnPath(router, { orderId: '33', source: 'm2-order-detail', returnTo: detail }, ['SYS_ADMIN']))
+      .toBe(detail)
+    expect(qualityReturnPath(router, { orderId: '33', source: 'm2-order-list', returnTo: list }, ['SYS_ADMIN']))
+      .toBe(list)
+    expect(qualityReturnPath(router, { orderId: '33', source: 'm2-order-list', returnTo: detail }, ['SYS_ADMIN']))
+      .toBeUndefined()
+    expect(qualityReturnPath(router, { orderId: '34', source: 'm2-order-detail', returnTo: detail }, ['SYS_ADMIN']))
+      .toBeUndefined()
+  })
+
+  it('拒绝重复来源、外部嵌套链接、循环和越权维修工作台', () => {
+    const detail = (returnTo: string) => router.resolve({
+      name: 'm2-order-detail', params: { orderId: 33 }, query: { returnTo }
+    }).fullPath
+    expect(qualityReturnPath(router, { source: ['m2-order-detail', 'm2-order-list'], returnTo: '/m2/orders/33' }, ['SYS_ADMIN']))
+      .toBeUndefined()
+    for (const path of [detail('//external.example'), detail('/quality/workbench?orderId=33'), detail('/m2/orders/33')]) {
+      expect(qualityReturnPath(router, { orderId: '33', returnTo: path }, ['SYS_ADMIN'])).toBeUndefined()
+    }
+    const workspace = { orderId: '33', returnTo: '/maintenance/workspace/33' }
+    expect(qualityReturnPath(router, workspace, ['REPORTER'])).toBeUndefined()
+    expect(qualityReturnPath(router, workspace, ['WORKER'])).toBe(workspace.returnTo)
+  })
+
+  it('真实 M4 路由和登录守卫保留回链查询，且拒绝报修人进入超时预警', async () => {
+    const guarded = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        ...m4Routes,
+        { path: '/login', name: 'login', component },
+        { path: '/m2/orders', name: 'm2-orders', component }
+      ]
+    })
+    const auth = useAuthStore(createPinia())
+    installAuthGuard(guarded, auth)
+    const returnTo = '/m2/orders?page=2&keyword=sample'
+    await guarded.push({
+      name: 'quality-workbench', query: { orderId: '33', repairRound: '2', source: 'm2-order-list', returnTo }
+    })
+    const path = guarded.currentRoute.value.query.redirect
+    expect(guarded.currentRoute.value.name).toBe('login')
+    expect(typeof path).toBe('string')
+    auth.accessToken = 'test-jwt'
+    auth.currentUser = { userId: 1, username: 'reporter', displayName: '报修用户', roles: ['REPORTER'] }
+    await guarded.push('/login')
+    await guarded.push(String(path))
+    expect(guarded.currentRoute.value.query.repairRound).toBe('2')
+    expect(qualityReturnPath(guarded, guarded.currentRoute.value.query, ['REPORTER'])).toBe(returnTo)
+    await guarded.push('/admin/sla-events')
+    expect(guarded.currentRoute.value.name).toBe('m2-orders')
+  })
+  it('保留可访问来源筛选并拒绝外部地址、不支持的来源及角色无权访问的路由', () => {
+    const sources = ['notification-center', 'sla-events']
+    expect(businessReturnPath(router, '/notifications?type=URGE&page=2', ['REPORTER'], sources))
+      .toBe('/notifications?type=URGE&page=2')
+    expect(businessReturnPath(router, '/admin/sla-events?campusId=7', ['LOGISTICS_ADMIN'], sources))
+      .toBe('/admin/sla-events?campusId=7')
+    expect(businessReturnPath(router, '/admin/sla-events', ['REPORTER'], sources)).toBeUndefined()
+    expect(businessReturnPath(router, '/admin/performance', ['SYS_ADMIN'], sources)).toBeUndefined()
+    expect(businessReturnPath(router, '//external.example/notifications', ['SYS_ADMIN'], sources)).toBeUndefined()
+  })
+
+  it('消息只在事件键明确指向同一张工单时传入维修轮次', () => {
+    const base: NotificationItem = {
+      id: 10, receiverId: 2, orderId: 15, eventKey: 'sla:reassigned:15:3:7:ACCEPT_TIMEOUT',
+      type: 'SLA_ALERT', content: '', read: true, readAt: null, createdAt: ''
+    }
+    expect(notificationOrderLocation(base, '/notifications?unreadOnly=1')).toEqual({
+      name: 'quality-workbench',
+      query: { orderId: 15, repairRound: 3, returnTo: '/notifications?unreadOnly=1' }
+    })
+    expect(notificationOrderLocation({ ...base, orderId: 13 }, '/notifications').query?.repairRound).toBeUndefined()
+    expect(notificationOrderLocation({ ...base, orderId: null }, '/notifications')).toEqual({ name: 'notification-center' })
+    expect(positiveQueryInteger(['15'])).toBeUndefined()
+    expect(positiveQueryInteger('9007199254740992')).toBeUndefined()
+  })
+
+  it('返修通知携带验收轮次，来源保持消息筛选', () => {
+    const item: NotificationItem = {
+      id: 21, receiverId: 5, orderId: 31, eventKey: 'order:31:v5:REQUEST_REWORK',
+      type: 'ORDER_PROGRESS', content: '工单 #31 第 1 轮验收未通过，原因：第 9 轮为备注内容',
+      read: false, readAt: null, createdAt: ''
+    }
+    expect(notificationOrderLocation(item, '/notifications?type=ORDER_PROGRESS&page=1').query).toEqual({
+      orderId: 31, repairRound: 1, returnTo: '/notifications?type=ORDER_PROGRESS&page=1'
+    })
+    expect(notificationOrderLocation({ ...item, content: '工单 #30 第 1 轮验收未通过' }, '/notifications').query?.repairRound)
+      .toBeUndefined()
+  })
+})

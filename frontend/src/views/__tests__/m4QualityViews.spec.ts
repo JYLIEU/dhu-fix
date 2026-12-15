@@ -21,6 +21,7 @@ import { downloadOverviewCsv, getOverviewStatistics, getStatisticsTrends } from 
 import { getPerformanceDashboard } from '@/api/audit'
 import { useAuthStore } from '@/stores/auth'
 import QualityWorkbenchView from '../quality/QualityWorkbenchView.vue'
+import M4BusinessNavigation from '../quality/M4BusinessNavigation.vue'
 import QualityActionPanel from '../quality/QualityActionPanel.vue'
 import ReworkTimeline from '../quality/ReworkTimeline.vue'
 import SlaRuleConfigView from '../analytics/SlaRuleConfigView.vue'
@@ -42,9 +43,19 @@ async function renderComponent(
 ) {
   const app = createSSRApp(component, options.props ?? {})
   const pinia = createPinia()
+  const placeholder = { render: () => null }
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: [{ path: '/:pathMatch(.*)*', component: { render: () => null }, meta: { title: '测试页' } }]
+    routes: [
+      { path: '/quality/workbench', name: 'quality-workbench', component: placeholder },
+      { path: '/m2/orders', name: 'm2-orders', component: placeholder },
+      { path: '/m2/orders/:orderId', name: 'm2-order-detail', component: placeholder },
+      { path: '/notifications', name: 'notification-center', component: placeholder },
+      { path: '/admin/sla-events', name: 'sla-events', component: placeholder, meta: { roles: ['SYS_ADMIN'] } },
+      { path: '/maintenance/tasks', name: 'maintenance-tasks', component: placeholder },
+      { path: '/maintenance/workspace/:orderId', name: 'repair-workspace', component: placeholder },
+      { path: '/:pathMatch(.*)*', name: 'not-found', component: placeholder, meta: { title: '测试页' } }
+    ]
   })
   app.use(pinia).use(router).use(ElementPlus)
   app.provide(ID_INJECTION_KEY, { prefix: 200, current: 0 })
@@ -81,8 +92,8 @@ describe('M4 质量工作台、时间线与 SLA 权限视图', () => {
       roles: ['REPORTER'],
       path: '/quality/workbench'
     })
-    expect(authedHtml).toContain('真实工单与身份')
-    expect(authedHtml).toContain('我的相关工单')
+    expect(authedHtml).toContain('验收与评价工作台')
+    expect(authedHtml).toContain('与我相关的工单')
     expect(authedHtml).toContain('待验收')
     expect(authedHtml).toContain('el-pagination')
     expect(authedHtml).not.toContain('体验身份')
@@ -103,6 +114,36 @@ describe('M4 质量工作台、时间线与 SLA 权限视图', () => {
     })
     expect(guestHtml).toContain('当前未登录')
     expect(guestHtml).toContain('前往登录')
+  })
+
+  it.each([
+    ['SYS_ADMIN', 'm2-order-detail', '/m2/orders/33?returnTo=%2Fm2%2Forders%3Fpage%3D2', '返回原工单详情'],
+    ['SYS_ADMIN', 'm2-order-list', '/m2/orders?page=2&status=PROCESSING&keyword=sample', '返回工单列表'],
+    ['REPORTER', undefined, '/notifications?type=ORDER_PROGRESS&page=2', '返回消息中心'],
+    ['SYS_ADMIN', undefined, '/admin/sla-events?campusId=1', '返回超时预警'],
+    ['WORKER', undefined, '/maintenance/workspace/33', '返回维修工作台']
+  ] satisfies [string, string | undefined, string, string][])('质量工作台按 %s 的来源显示正确回链', async (role, source, returnTo, label) => {
+    const path = new URLSearchParams({ orderId: '33', repairRound: '2', returnTo })
+    if (source) path.set('source', source)
+    const html = await renderComponent(QualityWorkbenchView, { roles: [role], path: `/quality/workbench?${path}` })
+    expect(html).toContain(`href="${returnTo.replaceAll('&', '&amp;')}"`)
+    expect(html).toContain(label)
+  })
+
+  it('拒绝不匹配来源与越权目标，并按角色显示默认返回入口', async () => {
+    const denied = '/quality/workbench?orderId=33&source=m2-order-detail&returnTo=/admin/sla-events'
+    expect(await renderComponent(QualityWorkbenchView, { path: denied })).toContain('href="/m2/orders"')
+    expect(await renderComponent(QualityWorkbenchView, { roles: ['WORKER'] })).toContain('href="/maintenance/tasks"')
+  })
+
+  it('从 M2 详情的全局入口携带同一工单、现行来源与既有回链', async () => {
+    const path = '/m2/orders/33?repairRound=2&returnTo=%2Fm2%2Forders%3Fpage%3D2'
+    const html = await renderComponent(M4BusinessNavigation, { roles: ['SYS_ADMIN'], path })
+    expect(html).toContain('orderId=33')
+    expect(html).toContain('source=m2-order-detail')
+    expect(html).toContain('repairRound=2')
+    const href = /href="([^"]*quality\/workbench[^"]*)"/.exec(html)?.[1]
+    expect(new URL(href?.replaceAll('&amp;', '&') ?? '', 'http://localhost').searchParams.get('returnTo')).toBe(path)
   })
 
   it('QualityActionPanel 隐藏内部版本号且未加载完评价时不开放评价按钮', async () => {
@@ -128,7 +169,7 @@ describe('M4 质量工作台、时间线与 SLA 权限视图', () => {
     expect(html).not.toContain('/api/files/')
   })
 
-  it('QualityActionPanel 保留报修人催办与验收交互按钮并兼容 OrderDetailView 嵌入 Props/Emits', async () => {
+  it('QualityActionPanel 等待催办条件确认并兼容 OrderDetailView 嵌入 Props/Emits', async () => {
     const urgeHtml = await renderComponent(QualityActionPanel, {
       props: {
         orderId: 66,
@@ -140,7 +181,8 @@ describe('M4 质量工作台、时间线与 SLA 权限视图', () => {
         currentUserRoles: ['REPORTER']
       }
     })
-    expect(urgeHtml).toContain('催办进度')
+    expect(urgeHtml).toContain('正在确认是否可以催办')
+    expect(urgeHtml).not.toContain('催办进度')
     expect(urgeHtml).not.toContain('确认验收 / 申请返修')
 
     const inspectHtml = await renderComponent(QualityActionPanel, {
@@ -169,7 +211,8 @@ describe('M4 质量工作台、时间线与 SLA 权限视图', () => {
       'repairRound',
       'reporterId',
       'status',
-      'version'
+      'version',
+      'workerAssigned'
     ])
     expect(panelMeta.emits ?? []).toEqual(['state-changed', 'conflict-refresh'])
 
@@ -355,10 +398,12 @@ describe('M4 质量工作台、时间线与 SLA 权限视图', () => {
       roles: ['SYS_ADMIN'],
       path: '/admin/performance'
     })
-    expect(html).toContain('接口性能监控看板')
-    expect(html).toContain('审计采样请求总数')
-    expect(html).toContain('平均接口耗时')
-    expect(html).toContain('慢操作阈值(ms)')
+    expect(html).toContain('接口性能监控')
+    expect(html).toContain('已记录操作总数')
+    expect(html).toContain('平均操作耗时')
+    expect(html).toContain('慢操作阈值（毫秒）')
+    expect(html).toContain('根据已记录的系统操作统计')
+    expect(html).not.toContain('operation_log')
 
     const calls: Array<{ url?: string; params?: Record<string, unknown> }> = []
     http.defaults.adapter = async (config) => {

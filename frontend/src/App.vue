@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { useAuthStore } from './stores/auth'
 import { useAccountMenu } from './composables/useAccountMenu'
+import M4BusinessNavigation from './views/quality/M4BusinessNavigation.vue'
 const auth = useAuthStore()
 const { busy, command } = useAccountMenu()
 </script>
 
 <template>
-  <nav v-if="auth.isAuthenticated" class="account-navigation" aria-label="公共账号导航">
+  <nav v-if="auth.isAuthenticated" class="account-navigation" aria-label="业务及账号导航">
+    <M4BusinessNavigation />
     <el-dropdown trigger="click" @command="command">
       <el-button text :disabled="busy" class="user-trigger">{{ auth.currentUser?.username }} ▾</el-button>
       <template #dropdown><el-dropdown-menu>

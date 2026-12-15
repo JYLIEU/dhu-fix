@@ -18,6 +18,12 @@ public interface WorkerDirectoryService {
     /** 候选是查询时快照；距离未知为 null，质量采用总体契约中性值，由 M2 补充评分。 */
     List<WorkerCandidate> findEligible(long categoryId, long locationId);
 
+    /**
+     * 查询某维修人员当前是否还能承接工单（在岗且容量未满）。
+     * 抢单大厅用于在列表阶段排除该工人必然抢失败的工单；只读查询，不锁档案。
+     */
+    boolean canAcceptMore(long workerId);
+
     /** 必须已有事务。锁档案后复验资格，成功增加一个负载，否则返回 false。 */
     boolean lockAndReserve(long workerId, long categoryId, long locationId);
 

@@ -211,7 +211,8 @@ public class OrderFlowNotificationCompensator {
     private String buildFlowMessage(OrderFlowView flow) {
         return switch (flow.action()) {
             case "ACCEPT_RESULT" -> "工单 #" + flow.orderId() + " 第 " + flow.repairRound() + " 轮维修已验收通过。";
-            case "REQUEST_REWORK" -> "工单 #" + flow.orderId() + " 第 " + flow.repairRound() + " 轮验收未通过，原因："
+            // 流转保存返修后的新轮次，验收结论属于刚结束的上一轮。
+            case "REQUEST_REWORK" -> "工单 #" + flow.orderId() + " 第 " + Math.max(1, flow.repairRound() - 1) + " 轮验收未通过，原因："
                     + (flow.reason() == null ? "见详情" : flow.reason());
             case "COMPLETE_REPAIR" -> "工单 #" + flow.orderId() + " 已完成维修，请及时验收。";
             case "REVIEW_REJECT" -> "工单 #" + flow.orderId() + " 未通过审核，原因："

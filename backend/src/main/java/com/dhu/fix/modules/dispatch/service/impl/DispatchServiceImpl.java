@@ -511,6 +511,13 @@ public class DispatchServiceImpl implements DispatchService {
     @Override
     public List<ClaimableOrderView> listClaimable(Actor actor) {
         RoleGuard.requireWorker(actor);
+        long workerId = workerDirectoryPort.findWorkerIdByUserId(actor.userId())
+                .orElseThrow(() -> new BusinessException(403, "当前账号未绑定维修人员档案，无法进入抢单大厅"));
+        // 容量已满或已下线的工人在大厅里看到的每一条工单都必然抢单失败，
+        // 直接返回空列表，避免前端展示点了必 CONFLICT 的记录。
+        if (!workerDirectoryPort.canAcceptMore(workerId)) {
+            return List.of();
+        }
         return repairOrderMapper.selectClaimable(50).stream()
                 .map(this::toClaimable)
                 .toList();

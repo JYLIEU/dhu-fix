@@ -41,6 +41,8 @@ class CatalogManagementTest {
     @Autowired org.apache.ibatis.session.SqlSessionFactory sessions;
     @BeforeEach void seed() throws Exception {
         try(var c=jdbc.getDataSource().getConnection()) {assertTrue(c.getMetaData().getURL().startsWith("jdbc:h2:mem:m1_catalog"));}
+        jdbc.update("CREATE TABLE IF NOT EXISTS sys_user_campus(user_id BIGINT,campus_id BIGINT,created_by BIGINT,created_at TIMESTAMP,PRIMARY KEY(user_id,campus_id))");
+        jdbc.update("DELETE FROM sys_user_campus");
         for(String table:new String[]{"worker_skill","worker_area","worker_profile","campus_location","fault_category","sys_user_role","sys_role","sys_user"}) jdbc.update("DELETE FROM "+table);
         jdbc.update("INSERT INTO sys_user(id,username,password_hash,display_name,status,auth_version,created_at,updated_at) VALUES(1,'catalog-admin','not-a-login-password','管理员','ENABLED',0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP),(20,'tech-20','not-a-login-password','维修人员甲','ENABLED',0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP),(30,'reader','not-a-login-password','读者','ENABLED',0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP),(40,'disabled-tech','not-a-login-password','停用人员','DISABLED',0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)");
         jdbc.update("INSERT INTO sys_role(id,role_code,role_name) VALUES(1,'SYS_ADMIN','管理员'),(2,'WORKER','维修人员'),(3,'REPORTER','报修用户')");
@@ -54,8 +56,52 @@ class CatalogManagementTest {
         sessions.getConfiguration().getCache(com.dhu.fix.modules.system.mapper.CatalogMapper.class.getName()).clear();
         admin="Bearer "+tokens.issue(1,0);reporter="Bearer "+tokens.issue(30,0);
     }
+    @Test void accountLifecycle() throws Exception {
+        jdbc.update("INSERT INTO sys_role VALUES(4,'LOGISTICS_ADMIN','logistics')");
+        jdbc.update("INSERT INTO campus_location(id,level,name,status) VALUES(8,1,'B','ENABLED'),(9,1,'C','ENABLED')");
+        String api="/api/admin/users";
+        String body="""
+            {"account":{"username":"scopeuser","password":"example-pass","displayName":"Manager"},
+             "role":"LOGISTICS_ADMIN","campusIds":[1,8]}
+            """;
+        String change="""
+            {"logistics":true,"campusIds":[8]}
+            """;
+        for(String token:java.util.List.of(reporter,"Bearer "+tokens.issue(20,0))) {
+            mvc.perform(post(api).header("Authorization",token).contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isForbidden());
+            mvc.perform(put(api+"/30/logistics").header("Authorization",token).contentType(MediaType.APPLICATION_JSON).content(change)).andExpect(status().isForbidden());
+        }
+        mvc.perform(post(api).header("Authorization",admin).contentType(MediaType.APPLICATION_JSON)
+                .content(body.replace("[1,8]","[1,2]"))).andExpect(status().isBadRequest());
+        assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM sys_user WHERE username='scopeuser'",Integer.class));
+        var json=new com.fasterxml.jackson.databind.ObjectMapper();
+        long id=json.readTree(mvc.perform(post(api).header("Authorization",admin).contentType(MediaType.APPLICATION_JSON)
+                .content(body)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).path("data").asLong();
+        String access="Bearer "+json.readTree(mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                .content(json.readTree(body).path("account").toString())).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString()).path("data").path("accessToken").asText();
+        mvc.perform(get("/api/auth/me").header("Authorization",access)).andExpect(jsonPath("$.data.roles[0]").value("LOGISTICS_ADMIN"))
+                .andExpect(jsonPath("$.data.roles.length()").value(1));
+        mvc.perform(get(api).header("Authorization",admin)).andExpect(jsonPath("$.data[4].campusIds.length()").value(2));
+        mvc.perform(post(api).header("Authorization",access).contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isForbidden());
+        mvc.perform(put(api+"/"+id+"/logistics").header("Authorization",access).contentType(MediaType.APPLICATION_JSON).content(change)).andExpect(status().isForbidden());
+        String locations="/api/dictionaries/locations/";
+        for(int campus:new int[]{1,8}) mvc.perform(get(locations+campus).header("Authorization",access)).andExpect(status().isOk());
+        mvc.perform(get(locations+9).header("Authorization",access)).andExpect(status().isNotFound());
+        for(long target:new long[]{id,30}) mvc.perform(put(api+"/"+target+"/logistics").header("Authorization",admin)
+                .contentType(MediaType.APPLICATION_JSON).content(change)).andExpect(status().isOk());
+        mvc.perform(get(locations+1).header("Authorization",access)).andExpect(status().isNotFound());
+        assertEquals(2,jdbc.queryForObject("SELECT COUNT(*) FROM sys_user_campus WHERE campus_id=8",Integer.class));
+        mvc.perform(put(api+"/30/logistics").header("Authorization",admin).contentType(MediaType.APPLICATION_JSON)
+                .content(change.replace("true","false").replace("[8]","[]"))).andExpect(status().isOk());
+        assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM sys_user_campus WHERE user_id=30",Integer.class));
+        mvc.perform(get("/api/auth/me").header("Authorization",reporter)).andExpect(status().isUnauthorized());
+        mvc.perform(put(api+"/"+id+"/disable").header("Authorization",admin)).andExpect(status().isOk());
+        mvc.perform(get("/api/auth/me").header("Authorization",access)).andExpect(status().isUnauthorized());
+    }
+
     @Test void logisticsLocationsRespectScopeBeforePagination() throws Exception {
-        jdbc.update("CREATE TABLE IF NOT EXISTS sys_user_campus(user_id BIGINT,campus_id BIGINT)");
+
         jdbc.update("DELETE FROM sys_user_campus");
         jdbc.update("INSERT INTO sys_role(id,role_code,role_name) VALUES(4,'LOGISTICS_ADMIN','logistics')");
         jdbc.update("UPDATE sys_user_role SET role_id=4 WHERE user_id=30");
@@ -63,7 +109,7 @@ class CatalogManagementTest {
         String url = "/api/dictionaries/locations";
         mvc.perform(get(url).header("Authorization",admin)).andExpect(jsonPath("$.data.total").value(4));
         mvc.perform(get(url).header("Authorization",reporter)).andExpect(jsonPath("$.data.total").value(0));
-        jdbc.update("INSERT INTO sys_user_campus VALUES(30,1)");
+        jdbc.update("INSERT INTO sys_user_campus(user_id,campus_id) VALUES(30,1)");
         mvc.perform(get(url).param("size","1").header("Authorization",reporter))
             .andExpect(jsonPath("$.data.total").value(3)).andExpect(jsonPath("$.data.records[0].id").value(1));
         mvc.perform(get(url+"/3").header("Authorization",reporter)).andExpect(status().isOk());

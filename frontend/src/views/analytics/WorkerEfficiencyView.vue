@@ -3,6 +3,7 @@ import { nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import * as echarts from 'echarts'
 import { getWorkerEfficiency, type WorkerEfficiency } from '@/api/analytics'
 import { formatMetricRatio, formatMinutes, getDefaultShanghaiDateRange } from '@/utils/m4Formatters'
+import CampusScopeSelect from './CampusScopeSelect.vue'
 
 const loading = ref(false)
 const loadError = ref<string | null>(null)
@@ -15,6 +16,10 @@ const filters = reactive({
   dateRange: getDefaultShanghaiDateRange(30) as [string, string],
   campusId: undefined as number | undefined
 })
+
+function workerLabel(row: WorkerEfficiency) {
+  return row.workerDisplayName || `维修人员（档案 ${row.workerId}）`
+}
 
 function renderChart() {
   if (!chartEl.value || rows.value.length === 0) {
@@ -32,11 +37,11 @@ function renderChart() {
   chart.setOption({
     tooltip: { trigger: 'axis' },
     legend: { data: ['平均接单耗时（分钟）', '平均维修耗时（分钟）'] },
-    xAxis: { type: 'category', data: rows.value.map((r) => `维修人员 #${r.workerId}`) },
+    xAxis: { type: 'category', data: rows.value.map(workerLabel) },
     yAxis: { type: 'value', name: '分钟' },
     series: [
-      { name: '平均接单耗时（分钟）', type: 'bar', data: rows.value.map((r) => r.avgAcceptMinutes ?? 0) },
-      { name: '平均维修耗时（分钟）', type: 'bar', data: rows.value.map((r) => r.avgRepairMinutes ?? 0) }
+      { name: '平均接单耗时（分钟）', type: 'bar', data: rows.value.map((r) => r.avgAcceptMinutes ?? '-') },
+      { name: '平均维修耗时（分钟）', type: 'bar', data: rows.value.map((r) => r.avgRepairMinutes ?? '-') }
     ]
   })
 }
@@ -86,7 +91,6 @@ onBeforeUnmount(() => {
     <template #header>
       <div class="header-row">
         <span>维修人员效率排行</span>
-        <el-tag type="info" effect="plain">供后勤管理员评估接单速度与维修质量</el-tag>
       </div>
     </template>
     <div class="filters">
@@ -99,11 +103,9 @@ onBeforeUnmount(() => {
         start-placeholder="开始日期"
         end-placeholder="结束日期"
       />
-      <el-input-number v-model="filters.campusId" :min="1" placeholder="校区编号（可选）" controls-position="right" />
+      <CampusScopeSelect v-model="filters.campusId" />
       <el-button type="primary" :loading="loading" @click="loadData">查询</el-button>
     </div>
-
-    <div class="directory-hint">提示：联调人员目录后将自动显示维修人员姓名，当前暂以档案编号标识。</div>
 
     <el-alert v-if="loadError" type="error" show-icon :closable="false" :title="loadError" style="margin-bottom: 16px">
       <template #default>
@@ -114,8 +116,8 @@ onBeforeUnmount(() => {
     <template v-else>
       <div ref="chartEl" style="width: 100%; height: 280px; margin-bottom: 16px" />
       <el-table :data="rows" stripe>
-        <el-table-column label="维修人员" width="140">
-          <template #default="{ row }">维修人员 #{{ row.workerId }}</template>
+        <el-table-column label="维修人员" min-width="150" show-overflow-tooltip>
+          <template #default="{ row }">{{ workerLabel(row) }}</template>
         </el-table-column>
         <el-table-column prop="finishedRoundCount" label="累计完工次数" width="120" />
         <el-table-column label="平均接单耗时" width="140">
@@ -152,10 +154,5 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   gap: 12px;
   margin-bottom: 12px;
-}
-.directory-hint {
-  margin-bottom: 14px;
-  font-size: 12px;
-  color: #909399;
 }
 </style>

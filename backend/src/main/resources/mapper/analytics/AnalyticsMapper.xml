@@ -255,7 +255,8 @@
                 ELSE ROUND(rwk_agg.rework_orders * 100.0 / rwk_agg.accepted_orders, 2)
             END AS rework_rate,
             ev_agg.avg_satisfaction_star,
-            COALESCE(ev_agg.evaluation_count, 0) AS evaluation_count
+            COALESCE(ev_agg.evaluation_count, 0) AS evaluation_count,
+            NULLIF(TRIM(worker_account.display_name), '') AS worker_display_name
         FROM worker_profile wp
         INNER JOIN (
             SELECT
@@ -270,6 +271,7 @@
             </where>
             GROUP BY rr.worker_id
         ) rep_agg ON rep_agg.worker_id = wp.id
+        LEFT JOIN sys_user worker_account ON worker_account.id = wp.user_id
         LEFT JOIN (
             SELECT
                 rr_acc.worker_id,

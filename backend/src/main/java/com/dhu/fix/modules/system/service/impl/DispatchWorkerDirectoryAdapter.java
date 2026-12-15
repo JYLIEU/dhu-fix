@@ -42,6 +42,11 @@ public class DispatchWorkerDirectoryAdapter implements WorkerDirectoryPort {
     }
 
     @Override
+    public boolean canAcceptMore(long workerId) {
+        return directory.canAcceptMore(workerId);
+    }
+
+    @Override
     public boolean lockAndReserve(long workerId, long categoryId, long locationId) {
         return directory.lockAndReserve(workerId, categoryId, locationId);
     }
