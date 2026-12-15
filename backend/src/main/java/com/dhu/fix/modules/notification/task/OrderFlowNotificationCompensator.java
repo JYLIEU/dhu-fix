@@ -166,7 +166,7 @@ public class OrderFlowNotificationCompensator {
     private boolean requiresDirectory(OrderFlowView flow) {
         return switch (flow.action()) {
             case "ACCEPT_RESULT", "REQUEST_REWORK", "ASSIGN", "CLAIM", "TRANSFER" ->
-                    (flow.newWorkerId() != null ? flow.newWorkerId() : flow.oldWorkerId()) != null;
+                    notificationWorkerId(flow) != null;
             case "DECLINE", "REQUEUE_REWORK", "REQUEUE_TIMEOUT" -> flow.campusId() != null;
             default -> false;
         };
@@ -176,7 +176,7 @@ public class OrderFlowNotificationCompensator {
         Set<Long> receivers = new LinkedHashSet<>();
         switch (flow.action()) {
             case "ACCEPT_RESULT", "REQUEST_REWORK", "ASSIGN", "CLAIM", "TRANSFER" -> {
-                Long targetWorkerId = flow.newWorkerId() != null ? flow.newWorkerId() : flow.oldWorkerId();
+                Long targetWorkerId = notificationWorkerId(flow);
                 if (targetWorkerId != null && directory != null) {
                     OptionalLong uid = directory.findUserIdByWorkerId(targetWorkerId);
                     uid.ifPresent(receivers::add);
@@ -208,6 +208,13 @@ public class OrderFlowNotificationCompensator {
         return receivers;
     }
 
+    private Long notificationWorkerId(OrderFlowView flow) {
+        if ("TRANSFER".equals(flow.action())) {
+            return flow.oldWorkerId();
+        }
+        return flow.newWorkerId() != null ? flow.newWorkerId() : flow.oldWorkerId();
+    }
+
     private String buildFlowMessage(OrderFlowView flow) {
         return switch (flow.action()) {
             case "ACCEPT_RESULT" -> "工单 #" + flow.orderId() + " 第 " + flow.repairRound() + " 轮维修已验收通过。";
@@ -219,7 +226,8 @@ public class OrderFlowNotificationCompensator {
                     + (flow.reason() == null ? "请查看工单详情" : flow.reason());
             case "REQUEST_INFO" -> "工单 #" + flow.orderId() + " 需要补充报修资料，说明："
                     + (flow.reason() == null ? "请查看工单详情" : flow.reason());
-            case "ASSIGN", "CLAIM", "TRANSFER" -> "工单 #" + flow.orderId() + " 已分派维修人员处理，请及时关注。";
+            case "ASSIGN", "CLAIM" -> "工单 #" + flow.orderId() + " 已分派维修人员处理，请及时关注。";
+            case "TRANSFER" -> "工单 #" + flow.orderId() + " 已转派，您无需继续处理。";
             case "DECLINE" -> "工单 #" + flow.orderId() + " 已被维修人员退回，请及时重新派单。";
             case "REQUEUE_REWORK" -> "工单 #" + flow.orderId() + " 已进入返修重新派单流程，请及时协调分配。";
             case "REQUEUE_TIMEOUT" -> "工单 #" + flow.orderId() + " 因超时已重新回到待派单队列，请及时处理。";

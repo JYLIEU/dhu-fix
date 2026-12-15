@@ -17,6 +17,7 @@ import com.dhu.fix.modules.analytics.vo.OrderStatusStatVO;
 import com.dhu.fix.modules.analytics.vo.OverviewBaseRawVO;
 import com.dhu.fix.modules.analytics.vo.OverviewStatisticsVO;
 import com.dhu.fix.modules.analytics.vo.PhaseDurationSlaRawVO;
+import com.dhu.fix.modules.analytics.vo.SlaPhaseCounts;
 import com.dhu.fix.modules.analytics.vo.TrendPointVO;
 import com.dhu.fix.modules.analytics.vo.WorkerEfficiencyVO;
 import com.dhu.fix.modules.notification.spi.IdentityDirectoryGateway;
@@ -94,6 +95,7 @@ public class AnalyticsServiceImpl implements AnalyticsService {
         DispatchRateRawVO dispatch = analyticsMapper.selectAutoDispatchSuccessRate(query);
         PhaseDurationSlaRawVO acceptSla = analyticsMapper.selectAcceptDurationAndSla(query);
         PhaseDurationSlaRawVO repairSla = analyticsMapper.selectRepairDurationAndSla(query);
+        SlaPhaseCounts closedSla = analyticsMapper.selectClosedSlaPhaseCounts(query);
         BigDecimal netCost = analyticsMapper.selectNetMaterialCost(query);
         List<FaultCategoryStatVO> rawCategories = analyticsMapper.selectFaultCategoryDistribution(query);
         List<OrderStatusStatVO> rawStatuses = analyticsMapper.selectOrderStatusDistribution(query);
@@ -115,12 +117,10 @@ public class AnalyticsServiceImpl implements AnalyticsService {
                 ))
                 .toList();
 
-        long finishedSlaPhases = safeCount(acceptSla == null ? 0 : acceptSla.finishedPhaseCount())
-                + safeCount(repairSla == null ? 0 : repairSla.finishedPhaseCount());
-        long evaluatedSlaPhases = safeCount(acceptSla == null ? 0 : acceptSla.slaEvaluatedCount())
-                + safeCount(repairSla == null ? 0 : repairSla.slaEvaluatedCount());
-        long compliantSlaPhases = safeCount(acceptSla == null ? 0 : acceptSla.compliantPhaseCount())
-                + safeCount(repairSla == null ? 0 : repairSla.compliantPhaseCount());
+        long evaluatedSlaPhases = closedSla.evaluatedCount();
+        long compliantSlaPhases = closedSla.compliantCount();
+        // A finished phase may have a historical snapshot, a duration sample, or both.
+        long finishedSlaPhases = evaluatedSlaPhases + phasesWithoutSnapshot(acceptSla) + phasesWithoutSnapshot(repairSla);
 
         return new OverviewStatisticsVO(
                 base.totalOrders(),
@@ -323,8 +323,8 @@ public class AnalyticsServiceImpl implements AnalyticsService {
                 .doubleValue();
     }
 
-    private long safeCount(long v) {
-        return Math.max(0L, v);
+    private long phasesWithoutSnapshot(PhaseDurationSlaRawVO phase) {
+        return phase == null ? 0 : phase.finishedPhaseCount() - phase.slaEvaluatedCount();
     }
 
     private void appendCsvRow(StringBuilder sb, String label, String value) {

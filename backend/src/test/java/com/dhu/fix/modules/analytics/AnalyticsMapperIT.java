@@ -241,6 +241,19 @@ class AnalyticsMapperIT {
     }
 
     @Test
+    void countsClosedTimeoutAndInterruptedPhasesWithoutAddingDurationSamples() {
+        insertPhaseSla(4, 2, "ACCEPT", "2026-12-04T04:00:00Z", 90, 60);
+        insertPhaseSla(2, 3, "REPAIR", "2026-12-02T09:00:00Z", 90, 60);
+
+        OverviewStatisticsVO overview = analyticsController.overview(START, END, null, null).data();
+        assertThat(overview.avgAcceptMinutes()).isEqualTo(34.17);
+        assertThat(overview.avgRepairMinutes()).isEqualTo(152.00);
+        assertThat(overview.slaFinishedPhaseCount()).isEqualTo(13L);
+        assertThat(overview.slaEvaluatedPhaseCount()).isEqualTo(13L);
+        assertThat(overview.slaComplianceRate()).isEqualByComparingTo("69.23");
+    }
+
+    @Test
     void shouldKeepHistoricalCampusSnapshotWhenLocationTreeChangesAndIsolateNullCampus() {
         // 地点树变更：将教学楼 11 从校区 1 改挂到校区 2
         jdbc.update("UPDATE campus_location SET parent_id = 2 WHERE id = 11");
