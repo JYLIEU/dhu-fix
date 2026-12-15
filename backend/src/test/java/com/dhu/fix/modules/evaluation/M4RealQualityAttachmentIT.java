@@ -186,6 +186,11 @@ class M4RealQualityAttachmentIT {
         // 2. 第 1 轮维修：worker1 接单 -> 上传维修前 JPEG -> 提交进度 -> 上传维修后 PNG -> 完工
         ver = postJson("/api/orders/" + orderId + "/accept", worker1Token,
                 Map.of("expectedVersion", ver)).path("data").path("version").asLong();
+        String repairRecordsUri = "/api/orders/" + orderId + "/repair-records";
+        JsonNode inProgress = getJson(repairRecordsUri, reporterAToken).path("data").get(0);
+        assertThat(inProgress.path("progress").asText()).isEqualTo("INSPECTING");
+        assertThat(inProgress.path("finishedAt").isNull()).isTrue();
+        assertThat(inProgress.path("workerName").asText()).isEqualTo("att-worker-1-display");
         long r1BeforeId = uploadImage(worker1Token, "r1-before.jpg", "image/jpeg", validImage("jpeg", 32, 24));
         postJson("/api/orders/" + orderId + "/repair-progress", worker1Token, Map.of(
                 "expectedVersion", ver,
@@ -321,6 +326,31 @@ class M4RealQualityAttachmentIT {
             assertThat(item.path("accessStatus").asText()).isEqualTo("BLOCKED_404");
             assertThat(item.path("accessUrl").isNull()).isTrue();
         });
+
+        // 历史完工数据可能保留旧子状态，且当前账号可能已停用。
+        JsonNode outcomes = getJson("/api/orders/" + orderId + "/acceptances", reporterAToken).path("data");
+        assertThat(outcomes).hasSize(2);
+        assertThat(outcomes.get(0).path("repairRound").asInt()).isEqualTo(1);
+        assertThat(outcomes.get(0).path("passed").asBoolean()).isFalse();
+        assertThat(outcomes.get(0).path("reason").asText()).isEqualTo("第1轮仍有闪烁");
+        assertThat(outcomes.get(1).path("repairRound").asInt()).isEqualTo(2);
+        assertThat(outcomes.get(1).path("passed").asBoolean()).isTrue();
+
+        jdbc.update("UPDATE repair_record SET progress = 'PROCESSING' WHERE order_id = ? AND repair_round = 1", orderId);
+        jdbc.update("UPDATE sys_user SET status = 'DISABLED' WHERE id = 201");
+        JsonNode completed = getJson(repairRecordsUri, reporterAToken).path("data");
+        assertThat(completed).hasSize(2).allSatisfy(record -> {
+            assertThat(record.path("progress").asText()).isEqualTo("COMPLETED");
+            assertThat(record.path("finishedAt").isTextual()).isTrue();
+            assertThat(record.path("workerName").asText()).isEqualTo("att-worker-1-display");
+            assertThat(record.has("username")).isFalse();
+            assertThat(record.has("userId")).isFalse();
+        });
+
+        jdbc.update("UPDATE repair_record SET worker_id = 888888 WHERE order_id = ? AND repair_round = 1", orderId);
+        JsonNode missingProfile = getJson(repairRecordsUri, reporterAToken).path("data").get(0);
+        assertThat(missingProfile.path("repairRound").asInt()).isEqualTo(1);
+        assertThat(missingProfile.path("workerName").isNull()).isTrue();
     }
 
     private void assertAllQualityEndpointsOk(long orderId, String token) throws Exception {

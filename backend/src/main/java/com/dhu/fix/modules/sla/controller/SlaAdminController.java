@@ -2,13 +2,16 @@ package com.dhu.fix.modules.sla.controller;
 
 import com.dhu.fix.common.actor.ActorAccessor;
 import com.dhu.fix.common.result.ApiResponse;
-import com.dhu.fix.common.result.PageResult;
 import com.dhu.fix.modules.sla.dto.SlaEventQuery;
 import com.dhu.fix.modules.sla.dto.SlaRuleUpdateRequest;
 import com.dhu.fix.modules.sla.service.SlaAdminService;
-import com.dhu.fix.modules.sla.vo.SlaEventVO;
+import com.dhu.fix.modules.sla.task.SlaScanTask;
+import com.dhu.fix.modules.sla.vo.SlaEventPageVO;
 import com.dhu.fix.modules.sla.vo.SlaRuleVO;
 import jakarta.validation.Valid;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.scheduling.config.ScheduledTaskHolder;
+import org.springframework.scheduling.support.ScheduledMethodRunnable;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -24,6 +27,9 @@ public class SlaAdminController {
 
     private final ActorAccessor actorAccessor;
     private final SlaAdminService slaAdminService;
+
+    @Autowired(required = false)
+    private List<ScheduledTaskHolder> scheduledTaskHolders = List.of();
 
     public SlaAdminController(ActorAccessor actorAccessor, SlaAdminService slaAdminService) {
         this.actorAccessor = actorAccessor;
@@ -42,7 +48,12 @@ public class SlaAdminController {
     }
 
     @GetMapping("/sla-events")
-    public ApiResponse<PageResult<SlaEventVO>> listEvents(SlaEventQuery query) {
-        return ApiResponse.success(slaAdminService.listEvents(query, actorAccessor.requireActor()));
+    public ApiResponse<SlaEventPageVO> listEvents(@Valid SlaEventQuery query) {
+        var page = slaAdminService.listEvents(query, actorAccessor.requireActor());
+        boolean schedulingEnabled = scheduledTaskHolders.stream()
+                .flatMap(holder -> holder.getScheduledTasks().stream())
+                .anyMatch(task -> task.getTask().getRunnable() instanceof ScheduledMethodRunnable method
+                        && method.getTarget() instanceof SlaScanTask);
+        return ApiResponse.success(SlaEventPageVO.from(page, schedulingEnabled));
     }
 }

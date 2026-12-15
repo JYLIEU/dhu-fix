@@ -19,6 +19,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -357,6 +358,51 @@ class CrossModuleAuditCoverageIT {
         for (String s : summaries) {
             assertThat(s).doesNotContain(PASSWORD).doesNotContain(reporterToken).doesNotContain(adminToken);
         }
+    }
+
+    @Test
+    void shouldResolveAuditNamesForSystemAdminsAndKeepHistoricalFallbacks() throws Exception {
+        String reporterToken = login("reporter-audit");
+        String adminToken = login("admin-audit");
+        jdbc.update("UPDATE sys_user SET display_name = ' ' WHERE id = 101");
+        jdbc.update("UPDATE sys_user SET status = 'DISABLED', display_name = '历史维修账号' WHERE id = 201");
+        jdbc.update("UPDATE sys_user SET display_name = 'private@example.test' WHERE id = 202");
+        jdbc.update("INSERT INTO material_category (id, name, status) VALUES (901, '已停用配件', 0)");
+        jdbc.update("""
+                INSERT INTO operation_log (actor_user_id, action, target_type, target_id, outcome, duration_ms, trace_id, occurred_at)
+                VALUES (201, 'AUDIT_NAME_PROBE', 'MATERIAL_CATEGORY', '901', 'SUCCESS', 0, 'probe-category', CURRENT_TIMESTAMP),
+                       (201, 'AUDIT_NAME_PROBE', 'SYS_USER', '301', 'SUCCESS', 0, 'probe-account', CURRENT_TIMESTAMP),
+                       (301, 'AUDIT_NAME_PROBE', 'SYS_USER_CAMPUS', '201', 'SUCCESS', 0, 'probe-disabled', CURRENT_TIMESTAMP),
+                       (999, 'AUDIT_NAME_PROBE', 'SYS_USER', '999', 'SUCCESS', 0, 'probe-missing', CURRENT_TIMESTAMP),
+                       (101, 'AUDIT_NAME_PROBE', 'SYS_USER', '101', 'SUCCESS', 0, 'probe-login-name', CURRENT_TIMESTAMP),
+                       (202, 'AUDIT_NAME_PROBE', 'SYS_USER', '202', 'SUCCESS', 0, 'probe-masked', CURRENT_TIMESTAMP),
+                       (NULL, 'AUDIT_NAME_PROBE', 'REPAIR_ORDER', '901invalid', 'SUCCESS', 0, 'probe-invalid', CURRENT_TIMESTAMP)
+                """);
+
+        String url = "/api/admin/operation-logs";
+        mvc.perform(get(url).header("Authorization", "Bearer " + reporterToken))
+                .andExpect(status().isForbidden());
+        String response = mvc.perform(get(url)
+                        .header("Authorization", "Bearer " + adminToken)
+                        .param("action", "AUDIT_NAME_PROBE"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.total").value(7))
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        Map<String, JsonNode> logs = new HashMap<>();
+        json.readTree(response).path("data").path("records").forEach(log -> logs.put(log.path("traceId").asText(), log));
+        assertThat(logs.get("probe-category").path("actorName").asText()).isEqualTo("历史维修账号");
+        assertThat(logs.get("probe-category").path("targetName").asText()).isEqualTo("已停用配件");
+        assertThat(logs.get("probe-account").path("targetName").asText()).isEqualTo("admin-audit-display");
+        assertThat(logs.get("probe-disabled").path("targetName").asText()).isEqualTo("历史维修账号");
+        assertThat(logs.get("probe-login-name").path("targetName").asText()).isEqualTo("reporter-audit");
+        assertThat(logs.get("probe-masked").path("actorName").asText()).isEqualTo("p***@example.test");
+        assertThat(logs.get("probe-masked").path("targetName").asText()).isEqualTo("p***@example.test");
+        assertThat(logs.get("probe-missing").path("actorName").isNull()).isTrue();
+        assertThat(logs.get("probe-missing").path("targetName").isNull()).isTrue();
+        assertThat(logs.get("probe-invalid").path("targetId").asText()).isEqualTo("901invalid");
+        assertThat(logs.get("probe-invalid").path("targetName").isNull()).isTrue();
+        assertThat(response).doesNotContain("passwordHash", "authVersion", "private@example.test",
+                PASSWORD, reporterToken, adminToken);
     }
 
     private void insertUser(long id, String username, long roleId) {

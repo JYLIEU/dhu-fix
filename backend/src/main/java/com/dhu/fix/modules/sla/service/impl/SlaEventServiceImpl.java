@@ -159,7 +159,7 @@ public class SlaEventServiceImpl implements SlaEventService, SlaAdminService {
     @Override
     public PageResult<SlaEventVO> listEvents(SlaEventQuery query, Actor actor) {
         RoleGuard.requireAdmin(actor);
-        SlaEventQuery safeQuery = query == null ? new SlaEventQuery(null, null, null, null, 1, 20) : query;
+        SlaEventQuery safeQuery = query == null ? new SlaEventQuery(null, null, null, null, 1, 20, null) : query;
         boolean allCampusAccess = RoleGuard.hasAny(actor, RoleCodes.SYS_ADMIN);
         List<Long> allowedCampuses = List.of();
         if (!allCampusAccess) {

@@ -14,6 +14,7 @@ import com.dhu.fix.modules.evaluation.service.AcceptanceService;
 import com.dhu.fix.modules.evaluation.spi.WorkOrderLifecycleGateway;
 import com.dhu.fix.modules.evaluation.vo.AcceptanceRecordVO;
 import com.dhu.fix.modules.evaluation.vo.QualityAttachmentVO;
+import com.dhu.fix.modules.evaluation.vo.QualityRepairRecordVO;
 import com.dhu.fix.modules.files.contracts.FileStorageService;
 import com.dhu.fix.modules.maintenance.contracts.MaintenanceQueryService;
 import com.dhu.fix.modules.maintenance.contracts.RepairRecordView;
@@ -31,6 +32,7 @@ import org.springframework.util.StringUtils;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.OptionalLong;
 
@@ -179,7 +181,7 @@ public class AcceptanceServiceImpl implements AcceptanceService {
     }
 
     @Override
-    public List<RepairRecordView> listRepairRecords(long orderId, Actor actor) {
+    public List<QualityRepairRecordVO> listRepairRecords(long orderId, Actor actor) {
         accessGuard.requireAccess(orderId, actor);
         MaintenanceQueryService maintenanceQuery = maintenanceQueryServiceProvider == null
                 ? null
@@ -187,7 +189,16 @@ public class AcceptanceServiceImpl implements AcceptanceService {
         if (maintenanceQuery == null) {
             throw new BusinessException(503, "M3 维修记录查询服务尚未接入");
         }
-        return maintenanceQuery.listRecords(orderId, actor);
+        List<RepairRecordView> records = maintenanceQuery.listRecords(orderId, actor);
+        List<Long> workerIds = records.stream().map(RepairRecordView::workerId).filter(id -> id > 0).distinct().toList();
+        Map<Long, RepairAcceptanceMapper.WorkerName> workerNames = workerIds.isEmpty()
+                ? Map.of()
+                : acceptanceMapper.selectWorkerNames(workerIds);
+        return records.stream().map(record -> {
+            RepairAcceptanceMapper.WorkerName worker = workerNames.get(record.workerId());
+            String displayName = worker == null ? null : worker.displayName();
+            return QualityRepairRecordVO.from(record, StringUtils.hasText(displayName) ? displayName.strip() : null);
+        }).toList();
     }
 
     @Override

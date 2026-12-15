@@ -22,6 +22,8 @@ export interface SlaRuleUpdatePayload {
 export interface SlaEventItem {
   id: number
   orderId: number
+  orderNo: string | null
+  orderTitle: string | null
   repairRound: number
   eventKey: string
   phaseVersion: number
@@ -37,11 +39,16 @@ export interface SlaEventItem {
 
 export interface SlaEventQueryParams {
   orderId?: number
+  keyword?: string
   eventType?: string
   status?: string
   campusId?: number
   page?: number
   size?: number
+}
+
+export interface SlaEventPage extends PageResult<SlaEventItem> {
+  schedulingEnabled: boolean
 }
 
 const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true'
@@ -114,32 +121,40 @@ export async function publishSlaRule(payload: SlaRuleUpdatePayload): Promise<Sla
 
 export async function listSlaEvents(
   params: SlaEventQueryParams = {}
-): Promise<PageResult<SlaEventItem>> {
+): Promise<SlaEventPage> {
   if (USE_MOCK) {
+    const example = {
+      id: 1,
+      orderId: 202,
+      orderNo: 'WX-202',
+      orderTitle: '教学楼照明故障',
+      repairRound: 3,
+      eventKey: '202:3:7:ACCEPT_TIMEOUT',
+      phaseVersion: 7,
+      eventType: 'ACCEPT_TIMEOUT',
+      status: 'ESCALATED',
+      retryCount: 0,
+      nextRetryAt: null,
+      lastError: null,
+      deadline: '2026-12-10T07:45:00Z',
+      detectedAt: '2026-12-10T08:00:00Z',
+      updatedAt: '2026-12-10T08:00:01Z'
+    } satisfies SlaEventItem
+    const keyword = params.keyword?.trim().toLowerCase() ?? ''
+    const matches = (params.orderId == null || example.orderId === params.orderId)
+      && (params.eventType == null || example.eventType === params.eventType)
+      && (params.status == null || example.status === params.status)
+      && (params.campusId == null || params.campusId === 1)
+      && (example.orderNo.toLowerCase().includes(keyword) || example.orderTitle.toLowerCase().includes(keyword))
     return {
-      records: [
-        {
-          id: 1,
-          orderId: 202,
-          repairRound: 3,
-          eventKey: '202:3:7:ACCEPT_TIMEOUT',
-          phaseVersion: 7,
-          eventType: 'ACCEPT_TIMEOUT',
-          status: 'ESCALATED',
-          retryCount: 0,
-          nextRetryAt: null,
-          lastError: null,
-          deadline: '2026-12-10T07:45:00Z',
-          detectedAt: '2026-12-10T08:00:00Z',
-          updatedAt: '2026-12-10T08:00:01Z'
-        }
-      ],
-      total: 1,
+      records: matches && (params.page ?? 1) === 1 ? [example] : [],
+      total: matches ? 1 : 0,
       page: params.page ?? 1,
-      size: params.size ?? 20
+      size: params.size ?? 20,
+      schedulingEnabled: false
     }
   }
-  return request<PageResult<SlaEventItem>>({
+  return request<SlaEventPage>({
     url: '/admin/sla-events',
     method: 'GET',
     errorMessageByStatus: { ...M4_ERROR_MESSAGES, 403: '您无权查看所选校区的超时预警' },

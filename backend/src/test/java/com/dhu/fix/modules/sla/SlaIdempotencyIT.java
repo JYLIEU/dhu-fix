@@ -27,6 +27,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -39,6 +40,9 @@ import java.util.concurrent.Future;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
  * EXP-M4-01 & EXP-M4-02：固定 Clock 扫描幂等、RETRY_WAIT 指数退避恢复、跨轮重派上限、并发接单竞态及规则版本隔离测试。
@@ -276,23 +280,46 @@ class SlaIdempotencyIT {
     }
 
     @Test
-    void shouldFilterSlaEventsByCampusForLogisticsAdmin() {
+    void shouldFilterSlaEventsByCampusForLogisticsAdmin() throws Exception {
         jdbc.update("INSERT INTO campus_location (id, parent_id, level, name) VALUES (1, NULL, 1, '松江校区')");
         jdbc.update("INSERT INTO campus_location (id, parent_id, level, name) VALUES (2, NULL, 1, '延安路校区')");
         jdbc.update("INSERT INTO repair_order (id, order_no, reporter_id, worker_id, category_id, location_id, campus_id, title, priority, status, version, repair_round) "
-                + "VALUES (701, 'WX-701', 2001, 101, 1, 1, 1, 'A', 'NORMAL', 'ASSIGNED', 1, 1)");
+                + "VALUES (701, 'WX-701', 2001, 101, 1, 1, 1, 'Lighting 100%', 'NORMAL', 'ASSIGNED', 1, 1)");
         jdbc.update("INSERT INTO repair_order (id, order_no, reporter_id, worker_id, category_id, location_id, campus_id, title, priority, status, version, repair_round) "
-                + "VALUES (702, 'WX-702', 2001, 101, 1, 2, 2, 'B', 'NORMAL', 'ASSIGNED', 1, 1)");
+                + "VALUES (702, 'WX-702', 2001, 101, 1, 2, 2, 'Lighting 100%', 'NORMAL', 'ASSIGNED', 1, 1)");
         insertReassignedEvent(701L, 1, 1L);
         insertReassignedEvent(702L, 1, 1L);
 
         identityStub.setActor(9001L, RoleCodes.LOGISTICS_ADMIN);
-        var campus1Page = slaAdminController.listEvents(new SlaEventQuery(null, null, null, null, 1, 20)).data();
+        var campus1Page = slaAdminController.listEvents(new SlaEventQuery(null, null, null, null, 1, 20, null)).data();
         assertThat(campus1Page.total()).isEqualTo(1L);
         assertThat(campus1Page.records().get(0).orderId()).isEqualTo(701L);
+        assertThat(campus1Page.schedulingEnabled()).isFalse();
+
+        insertReassignedEvent(701L, 2, 2L);
+        var mvc = MockMvcBuilders.standaloneSetup(slaAdminController).build();
+        for (String keyword : List.of("wx-701", "  Lighting 100%  ")) {
+            mvc.perform(get("/api/admin/sla-events").param("keyword", keyword)
+                            .param("eventType", "ACCEPT_TIMEOUT").param("status", "REASSIGNED")
+                            .param("campusId", "1").param("page", "2").param("size", "1"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.total").value(2))
+                    .andExpect(jsonPath("$.data.page").value(2))
+                    .andExpect(jsonPath("$.data.records.length()").value(1))
+                    .andExpect(jsonPath("$.data.records[0].repairRound").value(1))
+                    .andExpect(jsonPath("$.data.records[0].orderNo").value("WX-701"))
+                    .andExpect(jsonPath("$.data.records[0].orderTitle").value("Lighting 100%"))
+                    .andExpect(jsonPath("$.data.schedulingEnabled").value(false));
+        }
+        mvc.perform(get("/api/admin/sla-events").param("keyword", "wx-702"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.total").value(0));
+        mvc.perform(get("/api/admin/sla-events").param("keyword", "100_"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.total").value(0));
+        mvc.perform(get("/api/admin/sla-events").param("orderId", "701"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.total").value(2));
 
         // 越界请求校区 2 -> 403
-        assertThatThrownBy(() -> slaAdminController.listEvents(new SlaEventQuery(null, null, null, 2L, 1, 20)))
+        assertThatThrownBy(() -> slaAdminController.listEvents(new SlaEventQuery(null, null, null, 2L, 1, 20, null)))
                 .isInstanceOf(BusinessException.class)
                 .extracting("code").isEqualTo(403);
     }

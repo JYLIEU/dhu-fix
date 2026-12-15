@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { listSlaEvents, type SlaEventItem } from '@/api/sla'
 import {
@@ -11,25 +11,26 @@ import {
 } from '@/utils/m4Formatters'
 import { optionQueryValue, positiveQueryInteger } from '@/utils/m4Navigation'
 import CampusScopeSelect from './CampusScopeSelect.vue'
+import { useSlaEventFilters } from './useSlaEventFilters'
 
 const router = useRouter()
 const route = useRoute()
 const loading = ref(false)
 const loadError = ref<string | null>(null)
+const schedulingEnabled = ref<boolean | null>(null)
 const total = ref(0)
 const records = ref<SlaEventItem[]>([])
 const drawerVisible = ref(false)
 const activeEvent = ref<SlaEventItem | null>(null)
 let loadSeq = 0
 
-const query = reactive({
+const { filters, query, sourceCampusUnavailable, markUnavailableCampus, applyFilters, clearCampusScope } = useSlaEventFilters({
   orderId: positiveQueryInteger(route.query.orderId),
+  keyword: typeof route.query.keyword === 'string' ? route.query.keyword.slice(0, 255) : '',
   campusId: positiveQueryInteger(route.query.campusId),
   eventType: optionQueryValue(route.query.eventType, SLA_EVENT_TYPE_OPTIONS),
-  status: optionQueryValue(route.query.status, SLA_EVENT_STATUS_OPTIONS),
-  page: positiveQueryInteger(route.query.page) ?? 1,
-  size: 20
-})
+  status: optionQueryValue(route.query.status, SLA_EVENT_STATUS_OPTIONS)
+}, positiveQueryInteger(route.query.page) ?? 1)
 
 async function fetchEvents() {
   const seq = ++loadSeq
@@ -38,6 +39,7 @@ async function fetchEvents() {
   try {
     const res = await listSlaEvents({
       orderId: query.orderId,
+      keyword: query.keyword.trim() || undefined,
       campusId: query.campusId,
       eventType: query.eventType || undefined,
       status: query.status || undefined,
@@ -47,9 +49,12 @@ async function fetchEvents() {
     if (seq !== loadSeq) return
     records.value = res.records
     total.value = res.total
+    schedulingEnabled.value = res.schedulingEnabled ?? null
   } catch {
     if (seq !== loadSeq) return
     records.value = []
+    total.value = 0
+    schedulingEnabled.value = null
     loadError.value = '超时预警事件加载失败，请重试'
   } finally {
     if (seq === loadSeq) {
@@ -59,7 +64,23 @@ async function fetchEvents() {
 }
 
 function search() {
-  query.page = 1
+  applyFilters()
+  fetchEvents()
+}
+
+function searchWithoutSourceCampus() {
+  clearCampusScope()
+  fetchEvents()
+}
+
+function clearOrderScope() {
+  filters.orderId = undefined
+  search()
+}
+
+function goToPage(page: number) {
+  if (query.page === page) return
+  query.page = page
   fetchEvents()
 }
 
@@ -71,7 +92,12 @@ function openDetail(row: SlaEventItem) {
 function goToOrder(event: SlaEventItem) {
   const returnTo = router.resolve({
     name: 'sla-events',
-    query: { ...query, eventType: query.eventType || undefined, status: query.status || undefined }
+    query: {
+      ...query,
+      keyword: query.keyword.trim() || undefined,
+      eventType: query.eventType || undefined,
+      status: query.status || undefined
+    }
   }).fullPath
   router.push({ name: 'quality-workbench', query: { orderId: event.orderId, repairRound: event.repairRound, returnTo } })
 }
@@ -84,15 +110,26 @@ onMounted(fetchEvents)
     <template #header>
       <div class="header-row">
         <span>超时预警与处置</span>
+        <el-tag v-if="schedulingEnabled !== null" :type="schedulingEnabled ? 'success' : 'warning'" effect="plain">
+          {{ schedulingEnabled ? '自动调度已启用' : '自动调度已关闭' }}
+        </el-tag>
       </div>
     </template>
 
     <div class="filters">
-      <el-tooltip content="用于精确定位预警，填写工单的系统编号。" placement="top">
-        <el-input-number v-model="query.orderId" :min="1" :precision="0" placeholder="系统工单编号" controls-position="right" />
-      </el-tooltip>
-      <CampusScopeSelect v-model="query.campusId" />
-      <el-select v-model="query.eventType" placeholder="全部预警类型" clearable style="width: 170px">
+      <el-input
+        v-model="filters.keyword"
+        class="keyword-filter"
+        placeholder="搜索工单编号或标题"
+        aria-label="搜索工单编号或标题"
+        :maxlength="255"
+        clearable
+        @keyup.enter="search"
+      />
+      <el-tag v-if="filters.orderId" closable @close="clearOrderScope">已定位来源工单</el-tag>
+      <CampusScopeSelect v-model="filters.campusId" @unavailable="markUnavailableCampus" />
+      <el-tag v-if="sourceCampusUnavailable && !loadError" closable @close="searchWithoutSourceCampus">来源校区不可用</el-tag>
+      <el-select v-model="filters.eventType" placeholder="全部预警类型" clearable style="width: 170px">
         <el-option
           v-for="opt in SLA_EVENT_TYPE_OPTIONS"
           :key="opt.value"
@@ -100,7 +137,7 @@ onMounted(fetchEvents)
           :value="opt.value"
         />
       </el-select>
-      <el-select v-model="query.status" placeholder="全部处置状态" clearable style="width: 170px">
+      <el-select v-model="filters.status" placeholder="全部处置状态" clearable style="width: 170px">
         <el-option
           v-for="opt in SLA_EVENT_STATUS_OPTIONS"
           :key="opt.value"
@@ -114,12 +151,22 @@ onMounted(fetchEvents)
     <el-alert v-if="loadError" type="error" show-icon :closable="false" :title="loadError" style="margin-bottom: 16px">
       <template #default>
         <el-button type="primary" link @click="fetchEvents">重新加载</el-button>
+        <el-button v-if="sourceCampusUnavailable" type="primary" link @click="searchWithoutSourceCampus">
+          清除来源校区并查询
+        </el-button>
       </template>
     </el-alert>
-    <el-empty v-else-if="!loading && records.length === 0" description="暂无超时预警记录" />
+    <el-empty
+      v-else-if="!loading && records.length === 0"
+      :description="query.keyword.trim() || query.orderId || query.campusId || query.eventType || query.status
+        ? '暂无符合筛选条件的超时预警记录' : '暂无超时预警记录'"
+    />
     <el-table v-else v-loading="loading" :data="records" stripe>
-      <el-table-column label="工单编号" width="100">
-        <template #default="{ row }">#{{ row.orderId }}</template>
+      <el-table-column label="工单编号" min-width="165">
+        <template #default="{ row }">{{ row.orderNo || '编号不可用' }}</template>
+      </el-table-column>
+      <el-table-column label="工单标题" min-width="200">
+        <template #default="{ row }">{{ row.orderTitle || '标题不可用' }}</template>
       </el-table-column>
       <el-table-column label="维修轮次" width="90">
         <template #default="{ row }">第 {{ row.repairRound }} 轮</template>
@@ -152,20 +199,21 @@ onMounted(fetchEvents)
       </el-table-column>
     </el-table>
 
-    <div class="pager">
+    <div v-if="!loadError && total > 0" class="pager">
       <el-pagination
-        v-model:current-page="query.page"
-        v-model:page-size="query.size"
+        :current-page="query.page"
+        :page-size="query.size"
         layout="total, prev, pager, next"
         :total="total"
-        @current-change="fetchEvents"
+        @update:current-page="goToPage"
       />
     </div>
 
-    <el-drawer v-model="drawerVisible" title="超时预警详情" size="460px">
+    <el-drawer v-model="drawerVisible" title="超时预警详情" size="min(460px, 95vw)">
       <template v-if="activeEvent">
         <el-descriptions title="业务信息" :column="1" border>
-          <el-descriptions-item label="工单编号">#{{ activeEvent.orderId }}</el-descriptions-item>
+          <el-descriptions-item label="工单编号">{{ activeEvent.orderNo || '编号不可用' }}</el-descriptions-item>
+          <el-descriptions-item label="工单标题">{{ activeEvent.orderTitle || '标题不可用' }}</el-descriptions-item>
           <el-descriptions-item label="维修轮次">第 {{ activeEvent.repairRound }} 轮</el-descriptions-item>
           <el-descriptions-item label="预警类型">
             {{ formatSlaEventType(activeEvent.eventType).label }}
@@ -207,12 +255,17 @@ onMounted(fetchEvents)
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 8px;
 }
 .filters {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 12px;
   margin-bottom: 16px;
+}
+.keyword-filter {
+  width: min(100%, 260px);
 }
 .pager {
   margin-top: 16px;

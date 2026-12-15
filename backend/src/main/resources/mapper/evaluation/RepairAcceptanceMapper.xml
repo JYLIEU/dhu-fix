@@ -25,4 +25,16 @@
         WHERE order_id = #{orderId}
         ORDER BY repair_round ASC, id ASC
     </select>
+
+    <!-- 批量投影 M1 历史人员目录。入参来自已鉴权的维修记录，保留停用账号的姓名。 -->
+    <select id="selectWorkerNames"
+            resultType="com.dhu.fix.modules.evaluation.mapper.RepairAcceptanceMapper$WorkerName">
+        SELECT w.id AS worker_id, u.display_name
+        FROM worker_profile w
+        JOIN sys_user u ON u.id = w.user_id
+        WHERE w.id IN
+        <foreach collection="workerIds" item="workerId" open="(" separator="," close=")">
+            #{workerId}
+        </foreach>
+    </select>
 </mapper>
