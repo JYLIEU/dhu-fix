@@ -124,6 +124,31 @@
         </where>
     </select>
 
+    <!-- 同一维修轮次只记录首次有效接单及其前一次派单。版本号区分同一毫秒内的流转。 -->
+    <sql id="AcceptedPhaseDurations">
+        SELECT pair.order_id, pair.repair_round, pair.accept_at, pair.duration_sec
+        FROM (
+            SELECT
+                a.order_id,
+                a.repair_round,
+                a.occurred_at AS accept_at,
+                TIMESTAMPDIFF(SECOND, s.occurred_at, a.occurred_at) AS duration_sec,
+                ROW_NUMBER() OVER (
+                    PARTITION BY a.order_id, a.repair_round
+                    ORDER BY a.version, a.id, s.version DESC, s.id DESC
+                ) AS pair_number
+            FROM order_flow a
+            INNER JOIN order_flow s
+                ON s.order_id = a.order_id
+               AND s.repair_round = a.repair_round
+               AND s.version &lt; a.version
+               AND s.occurred_at &lt;= a.occurred_at
+            WHERE a.action = 'ACCEPT'
+              AND s.action IN ('ASSIGN', 'CLAIM')
+        ) pair
+        WHERE pair.pair_number = 1
+    </sql>
+
     <!-- 4. 平均接单耗时与接单阶段历史 SLA 达标（基于 order_phase_sla 不可变阶段快照，与耗时解耦） -->
     <select id="selectAcceptDurationAndSla" resultType="com.dhu.fix.modules.analytics.vo.PhaseDurationSlaRawVO">
         SELECT
@@ -135,19 +160,7 @@
                     ELSE 0
                 END), 0) AS compliant_phase_count
         FROM (
-            SELECT
-                f_assign.order_id,
-                f_assign.repair_round,
-                MIN(f_accept.occurred_at) AS accept_at,
-                TIMESTAMPDIFF(SECOND, MAX(f_assign.occurred_at), MIN(f_accept.occurred_at)) AS duration_sec
-            FROM order_flow f_assign
-            INNER JOIN order_flow f_accept
-                ON f_accept.order_id = f_assign.order_id
-               AND f_accept.repair_round = f_assign.repair_round
-               AND f_accept.action = 'ACCEPT'
-            WHERE f_assign.action IN ('ASSIGN', 'CLAIM')
-              AND f_accept.occurred_at &gt;= f_assign.occurred_at
-            GROUP BY f_assign.order_id, f_assign.repair_round
+            <include refid="AcceptedPhaseDurations"/>
         ) accept_phase
         INNER JOIN repair_order o ON o.id = accept_phase.order_id
         LEFT JOIN (
@@ -277,18 +290,7 @@
                 rr_acc.worker_id,
                 ROUND(AVG(ap.duration_sec) / 60.0, 2) AS avg_accept_minutes
             FROM (
-                SELECT
-                    f_assign.order_id,
-                    f_assign.repair_round,
-                    TIMESTAMPDIFF(SECOND, MAX(f_assign.occurred_at), MIN(f_accept.occurred_at)) AS duration_sec
-                FROM order_flow f_assign
-                INNER JOIN order_flow f_accept
-                    ON f_accept.order_id = f_assign.order_id
-                   AND f_accept.repair_round = f_assign.repair_round
-                   AND f_accept.action = 'ACCEPT'
-                WHERE f_assign.action IN ('ASSIGN', 'CLAIM')
-                  AND f_accept.occurred_at &gt;= f_assign.occurred_at
-                GROUP BY f_assign.order_id, f_assign.repair_round
+                <include refid="AcceptedPhaseDurations"/>
             ) ap
             INNER JOIN repair_record rr_acc ON rr_acc.order_id = ap.order_id AND rr_acc.repair_round = ap.repair_round
             INNER JOIN repair_order o ON o.id = ap.order_id

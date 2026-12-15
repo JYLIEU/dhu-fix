@@ -5,7 +5,10 @@ import type { NotificationItem } from '@/api/notification'
 import { installAuthGuard } from '@/router/authGuard'
 import m4Routes from '@/router/modules/m4-quality'
 import { useAuthStore } from '@/stores/auth'
-import { businessReturnPath, notificationOrderLocation, positiveQueryInteger, qualityReturnPath } from '../m4Navigation'
+import { businessReturnPath, notificationOrderLocation, positiveQueryInteger, qualityReturnPath, resolveNotificationOrder } from '../m4Navigation'
+
+const { checkNotificationOrderAccess } = vi.hoisted(() => ({ checkNotificationOrderAccess: vi.fn() }))
+vi.mock('@/api/notification', () => ({ checkNotificationOrderAccess }))
 
 vi.mock('element-plus', async (importOriginal) => ({
   ...await importOriginal<typeof import('element-plus')>(),
@@ -120,5 +123,33 @@ describe('M4 业务关联导航', () => {
     })
     expect(notificationOrderLocation({ ...item, content: '工单 #30 第 1 轮验收未通过' }, '/notifications').query?.repairRound)
       .toBeUndefined()
+  })
+
+  it.each([403, 404])('当前工单返回 %i 时只保留原返修消息快照', async (status) => {
+    const item: NotificationItem = {
+      id: 21, receiverId: 5, orderId: 31, eventKey: 'order:31:v5:REQUEST_REWORK', type: 'ORDER_PROGRESS',
+      content: '工单 #31 第 1 轮验收未通过', read: true, readAt: null, createdAt: '2026-12-10T08:00:00Z'
+    }
+    checkNotificationOrderAccess.mockRejectedValueOnce({ response: { status } })
+    await expect(resolveNotificationOrder(item, '/notifications?page=2')).resolves.toEqual({
+      history: { orderId: 31, repairRound: 1, content: item.content, createdAt: item.createdAt }
+    })
+    expect(checkNotificationOrderAccess).toHaveBeenLastCalledWith(31)
+  })
+
+  it('有权访问时保留跳转，其他错误保持现有异常语义，普通通知无需预检', async () => {
+    const item: NotificationItem = {
+      id: 21, receiverId: 5, orderId: 31, eventKey: 'order:31:v5:REQUEST_REWORK', type: 'ORDER_PROGRESS',
+      content: '工单 #31 第 1 轮验收未通过', read: true, readAt: null, createdAt: ''
+    }
+    const returnTo = '/notifications?page=2'
+    checkNotificationOrderAccess.mockClear().mockResolvedValueOnce(undefined)
+    await expect(resolveNotificationOrder(item, returnTo)).resolves.toEqual({ location: notificationOrderLocation(item, returnTo) })
+    const failure = { response: { status: 503 } }
+    checkNotificationOrderAccess.mockRejectedValueOnce(failure)
+    await expect(resolveNotificationOrder(item, returnTo)).rejects.toBe(failure)
+    const unrelated = { ...item, eventKey: 'order:32:v5:REQUEST_REWORK' }
+    await expect(resolveNotificationOrder(unrelated, returnTo)).resolves.toEqual({ location: notificationOrderLocation(unrelated, returnTo) })
+    expect(checkNotificationOrderAccess).toHaveBeenCalledTimes(2)
   })
 })

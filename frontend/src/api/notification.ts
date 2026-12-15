@@ -29,6 +29,19 @@ export interface NotificationListParams {
 
 const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true'
 
+export async function checkNotificationOrderAccess(orderId: number): Promise<void> {
+  if (USE_MOCK) return
+  await request<unknown>({
+    url: `/orders/${orderId}`,
+    method: 'GET',
+    errorMessageByStatus: {
+      ...M4_ERROR_MESSAGES,
+      403: '当前工单已无法访问，可查看原返修通知',
+      404: '当前工单已无法访问，可查看原返修通知'
+    }
+  })
+}
+
 export async function listNotifications(
   params: NotificationListParams = {}
 ): Promise<PageResult<NotificationItem>> {

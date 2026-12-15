@@ -5,11 +5,13 @@ import { ElMessage } from 'element-plus'
 import { getUnreadCount, listNotifications, markNotificationRead, type NotificationItem } from '@/api/notification'
 import { useAuthStore } from '@/stores/auth'
 import { emitNotificationSync, onNotificationSync } from '@/utils/m4NotificationSync'
-import { notificationOrderLocation } from '@/utils/m4Navigation'
+import ReworkNotificationDialog from './ReworkNotificationDialog.vue'
+import { useNotificationOrder } from './useNotificationOrder'
 import { formatNotificationContent, formatNotificationType, formatShanghaiTime } from '@/utils/m4Formatters'
 
 const router = useRouter()
 const authStore = useAuthStore()
+const { history, openNotificationOrder, clearNotificationOrder, returnToNotifications } = useNotificationOrder()
 const unreadCount = ref(0)
 const recentItems = ref<NotificationItem[]>([])
 const loadError = ref<string | null>(null)
@@ -37,30 +39,36 @@ async function loadRecent() {
     recentItems.value = []
     return
   }
+  const session = authStore.sessionVersion
   loadError.value = null
   try {
     const page = await listNotifications({ page: 1, size: 5 })
+    if (session !== authStore.sessionVersion) return
     recentItems.value = page.records
   } catch {
+    if (session !== authStore.sessionVersion) return
     recentItems.value = []
     loadError.value = '消息列表加载失败，请重试'
   }
 }
 
 async function handleItemClick(item: NotificationItem) {
-  if (!item.read) {
-    try {
-      const updated = await markNotificationRead(item.id)
-      item.read = updated.read
-      item.readAt = updated.readAt
-      if (unreadCount.value > 0) unreadCount.value -= 1
-      emitNotificationSync()
-    } catch {
-      ElMessage.error('标记已读失败，请稍后重试')
-      return
+  await openNotificationOrder(item, '/notifications', async () => {
+    if (!item.read) {
+      const session = authStore.sessionVersion
+      try {
+        const updated = await markNotificationRead(item.id)
+        if (session !== authStore.sessionVersion) return
+        item.read = updated.read
+        item.readAt = updated.readAt
+        if (unreadCount.value > 0) unreadCount.value -= 1
+        emitNotificationSync()
+      } catch (error) {
+        if (session === authStore.sessionVersion) ElMessage.error('标记已读失败，请稍后重试')
+        throw error
+      }
     }
-  }
-  router.push(notificationOrderLocation(item, '/notifications'))
+  })
 }
 
 function startPolling() {
@@ -90,13 +98,13 @@ watch(
   () => [authStore.isAuthenticated, authStore.sessionVersion],
   ([authed]) => {
     requestSeq++
+    recentItems.value = []
     if (authed) {
       fetchUnreadCount()
       startPolling()
     } else {
       stopPolling()
       unreadCount.value = 0
-      recentItems.value = []
       loadError.value = null
     }
   }
@@ -164,6 +172,12 @@ onBeforeUnmount(() => {
       </div>
     </div>
   </el-popover>
+  <ReworkNotificationDialog
+    v-if="history"
+    :history="history"
+    @close="clearNotificationOrder"
+    @return-to-notifications="returnToNotifications"
+  />
 </template>
 
 <style scoped>

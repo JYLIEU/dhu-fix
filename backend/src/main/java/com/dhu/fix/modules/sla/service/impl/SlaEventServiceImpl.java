@@ -122,7 +122,7 @@ public class SlaEventServiceImpl implements SlaEventService, SlaAdminService {
             SlaOrderCandidate order = orderOpt.get();
             campusId = order.campusId();
             if (SlaEventType.ACCEPT_TIMEOUT.name().equals(event.getEventType())) {
-                handleAcceptTimeoutExecution(event, campusId, safeNow);
+                handleAcceptTimeoutExecution(event, order, safeNow);
             } else {
                 handleNotificationOnlyEvent(event, order, campusId, safeNow);
             }
@@ -268,7 +268,7 @@ public class SlaEventServiceImpl implements SlaEventService, SlaAdminService {
         }
     }
 
-    private void handleAcceptTimeoutExecution(SlaEvent event, long campusId, Instant now) {
+    private void handleAcceptTimeoutExecution(SlaEvent event, SlaOrderCandidate order, Instant now) {
         SlaDispatchGateway dispatchGateway = dispatchGatewayProvider.getIfAvailable();
         if (dispatchGateway == null) {
             throw new BusinessException(503, "M2 超时重派服务尚未接入");
@@ -277,45 +277,34 @@ public class SlaEventServiceImpl implements SlaEventService, SlaAdminService {
                 event.getOrderId(), event.getPhaseVersion(), event.getEventKey(), SYSTEM_ACTOR);
 
         if (result.assigned()) {
-            slaEventMapper.markTerminal(event.getId(), SlaEventStatus.REASSIGNED.name(), now);
-            if (result.workerId() != null) {
+            // 重试复用原调度命令。若接单等动作已推进工单，无需再催原接收人接单。
+            if (result.orderVersion() == null || order.version() <= result.orderVersion()) {
                 IdentityDirectoryGateway directory = directoryGatewayProvider.getIfAvailable();
-                if (directory != null) {
-                    try {
-                        OptionalLong workerUserId = directory.findUserIdByWorkerId(result.workerId());
-                        workerUserId.ifPresent(uid -> notificationService.publish(new NotificationCommand(
-                                "sla:reassigned:" + event.getEventKey(),
-                                uid,
-                                event.getOrderId(),
-                                "SLA_ALERT",
-                                "工单 #" + event.getOrderId() + " 因前序接单超时已自动改派给您，请及时接单。"
-                        )));
-                    } catch (Exception ex) {
-                        log.warn("Reassigned orderId={} succeeded, but failed to notify workerId={}",
-                                event.getOrderId(), result.workerId(), ex);
-                    }
+                OptionalLong workerUserId = directory == null || result.workerId() == null
+                        ? OptionalLong.empty() : directory.findUserIdByWorkerId(result.workerId());
+                if (workerUserId.isEmpty()) {
+                    throw new BusinessException(503, "未解析到有效的超时重派接收人");
                 }
+                notificationService.publish(new NotificationCommand(
+                        "sla:reassigned:" + event.getEventKey(),
+                        workerUserId.getAsLong(),
+                        event.getOrderId(),
+                        "SLA_ALERT",
+                        "工单 #" + event.getOrderId() + " 因前序接单超时已自动改派给您，请及时接单。"
+                ));
             }
+            slaEventMapper.markTerminal(event.getId(), SlaEventStatus.REASSIGNED.name(), now);
         } else if ("MAX_RETRY_EXCEEDED".equals(result.outcome())) {
+            notifyLogisticsAdmins(order.campusId(), event.getOrderId(),
+                    "sla:escalate:" + event.getEventKey(),
+                    "工单 #" + event.getOrderId() + " 已达重派上限，请人工介入调度。");
             slaEventMapper.markTerminal(event.getId(), SlaEventStatus.ESCALATED.name(), now);
-            try {
-                notifyLogisticsAdmins(campusId, event.getOrderId(),
-                        "sla:escalate:" + event.getEventKey(),
-                        "工单 #" + event.getOrderId() + " 已达重派上限，请人工介入调度。");
-            } catch (Exception ex) {
-                log.warn("OrderId={} escalated, but failed to notify admins", event.getOrderId(), ex);
-            }
         } else if ("CONFLICT".equals(result.outcome()) || "ALREADY_ACCEPTED".equals(result.outcome())) {
             slaEventMapper.markTerminal(event.getId(), SlaEventStatus.SKIPPED_CONFLICT.name(), now);
         } else if ("NO_CANDIDATE".equals(result.outcome())) {
-            int delivered = 0;
-            try {
-                delivered = notifyLogisticsAdmins(campusId, event.getOrderId(),
-                        "sla:no_candidate:" + event.getEventKey(),
-                        "工单 #" + event.getOrderId() + " 接单超时且自动重派未匹配到候选人，请人工处理。");
-            } catch (Exception ex) {
-                log.warn("No candidate for orderId={}, failed to notify admins", event.getOrderId(), ex);
-            }
+            int delivered = notifyLogisticsAdmins(order.campusId(), event.getOrderId(),
+                    "sla:no_candidate:" + event.getEventKey(),
+                    "工单 #" + event.getOrderId() + " 接单超时且自动重派未匹配到候选人，请人工处理。");
             slaEventMapper.markTerminal(event.getId(),
                     delivered > 0 ? SlaEventStatus.NOTIFIED.name() : SlaEventStatus.ESCALATED.name(),
                     now);
