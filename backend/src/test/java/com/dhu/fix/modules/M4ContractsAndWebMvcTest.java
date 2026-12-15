@@ -28,7 +28,7 @@ import com.dhu.fix.modules.evaluation.spi.WorkOrderLifecycleGateway;
 import com.dhu.fix.modules.evaluation.vo.QualityAttachmentVO;
 import com.dhu.fix.modules.files.contracts.FileStorageService;
 import com.dhu.fix.modules.maintenance.contracts.MaintenanceQueryService;
-import com.dhu.fix.modules.maintenance.contracts.RepairRecordView;
+import com.dhu.fix.modules.evaluation.vo.QualityRepairRecordVO;
 import com.dhu.fix.modules.notification.contracts.NotificationCommand;
 import com.dhu.fix.modules.notification.contracts.NotificationService;
 import com.dhu.fix.modules.notification.controller.NotificationController;
@@ -372,8 +372,8 @@ class M4ContractsAndWebMvcTest {
     @SuppressWarnings("unchecked")
     void qualityContextEndpointsAndAttachmentAuthorizationShouldPreserveHonestStatus() throws Exception {
         when(acceptanceService.listRepairRecords(eq(15L), any())).thenReturn(List.of(
-                new RepairRecordView(100L, 1, 1001L, "PROCESSING", "漏水", "更换垫片",
-                        Instant.parse("2026-12-10T06:00:00Z"), Instant.parse("2026-12-10T07:00:00Z"))
+                new QualityRepairRecordVO(100L, 1, 1001L, "COMPLETED", "漏水", "更换垫片",
+                        Instant.parse("2026-12-10T06:00:00Z"), Instant.parse("2026-12-10T07:00:00Z"), "维修员甲")
         ));
         when(acceptanceService.listOrderAttachments(eq(15L), any())).thenReturn(List.of(
                 new QualityAttachmentVO(1L, 15L, 501L, 1, "REPAIR_BEFORE",
@@ -385,7 +385,9 @@ class M4ContractsAndWebMvcTest {
         mockMvc.perform(get("/api/orders/15/repair-records"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[0].repairRound").value(1))
-                .andExpect(jsonPath("$.data[0].workerId").value(1001));
+                .andExpect(jsonPath("$.data[0].workerId").value(1001))
+                .andExpect(jsonPath("$.data[0].workerName").value("维修员甲"))
+                .andExpect(jsonPath("$.data[0].progress").value("COMPLETED"));
 
         mockMvc.perform(get("/api/orders/15/quality-attachments"))
                 .andExpect(status().isOk())

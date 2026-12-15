@@ -3,7 +3,14 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { listSlaRules, publishSlaRule, type SlaRuleItem } from '@/api/sla'
 import { useAuthStore } from '@/stores/auth'
-import { formatRuleDuration, formatShanghaiTime, formatSlaPriority, isSysAdmin } from '@/utils/m4Formatters'
+import {
+  formatRuleDuration,
+  formatShanghaiTime,
+  formatSlaPriority,
+  isSysAdmin,
+  MAX_SLA_RULE_MINUTES,
+  parseSlaRuleMinutes
+} from '@/utils/m4Formatters'
 
 const authStore = useAuthStore()
 const canEditRules = computed(() => isSysAdmin(authStore.currentUser?.roles ?? []))
@@ -18,17 +25,16 @@ let loadSeq = 0
 
 const form = reactive({
   priority: 'URGENT' as 'URGENT' | 'HIGH' | 'NORMAL',
-  acceptMinutes: 15,
-  repairMinutes: 120
+  acceptMinutes: '',
+  repairMinutes: ''
 })
 
 const priorityLabel = computed(() => formatSlaPriority(form.priority).label)
 
-const MAX_MINUTES = 2_147_483_647
-function validMinutes(value: unknown): value is number {
-  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= MAX_MINUTES
-}
-const canPublish = computed(() => validMinutes(form.acceptMinutes) && validMinutes(form.repairMinutes))
+const invalidMinutesMessage = `请输入 1 至 ${MAX_SLA_RULE_MINUTES.toLocaleString('zh-CN')} 分钟的整数`
+const acceptMinutes = computed(() => parseSlaRuleMinutes(form.acceptMinutes))
+const repairMinutes = computed(() => parseSlaRuleMinutes(form.repairMinutes))
+const canPublish = computed(() => acceptMinutes.value !== undefined && repairMinutes.value !== undefined)
 
 async function fetchRules() {
   const seq = ++loadSeq
@@ -52,29 +58,27 @@ async function fetchRules() {
 function openPublish(row: SlaRuleItem) {
   if (!canEditRules.value) return
   form.priority = row.priority
-  form.acceptMinutes = row.acceptMinutes
-  form.repairMinutes = row.repairMinutes
+  form.acceptMinutes = String(row.acceptMinutes)
+  form.repairMinutes = String(row.repairMinutes)
   dialogVisible.value = true
 }
 
 async function handlePublish() {
-  const { priority, acceptMinutes, repairMinutes } = form
-  if (!canEditRules.value || submitting.value || !validMinutes(acceptMinutes) || !validMinutes(repairMinutes)) return
+  const accept = acceptMinutes.value
+  const repair = repairMinutes.value
+  if (!canEditRules.value || submitting.value || accept === undefined || repair === undefined) return
+  const priority = form.priority
+  submitting.value = true
   try {
     await ElMessageBox.confirm(
-      `发布后，工单下一次进入接单或维修阶段时采用「${priorityLabel.value}」新标准。确认发布？`,
+      `接单时限为 ${formatRuleDuration(accept)}，维修时限为 ${formatRuleDuration(repair)}。工单下一次进入接单或维修阶段时采用「${priorityLabel.value}」新标准。确认发布？`,
       '确认调整服务时限标准',
       { type: 'warning' }
     )
-  } catch {
-    return
-  }
-  submitting.value = true
-  try {
     const next = await publishSlaRule({
       priority,
-      acceptMinutes,
-      repairMinutes
+      acceptMinutes: accept,
+      repairMinutes: repair
     })
     ElMessage.success(`已发布「${formatSlaPriority(next.priority).label}」第 ${next.version} 版标准`)
     dialogVisible.value = false
@@ -160,18 +164,25 @@ onMounted(fetchRules)
       </el-table-column>
     </el-table>
 
-    <el-dialog v-model="dialogVisible" :title="`调整「${priorityLabel}」工单服务时限标准`" width="460px">
+    <el-dialog
+      v-model="dialogVisible"
+      :title="`调整「${priorityLabel}」工单服务时限标准`"
+      :close-on-click-modal="!submitting"
+      :close-on-press-escape="!submitting"
+      :show-close="!submitting"
+      width="min(460px, 92vw)"
+    >
       <el-form label-width="130px">
-        <el-form-item label="接单时限（分钟）">
+        <el-form-item label="接单时限（分钟）" :error="acceptMinutes === undefined ? invalidMinutesMessage : undefined">
           <div class="input-with-hint">
-            <el-input-number v-model="form.acceptMinutes" :min="1" :max="MAX_MINUTES" :precision="0" />
-            <span class="duration-preview">{{ validMinutes(form.acceptMinutes) ? formatRuleDuration(form.acceptMinutes) : '请输入至少 1 分钟的整数' }}</span>
+            <el-input v-model="form.acceptMinutes" inputmode="numeric" :disabled="submitting" />
+            <span v-if="acceptMinutes !== undefined" class="duration-preview">{{ formatRuleDuration(acceptMinutes) }}</span>
           </div>
         </el-form-item>
-        <el-form-item label="维修时限（分钟）">
+        <el-form-item label="维修时限（分钟）" :error="repairMinutes === undefined ? invalidMinutesMessage : undefined">
           <div class="input-with-hint">
-            <el-input-number v-model="form.repairMinutes" :min="1" :max="MAX_MINUTES" :precision="0" />
-            <span class="duration-preview">{{ validMinutes(form.repairMinutes) ? formatRuleDuration(form.repairMinutes) : '请输入至少 1 分钟的整数' }}</span>
+            <el-input v-model="form.repairMinutes" inputmode="numeric" :disabled="submitting" />
+            <span v-if="repairMinutes !== undefined" class="duration-preview">{{ formatRuleDuration(repairMinutes) }}</span>
           </div>
         </el-form-item>
       </el-form>
@@ -203,8 +214,9 @@ onMounted(fetchRules)
 }
 .input-with-hint {
   display: flex;
-  align-items: center;
-  gap: 10px;
+  width: 100%;
+  flex-direction: column;
+  align-items: start;
 }
 .duration-preview {
   font-size: 12px;

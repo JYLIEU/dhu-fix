@@ -5,9 +5,11 @@ import type { PageResult } from './notification'
 export interface OperationLogItem {
   id: number
   actorUserId: number | null
+  actorName?: string | null
   action: string
   targetType: string
   targetId: string | null
+  targetName?: string | null
   outcome: 'SUCCESS' | 'FAILED' | 'ROLLED_BACK' | string
   durationMs: number
   traceId: string
@@ -82,9 +84,11 @@ export async function listOperationLogs(
         {
           id: 1,
           actorUserId: 2001,
+          actorName: '报修用户',
           action: 'ORDER_INSPECTION',
           targetType: 'REPAIR_ORDER',
           targetId: '1024',
+          targetName: 'WX20261210001024',
           outcome: 'SUCCESS',
           durationMs: 42,
           traceId: '4f8d92c1e6a34b21',

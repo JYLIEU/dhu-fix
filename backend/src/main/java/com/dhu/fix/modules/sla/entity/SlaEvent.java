@@ -17,6 +17,8 @@ public class SlaEvent {
     private Instant detectedAt;
     private Instant createdAt;
     private Instant updatedAt;
+    private String orderNo;
+    private String orderTitle;
 
     public Long getId() {
         return id;
@@ -128,5 +130,21 @@ public class SlaEvent {
 
     public void setUpdatedAt(Instant updatedAt) {
         this.updatedAt = updatedAt;
+    }
+
+    public String getOrderNo() {
+        return orderNo;
+    }
+
+    public void setOrderNo(String orderNo) {
+        this.orderNo = orderNo;
+    }
+
+    public String getOrderTitle() {
+        return orderTitle;
+    }
+
+    public void setOrderTitle(String orderTitle) {
+        this.orderTitle = orderTitle;
     }
 }

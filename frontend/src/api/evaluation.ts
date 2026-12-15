@@ -4,6 +4,10 @@ import type { RepairRecordView } from './maintenance'
 
 export type { RepairRecordView }
 
+export interface QualityRepairRecordView extends RepairRecordView {
+  workerName?: string | null
+}
+
 export interface QualityAttachment {
   id: number
   orderId: number
@@ -136,14 +140,15 @@ export async function getEvaluation(orderId: number): Promise<EvaluationRecord |
   })
 }
 
-export async function listOrderRepairRecords(orderId: number): Promise<RepairRecordView[]> {
+export async function listOrderRepairRecords(orderId: number): Promise<QualityRepairRecordView[]> {
   if (USE_MOCK) {
     return [
       {
         recordId: 1,
         repairRound: 1,
         workerId: 101,
-        progress: 'PROCESSING',
+        workerName: '演示维修人员',
+        progress: 'COMPLETED',
         diagnosis: '水龙头阀芯磨损',
         measures: '更换密封垫并试压',
         startedAt: '2026-12-01T01:00:00Z',
@@ -151,7 +156,7 @@ export async function listOrderRepairRecords(orderId: number): Promise<RepairRec
       }
     ]
   }
-  return request<RepairRecordView[]>({
+  return request<QualityRepairRecordView[]>({
     url: `/orders/${orderId}/repair-records`,
     method: 'GET',
     errorMessageByStatus: M4_ERROR_MESSAGES

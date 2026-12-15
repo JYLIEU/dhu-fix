@@ -14,7 +14,7 @@ import {
   type AcceptanceRecord,
   type EvaluationRecord,
   type QualityAttachment,
-  type RepairRecordView
+  type QualityRepairRecordView
 } from '@/api/evaluation'
 import { getUrgeAvailability, urgeOrder } from '@/api/notification'
 import { useQualityAttachments } from '@/composables/useQualityAttachments'
@@ -61,7 +61,7 @@ const evalVisible = ref(false)
 const acceptances = ref<AcceptanceRecord[]>([])
 const acceptancesError = ref<string | null>(null)
 const acceptancesLoaded = ref(false)
-const repairRecords = ref<RepairRecordView[]>([])
+const repairRecords = ref<QualityRepairRecordView[]>([])
 const repairRecordsError = ref<string | null>(null)
 const attachments = ref<QualityAttachment[]>([])
 const attachmentsError = ref<string | null>(null)
@@ -128,24 +128,23 @@ const ATTACHMENT_TYPE_LABELS: Record<string, string> = {
 }
 
 const groupedRounds = computed(() => {
-  const roundNums = new Set<number>()
-  for (const rec of repairRecords.value) {
-    roundNums.add(rec.repairRound)
-  }
+  const recordsByRound = new Map(repairRecords.value.map((record) => [record.repairRound, record]))
+  const acceptancesByRound = new Map(acceptances.value.map((record) => [record.repairRound, record]))
+  const attachmentsByRound = new Map<number, QualityAttachment[]>()
   for (const att of attachments.value) {
-    roundNums.add(att.repairRound)
+    const roundAttachments = attachmentsByRound.get(att.repairRound) ?? []
+    roundAttachments.push(att)
+    attachmentsByRound.set(att.repairRound, roundAttachments)
   }
+  const roundNums = new Set([...recordsByRound.keys(), ...acceptancesByRound.keys(), ...attachmentsByRound.keys()])
   return Array.from(roundNums)
     .sort((a, b) => a - b)
-    .map((round) => {
-      const record = repairRecords.value.find((r) => r.repairRound === round) ?? null
-      const roundAttachments = attachments.value.filter((a) => a.repairRound === round)
-      return {
-        round,
-        record,
-        attachments: roundAttachments
-      }
-    })
+    .map((round) => ({
+      round,
+      record: recordsByRound.get(round),
+      acceptance: acceptancesByRound.get(round),
+      attachments: attachmentsByRound.get(round) ?? []
+    }))
 })
 
 const roleGuidance = computed(() => {
@@ -415,7 +414,7 @@ watch(() => [props.orderId, props.status, props.version, props.repairRound, prop
         </el-alert>
 
         <el-empty
-          v-if="!repairRecordsError && groupedRounds.length === 0"
+          v-if="!repairRecordsError && !attachmentsError && !acceptancesError && groupedRounds.length === 0"
           description="暂无维修过程记录与现场附件"
           :image-size="64"
         />
@@ -427,15 +426,27 @@ watch(() => [props.orderId, props.status, props.version, props.repairRound, prop
               <el-tag v-if="item.record" size="small" effect="plain">
                 {{ PROGRESS_LABELS[item.record.progress] ?? '维修进度待确认' }}
               </el-tag>
+              <el-tag v-else size="small" type="info" effect="plain">
+                {{ repairRecordsError ? '维修状态暂不可用' : '暂无维修记录' }}
+              </el-tag>
+              <el-tag v-if="item.acceptance" size="small" :type="item.acceptance.passed ? 'success' : 'danger'">
+                {{ item.acceptance.passed ? '验收通过' : '验收不通过，已申请返修' }}
+              </el-tag>
+              <el-tag v-else size="small" type="info" effect="plain">
+                {{ acceptancesError ? '验收结果暂不可用' : '暂无验收记录' }}
+              </el-tag>
             </div>
 
+            <p v-if="item.acceptance && !item.acceptance.passed" class="round-rework-reason">
+              返修原因：{{ item.acceptance.reason?.trim() || '未填写返修原因' }}
+            </p>
             <el-descriptions v-if="item.record" :column="2" size="small" border style="margin-bottom: 10px">
-              <el-descriptions-item label="维修人员档案">
-                {{ item.record.workerId }}
+              <el-descriptions-item label="维修人员">
+                {{ item.record.workerName?.trim() || '维修人员姓名不可用' }}
               </el-descriptions-item>
               <el-descriptions-item label="维修时段">
                 {{ formatShanghaiTime(item.record.startedAt) }} ~
-                {{ item.record.finishedAt ? formatShanghaiTime(item.record.finishedAt) : '进行中' }}
+                {{ item.record.finishedAt ? formatShanghaiTime(item.record.finishedAt) : '未登记完工时间' }}
               </el-descriptions-item>
               <el-descriptions-item label="故障诊断">
                 {{ item.record.diagnosis || '未填写诊断说明' }}
@@ -610,9 +621,14 @@ watch(() => [props.orderId, props.status, props.version, props.repairRound, prop
 }
 .round-block-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   margin-bottom: 10px;
+}
+.round-rework-reason {
+  margin: 0 0 10px;
+  overflow-wrap: anywhere;
 }
 .attachment-grid {
   display: flex;

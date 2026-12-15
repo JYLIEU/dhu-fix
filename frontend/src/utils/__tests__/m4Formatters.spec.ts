@@ -23,10 +23,20 @@ import {
   formatUserRole,
   getDefaultShanghaiDateRange,
   isAdmin,
-  isSysAdmin
+  isSysAdmin,
+  parseSlaRuleMinutes
 } from '../m4Formatters'
 
 describe('m4Formatters', () => {
+  it('validates unmodified SLA input before preview or publishing', () => {
+    for (const invalid of ['', ' ', '-1', '0', '1.5', '1.0', '1e2', ' 1', '1\n', '2147483648']) {
+      expect(parseSlaRuleMinutes(invalid)).toBeUndefined()
+    }
+    expect(parseSlaRuleMinutes('1')).toBe(1)
+    expect(parseSlaRuleMinutes('2147483647')).toBe(2147483647)
+    expect(formatRuleDuration(parseSlaRuleMinutes('61'))).toBe('61 分钟（约 1 小时）')
+  })
+
   it('converts UTC ISO string to Asia/Shanghai time and computes Shanghai date ranges', () => {
     expect(formatShanghaiTime('2026-12-10T00:30:00Z')).toBe('2026-12-10 08:30:00')
     expect(formatShanghaiTime(null)).toBe('--')
@@ -100,6 +110,8 @@ describe('m4Formatters', () => {
     expect(shanghaiPickerTimeToUtc('2026-12-07T00:00:00')).toBe('2026-12-06T16:00:00.000Z')
 
     expect(formatAuditTarget('REPAIR_ORDER', '1024')).toBe('报修工单 #1024')
+    expect(formatAuditTarget('REPAIR_ORDER', '1024', 'WX-098')).toBe('报修工单（WX-098）')
+    expect(formatAuditTarget('SYS_USER', '42', '  ')).toBe('系统账号 #42')
     expect(formatAuditTarget('SLA_RULE', 'URGENT')).toBe('服务时限标准（紧急）')
     expect(formatAuditTarget('UNKNOWN_TYPE', null)).toBe('业务对象')
 

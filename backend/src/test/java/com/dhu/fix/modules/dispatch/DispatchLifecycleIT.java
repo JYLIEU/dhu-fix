@@ -197,6 +197,9 @@ class DispatchLifecycleIT {
         assertEquals(targetWorkerId, jdbc.queryForObject(
                 "SELECT worker_id FROM repair_order WHERE id = ?", Long.class, orderId));
         assertEquals(2, roundOf(orderId), "转派必须递增维修轮次，新维修人员在新轮次施工");
+        assertEquals(workerId, jdbc.queryForObject(
+                "SELECT worker_id FROM repair_record WHERE order_id = ? AND repair_round = 1", Long.class, orderId),
+                "原维修人员第 1 轮记录原样保留为历史");
         assertEquals(0, activeCount(workerId));
         assertEquals(1, activeCount(targetWorkerId));
         // 原维修人员的施工记录按旧轮次原样保留为历史，归属不变
