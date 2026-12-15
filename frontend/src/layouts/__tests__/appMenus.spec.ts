@@ -11,22 +11,14 @@ describe('统一外壳菜单按角色聚合过滤', () => {
     expect(pathsOf([])).toEqual(['/m1', '/account/profile', '/account/security'])
   })
 
-<<<<<<< HEAD
-  it('WORKER 看到维修任务与物料库存入口，不看到管理员统计菜单（与后端 requireInventoryReader 对齐）', () => {
-    expect(groupsOf(['WORKER'])).toEqual(['维修执行（M3）', '验收与统计（M4）', '账号与系统（M1）'])
-    const items = filterMenus(['WORKER']).flatMap((g) => g.items.map((i) => i.path))
-    expect(items).toContain('/maintenance/tasks')
-    expect(items).toContain('/inventory/materials')
-    expect(items).toContain('/inventory/requests')
-    expect(items).toContain('/inventory/stock')
-=======
-  it('WORKER 看到维修任务与抢单大厅，不看到物料与管理员统计菜单', () => {
+  it('WORKER 看到维修任务、抢单大厅与物料库存入口，不看到管理员统计菜单（与后端 requireInventoryReader 对齐）', () => {
     expect(groupsOf(['WORKER'])).toEqual(['维修执行（M3）', '报修与工单（M2）', '验收与统计（M4）', '账号与系统（M1）'])
     const items = pathsOf(['WORKER'])
     expect(items).toContain('/maintenance/tasks')
     expect(items).toContain('/m2/claim')
-    expect(items).not.toContain('/inventory/materials')
->>>>>>> origin/main
+    expect(items).toContain('/inventory/materials')
+    expect(items).toContain('/inventory/requests')
+    expect(items).toContain('/inventory/stock')
     expect(items).not.toContain('/statistics/overview')
     expect(items).not.toContain('/m2/review')
     expect(items).not.toContain('/m2/dispatch')
