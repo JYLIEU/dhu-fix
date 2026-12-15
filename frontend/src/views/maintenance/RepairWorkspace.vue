@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox, type UploadRequestOptions } from 'element-plus'
 import {
@@ -17,10 +17,23 @@ import {
   type Material,
   type MaterialRequestView
 } from '@/api/inventory'
+import { useAuthStore } from '@/stores/auth'
+import { safeRedirect } from '@/router/authGuard'
 
 const route = useRoute()
 const router = useRouter()
+const auth = useAuthStore()
 const orderId = Number(route.params.orderId)
+
+// 跨模块回链：M4 验收工作台等来源页跳入时携带 returnTo，返回时回到来源页并保留查询参数；
+// returnTo 缺失或不合法（站外、404、越权、登录页、回到当前工作台自身）时回落维修任务列表。
+const returnPath = computed(() => {
+  const requested = safeRedirect(router, route.query.returnTo, auth.currentUser?.roles ?? [])
+  if (!requested) return '/maintenance/tasks'
+  const target = router.resolve(requested)
+  const backToSelf = target.name === route.name && target.params.orderId === route.params.orderId
+  return backToSelf ? '/maintenance/tasks' : requested
+})
 
 const loading = ref(false)
 const task = ref<MaintenanceTaskView | null>(null)
@@ -149,7 +162,7 @@ onMounted(async () => {
 
 <template>
   <div v-loading="loading">
-    <el-page-header content="维修工作台" @back="router.push('/maintenance/tasks')" />
+    <el-page-header content="维修工作台" :data-return-path="returnPath" @back="router.push(returnPath)" />
 
     <el-card v-if="task" shadow="never" class="card">
       <el-descriptions :column="3" border>
