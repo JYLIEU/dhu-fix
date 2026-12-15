@@ -1,19 +1,61 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref, computed } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { listOrders, type OrderView } from '@/api/orders'
 import { useAuthStore } from '@/stores/auth'
 import { formatTime, priorityText, statusTag, statusText } from '@/utils/m2Formatters'
+import { optionQueryValue, positiveQueryInteger } from '@/utils/m4Navigation'
 
+const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
 const currentUserId = computed(() => authStore.currentUser?.userId ?? 0)
 const loading = ref(false)
 const orders = ref<OrderView[]>([])
 const total = ref(0)
-const page = ref(1)
-const size = ref(10)
-const filters = reactive({ status: '', priority: '', categoryId: undefined as number | undefined, keyword: '' })
+
+const STATUS_FILTER_OPTIONS = [
+  { label: '待审核', value: 'PENDING_REVIEW' },
+  { label: '待补充资料', value: 'NEED_INFO' },
+  { label: '待派单', value: 'TO_ASSIGN' },
+  { label: '待接单', value: 'ASSIGNED' },
+  { label: '维修中', value: 'PROCESSING' },
+  { label: '待验收', value: 'TO_ACCEPT' },
+  { label: '待返修', value: 'REWORK' },
+  { label: '已完成', value: 'COMPLETED' },
+  { label: '已撤销', value: 'CANCELLED' },
+  { label: '已驳回', value: 'REJECTED' }
+]
+const PRIORITY_FILTER_OPTIONS = [
+  { label: '低', value: 'LOW' },
+  { label: '普通', value: 'NORMAL' },
+  { label: '紧急', value: 'HIGH' },
+  { label: '特急', value: 'URGENT' }
+]
+
+const page = ref(positiveQueryInteger(route.query.page) ?? 1)
+const size = ref(positiveQueryInteger(route.query.size) ?? 10)
+const filters = reactive({
+  status: optionQueryValue(route.query.status, STATUS_FILTER_OPTIONS),
+  priority: optionQueryValue(route.query.priority, PRIORITY_FILTER_OPTIONS),
+  categoryId: positiveQueryInteger(route.query.categoryId),
+  keyword: typeof route.query.keyword === 'string' ? route.query.keyword : ''
+})
+
+function currentQuery() {
+  return {
+    status: filters.status || undefined,
+    priority: filters.priority || undefined,
+    categoryId: filters.categoryId,
+    keyword: filters.keyword || undefined,
+    page: page.value,
+    size: size.value
+  }
+}
+
+function syncQuery() {
+  router.replace({ query: currentQuery() })
+}
 
 async function load() {
   loading.value = true
@@ -35,6 +77,7 @@ async function load() {
 
 function search() {
   page.value = 1
+  syncQuery()
   load()
 }
 
@@ -46,8 +89,13 @@ function reset() {
   search()
 }
 
+function onPageChange() {
+  syncQuery()
+  load()
+}
+
 function openDetail(row: OrderView) {
-  router.push({ name: 'm2-order-detail', params: { orderId: row.id } })
+  router.push({ name: 'm2-order-detail', params: { orderId: row.id }, query: currentQuery() })
 }
 
 function openQualityWorkbench(row: OrderView) {
@@ -69,22 +117,10 @@ onMounted(load)
   <el-card shadow="never">
     <div class="toolbar">
       <el-select v-model="filters.status" placeholder="全部状态" clearable style="width: 150px">
-        <el-option label="待审核" value="PENDING_REVIEW" />
-        <el-option label="待补充资料" value="NEED_INFO" />
-        <el-option label="待派单" value="TO_ASSIGN" />
-        <el-option label="待接单" value="ASSIGNED" />
-        <el-option label="维修中" value="PROCESSING" />
-        <el-option label="待验收" value="TO_ACCEPT" />
-        <el-option label="待返修" value="REWORK" />
-        <el-option label="已完成" value="COMPLETED" />
-        <el-option label="已撤销" value="CANCELLED" />
-        <el-option label="已驳回" value="REJECTED" />
+        <el-option v-for="option in STATUS_FILTER_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
       </el-select>
       <el-select v-model="filters.priority" placeholder="全部优先级" clearable style="width: 130px">
-        <el-option label="低" value="LOW" />
-        <el-option label="普通" value="NORMAL" />
-        <el-option label="紧急" value="HIGH" />
-        <el-option label="特急" value="URGENT" />
+        <el-option v-for="option in PRIORITY_FILTER_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
       </el-select>
       <el-input-number v-model="filters.categoryId" :min="1" placeholder="类别ID" controls-position="right" />
       <el-input v-model="filters.keyword" placeholder="工单号 / 标题" clearable style="width: 200px" @keyup.enter="search" />
@@ -141,7 +177,7 @@ onMounted(load)
       class="pager"
       layout="total, prev, pager, next"
       :total="total"
-      @current-change="load"
+      @current-change="onPageChange"
     />
   </el-card>
 </template>

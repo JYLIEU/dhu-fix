@@ -21,6 +21,7 @@ import { flowActionText, formatTime, priorityText, statusTag, statusText } from 
 
 const route = useRoute()
 const router = useRouter()
+const entryQuery = { ...route.query }
 const authStore = useAuthStore()
 const orderId = computed(() => Number(route.params.orderId))
 const order = ref<OrderView>()
@@ -250,7 +251,7 @@ onMounted(refresh)
           </div>
           <div>
             <el-button @click="refresh">刷新</el-button>
-            <el-button @click="router.push('/m2/orders')">返回列表</el-button>
+            <el-button @click="router.push({ path: '/m2/orders', query: entryQuery })">返回列表</el-button>
           </div>
         </div>
       </template>
@@ -278,15 +279,15 @@ onMounted(refresh)
           查看验收与评价
         </el-button>
         <el-button
-          v-if="['PENDING_REVIEW', 'NEED_INFO', 'TO_ASSIGN'].includes(order.status)"
+          v-if="isReporterOwner && ['PENDING_REVIEW', 'NEED_INFO', 'TO_ASSIGN'].includes(order.status)"
           type="danger"
           plain
           @click="cancel"
         >撤销工单</el-button>
-        <el-button v-if="order.status === 'NEED_INFO'" type="primary" @click="resubmit">补充资料并重新提交</el-button>
+        <el-button v-if="isReporterOwner && order.status === 'NEED_INFO'" type="primary" @click="resubmit">补充资料并重新提交</el-button>
         <el-button v-if="order.status === 'PENDING_REVIEW'" type="warning" plain @click="router.push('/m2/review')">前往审核</el-button>
         <el-button v-if="isAdmin && order.status === 'TO_ASSIGN'" type="primary" @click="router.push('/m2/dispatch')">前往派单</el-button>
-        <el-button v-if="order.status === 'PROCESSING'" type="warning" plain @click="transferVisible = true">管理员转派</el-button>
+        <el-button v-if="isAdmin && order.status === 'PROCESSING'" type="warning" plain @click="transferVisible = true">管理员转派</el-button>
         <el-button
           v-if="isAdmin && order.status === 'REWORK'"
           type="primary"
