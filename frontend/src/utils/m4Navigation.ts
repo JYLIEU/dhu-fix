@@ -54,6 +54,19 @@ export function qualityReturnPath(router: Router, query: Partial<LocationQuery>,
   return path
 }
 
+/**
+ * M2 工单详情页返回 M4 质量工作台的安全解析，校验目标工单号与当前工单一致。
+ */
+export function m2DetailReturnPath(
+  router: Router, query: Partial<LocationQuery>, roles: string[], orderId: number | undefined
+) {
+  const path = businessReturnPath(router, query.returnTo, roles, ['quality-workbench'], 'm2-order-detail')
+  if (!path) return undefined
+  const target = router.resolve(path)
+  if (orderId === undefined || positiveQueryInteger(target.query.orderId) !== orderId) return undefined
+  return path
+}
+
 export function notificationOrderLocation(item: NotificationItem, returnTo: string) {
   if (!item.orderId) return { name: 'notification-center' }
   const event = /^(?:sla:(?:reassigned|remind|escalate|no_candidate|failed):)?(\d+):(\d+):(?:\d+|v\d+:w\d+):(?:ACCEPT_TIMEOUT|REPAIR_TIMEOUT|TO_ASSIGN_REMIND|TO_ACCEPT_REMIND)$/.exec(item.eventKey)

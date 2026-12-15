@@ -5,7 +5,7 @@ import type { NotificationItem } from '@/api/notification'
 import { installAuthGuard } from '@/router/authGuard'
 import m4Routes from '@/router/modules/m4-quality'
 import { useAuthStore } from '@/stores/auth'
-import { businessReturnPath, notificationOrderLocation, positiveQueryInteger, qualityReturnPath, resolveNotificationOrder } from '../m4Navigation'
+import { businessReturnPath, m2DetailReturnPath, notificationOrderLocation, positiveQueryInteger, qualityReturnPath, resolveNotificationOrder } from '../m4Navigation'
 
 const { checkNotificationOrderAccess } = vi.hoisted(() => ({ checkNotificationOrderAccess: vi.fn() }))
 vi.mock('@/api/notification', () => ({ checkNotificationOrderAccess }))
@@ -151,5 +151,53 @@ describe('M4 业务关联导航', () => {
     const unrelated = { ...item, eventKey: 'order:32:v5:REQUEST_REWORK' }
     await expect(resolveNotificationOrder(unrelated, returnTo)).resolves.toEqual({ location: notificationOrderLocation(unrelated, returnTo) })
     expect(checkNotificationOrderAccess).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('M2 工单详情返回 M4 质量工作台', () => {
+  const detailRouter = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/quality/workbench', name: 'quality-workbench', component },
+      { path: '/m2/orders', name: 'm2-orders', component },
+      { path: '/m2/orders/:orderId', name: 'm2-order-detail', component }
+    ]
+  })
+
+  it('returnTo 指向质量工作台且工单号一致时保留完整 query', () => {
+    const workbench = detailRouter.resolve({
+      name: 'quality-workbench', query: { orderId: '33', repairRound: '2', source: 'm2-order-detail' }
+    }).fullPath
+    expect(m2DetailReturnPath(detailRouter, { returnTo: workbench }, ['REPORTER'], 33)).toBe(workbench)
+  })
+
+  it('工单号不一致、缺失或目标未带工单号时拒绝返回', () => {
+    const workbench = detailRouter.resolve({
+      name: 'quality-workbench', query: { orderId: '33', repairRound: '2' }
+    }).fullPath
+    expect(m2DetailReturnPath(detailRouter, { returnTo: workbench }, ['REPORTER'], 34)).toBeUndefined()
+    expect(m2DetailReturnPath(detailRouter, { returnTo: workbench }, ['REPORTER'], undefined)).toBeUndefined()
+    const bareWorkbench = detailRouter.resolve({ name: 'quality-workbench' }).fullPath
+    expect(m2DetailReturnPath(detailRouter, { returnTo: bareWorkbench }, ['REPORTER'], 33)).toBeUndefined()
+  })
+
+  it('returnTo 指向 M2 列表时走详情页默认返回逻辑', () => {
+    const list = detailRouter.resolve({
+      name: 'm2-orders', query: { page: '2', status: 'TO_ACCEPT', keyword: '水' }
+    }).fullPath
+    expect(m2DetailReturnPath(detailRouter, { returnTo: list }, ['REPORTER'], 33)).toBeUndefined()
+  })
+
+  it('拒绝循环和外部链接', () => {
+    const loop = detailRouter.resolve({
+      name: 'quality-workbench',
+      query: {
+        orderId: '33',
+        returnTo: detailRouter.resolve({ name: 'quality-workbench', query: { orderId: '33' } }).fullPath
+      }
+    }).fullPath
+    expect(m2DetailReturnPath(detailRouter, { returnTo: loop }, ['REPORTER'], 33)).toBeUndefined()
+    expect(m2DetailReturnPath(detailRouter, { returnTo: '//external.example/quality/workbench?orderId=33' }, ['REPORTER'], 33))
+      .toBeUndefined()
   })
 })

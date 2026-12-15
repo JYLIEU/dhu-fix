@@ -17,6 +17,7 @@ import { getEvaluation } from '@/api/evaluation'
 import { listDispatchRecords, redispatchAfterRework, transferOrder, type DispatchRecordView } from '@/api/dispatch'
 import QualityActionPanel from '@/views/quality/QualityActionPanel.vue'
 import { useAuthStore } from '@/stores/auth'
+import { m2DetailReturnPath } from '@/utils/m4Navigation'
 import { flowActionText, formatTime, priorityText, statusTag, statusText } from '@/utils/m2Formatters'
 
 const route = useRoute()
@@ -75,10 +76,16 @@ function goQualityWorkbench() {
     query: {
       orderId: String(order.value.id),
       source: 'm2-order-detail',
-      returnTo: `/m2/orders/${order.value.id}`,
+      returnTo: router.resolve({ path: `/m2/orders/${order.value.id}`, query: entryQuery }).fullPath,
       repairRound: String(order.value.repairRound)
     }
   })
+}
+
+function backToOrigin() {
+  const returnPath = m2DetailReturnPath(router, route.query, currentUserRoles.value, order.value?.id)
+  if (returnPath) router.push(returnPath)
+  else router.push({ path: '/m2/orders', query: entryQuery })
 }
 const ATTACHMENT_TYPE_TEXT: Record<string, string> = {
   REPORT: '报修附件',
@@ -251,7 +258,7 @@ onMounted(refresh)
           </div>
           <div>
             <el-button @click="refresh">刷新</el-button>
-            <el-button @click="router.push({ path: '/m2/orders', query: entryQuery })">返回列表</el-button>
+            <el-button @click="backToOrigin">返回列表</el-button>
           </div>
         </div>
       </template>

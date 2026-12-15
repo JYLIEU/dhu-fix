@@ -104,7 +104,7 @@ function openQualityWorkbench(row: OrderView) {
     query: {
       orderId: String(row.id),
       source: 'm2-order-list',
-      returnTo: '/m2/orders',
+      returnTo: router.resolve({ path: '/m2/orders', query: currentQuery() }).fullPath,
       repairRound: String(row.repairRound)
     }
   })
