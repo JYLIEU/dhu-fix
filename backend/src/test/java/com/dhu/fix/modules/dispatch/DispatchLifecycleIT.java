@@ -266,6 +266,49 @@ class DispatchLifecycleIT {
     }
 
     @Test
+    void fullDispatchLifecycleShouldKeepCapacityPairedAcrossTransferAndRework() {
+        // INT-01/INT-03 回归：新建工单依次完成首次派单 -> 同轮转派 -> 返修重派，
+        // 全程断言维修人员 active_count 与工单占用严格配对，不允许重复扣减或遗漏归还。
+        long workerA = insertWorker(710L, 0);
+        long workerB = insertWorker(711L, 0);
+        insertWorker(712L, 0);
+        long orderId = insertOrder("WX-LIFECYCLE-1", "TO_ASSIGN", 1, null, 1L, null, null);
+
+        // 首次派单给 A：占用 +1
+        DispatchResult first = dispatchService.manualAssign(orderId, 1L, workerA, ADMIN);
+        assertTrue(first.assigned());
+        assertEquals(workerA, workerOf(orderId));
+        assertEquals(1, activeCount(workerA), "首次派单必须占用一个容量");
+        assertEquals(1, totalActiveCount());
+
+        // A 接单进入施工
+        jdbc.update("UPDATE repair_order SET status = 'PROCESSING', version = version + 1 WHERE id = ?", orderId);
+
+        // 同轮转派给 B：归还 A 的占用，B 占用 +1，维修轮次递增
+        long version = jdbc.queryForObject("SELECT version FROM repair_order WHERE id = ?", Long.class, orderId);
+        DispatchResult transferred = dispatchService.transfer(orderId, version, workerB, ADMIN);
+        assertTrue(transferred.assigned());
+        assertEquals(0, activeCount(workerA), "转派必须归还原维修人员的占用");
+        assertEquals(1, activeCount(workerB), "转派必须给新维修人员占用一个容量");
+        assertEquals(2, roundOf(orderId));
+
+        // B 完工进入待验收，随后验收驳回进入返修：待验收与返修的本单占用仍由 B 持有
+        jdbc.update("UPDATE repair_order SET status = 'TO_ACCEPT', version = version + 1 WHERE id = ?", orderId);
+        jdbc.update("UPDATE repair_order SET status = 'REWORK', repair_round = 3, version = version + 1 WHERE id = ?",
+                orderId);
+        assertEquals(1, activeCount(workerB), "待验收与返修期间本单占用仍归施工的维修人员");
+
+        // 返修重派（REWORK 的正式入口）：归还 B 的占用，抢占候选重新分配
+        long reworkVersion = jdbc.queryForObject("SELECT version FROM repair_order WHERE id = ?", Long.class, orderId);
+        DispatchResult redispatched = dispatchService.redispatchAfterRework(orderId, reworkVersion,
+                "cmd-rework-lifecycle", ADMIN);
+        assertTrue(redispatched.assigned());
+        assertEquals(0, activeCount(workerB), "返修重派必须归还原维修人员的占用");
+        assertEquals(1, totalActiveCount(), "返修重派后全局仍只保留一个占用");
+        assertEquals(1, activeCount(workerOf(orderId)), "新轮次的施工人员占用一个容量");
+    }
+
+    @Test
     void redispatchAfterReworkShouldRejectNonReworkOrder() {
         long workerId = insertWorker(603L, 0);
         long orderId = insertOrder("WX-REWORK-2", "TO_ASSIGN", 1, workerId, 1L, null, null);

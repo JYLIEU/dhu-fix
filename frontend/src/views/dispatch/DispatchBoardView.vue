@@ -8,6 +8,7 @@ import {
   getDispatchConfig,
   listCandidates,
   manualAssign,
+  redispatchAfterRework,
   updateDispatchStrategy,
   type DispatchConfig,
   type DispatchResult,
@@ -15,7 +16,10 @@ import {
 } from '@/api/dispatch'
 import { formatTime, priorityText } from '@/utils/m2Formatters'
 
+type DispatchFilter = 'TO_ASSIGN' | 'REWORK'
+
 const loading = ref(false)
+const statusFilter = ref<DispatchFilter>('TO_ASSIGN')
 const orders = ref<OrderView[]>([])
 const total = ref(0)
 const page = ref(1)
@@ -30,12 +34,16 @@ const candidates = ref<WorkerCandidate[]>([])
 const candidatesLoading = ref(false)
 const targetWorkerId = ref<number>()
 
-const selectedText = computed(() => selected.value ? `${selected.value.orderNo} · ${selected.value.title}` : '请先在下方选择一张待派单工单')
+const selectedText = computed(() => selected.value
+  ? `${selected.value.orderNo} · ${selected.value.title}`
+  : statusFilter.value === 'REWORK'
+    ? '请先在下方选择一张待返修重派工单'
+    : '请先在下方选择一张待派单工单')
 
 async function load() {
   loading.value = true
   try {
-    const result = await listOrders({ status: 'TO_ASSIGN', page: page.value, size: size.value })
+    const result = await listOrders({ status: statusFilter.value, page: page.value, size: size.value })
     orders.value = result.records
     total.value = result.total
     if (selected.value && !orders.value.some((item) => item.id === selected.value?.id)) {
@@ -55,6 +63,14 @@ function selectRow(row: OrderView) {
   selected.value = row
 }
 
+const isRework = computed(() => selected.value?.status === 'REWORK')
+
+function switchFilter(value: DispatchFilter) {
+  statusFilter.value = value
+  page.value = 1
+  load()
+}
+
 function showResult(result: DispatchResult) {
   const messages: Record<string, string> = {
     ASSIGNED: `派单成功，维修人员ID：${result.workerId ?? '-'}`,
@@ -70,9 +86,21 @@ function showResult(result: DispatchResult) {
 
 async function runAutoAssign() {
   if (!selected.value) return ElMessage.warning('请先选择工单')
-  await ElMessageBox.confirm(`确认自动派单：${selected.value.orderNo}？`, '自动派单', { type: 'warning' })
-  const result = await autoAssign(selected.value.id, selected.value.version)
-  showResult(result)
+  const rework = isRework.value
+  await ElMessageBox.confirm(
+    `确认${rework ? '返修重派' : '自动派单'}：${selected.value.orderNo}？`,
+    rework ? '返修重派' : '自动派单',
+    { type: 'warning' }
+  )
+  try {
+    // REWORK 工单的唯一合法派单入口是返修重派：由系统抢占候选人，不支持指派
+    const result = rework
+      ? await redispatchAfterRework(selected.value.id, selected.value.version)
+      : await autoAssign(selected.value.id, selected.value.version)
+    showResult(result)
+  } catch {
+    // 业务校验失败的具体原因由全局响应拦截器统一提示，此处仅兜住拒绝避免未处理异常
+  }
   await load()
 }
 
@@ -105,9 +133,13 @@ async function openManual() {
 
 async function submitManual() {
   if (!selected.value || !targetWorkerId.value) return ElMessage.warning('请选择目标维修人员')
-  const result = await manualAssign(selected.value.id, selected.value.version, targetWorkerId.value, '调度中心人工派单')
-  showResult(result)
-  manualVisible.value = false
+  try {
+    const result = await manualAssign(selected.value.id, selected.value.version, targetWorkerId.value, '调度中心人工派单')
+    showResult(result)
+    manualVisible.value = false
+  } catch {
+    // 具体原因由全局响应拦截器提示，弹窗保留以便修正后重试
+  }
   await load()
 }
 
@@ -148,16 +180,39 @@ onMounted(() => Promise.all([load(), loadConfig()]))
     <el-card shadow="never">
       <template #header>
         <div class="header-row">
-          <span>待派单工单</span>
+          <div class="header-title">
+            <span>{{ statusFilter === 'REWORK' ? '待返修重派工单' : '待派单工单' }}</span>
+            <el-select
+              :model-value="statusFilter"
+              style="width: 150px"
+              @change="(value: DispatchFilter) => switchFilter(value)"
+            >
+              <el-option label="待派单" value="TO_ASSIGN" />
+              <el-option label="待返修重派" value="REWORK" />
+            </el-select>
+          </div>
           <el-button type="primary" plain @click="load">刷新</el-button>
         </div>
       </template>
 
       <el-alert :title="selectedText" type="info" :closable="false" class="selected-alert" />
       <div class="actions">
-        <el-button type="primary" :disabled="!selected" @click="runAutoAssign">自动派单</el-button>
-        <el-button type="primary" plain :disabled="!selectedRows.length" @click="runBatchAssign">批量派单</el-button>
-        <el-button type="success" :disabled="!selected" @click="openManual">人工派单</el-button>
+        <el-button type="primary" :disabled="!selected" @click="runAutoAssign">{{ isRework ? '返修重派' : '自动派单' }}</el-button>
+        <el-button
+          type="primary"
+          plain
+          :disabled="!selectedRows.length || statusFilter === 'REWORK'"
+          @click="runBatchAssign"
+        >批量派单</el-button>
+        <el-tooltip
+          :disabled="!isRework"
+          content="返修工单只能走返修重派，由系统按容量抢占候选人，不支持直接指派"
+          placement="top"
+        >
+          <span>
+            <el-button type="success" :disabled="!selected || isRework" @click="openManual">人工派单</el-button>
+          </span>
+        </el-tooltip>
       </div>
 
       <el-table
@@ -170,6 +225,11 @@ onMounted(() => Promise.all([load(), loadConfig()]))
       >
         <el-table-column type="selection" width="50" />
         <el-table-column prop="orderNo" label="工单号" min-width="190" />
+        <el-table-column label="状态" width="110">
+          <template #default="{ row }">
+            <el-tag :type="row.status === 'REWORK' ? 'warning' : 'info'">{{ row.status === 'REWORK' ? '待返修重派' : '待派单' }}</el-tag>
+          </template>
+        </el-table-column>
         <el-table-column prop="title" label="故障标题" min-width="180" show-overflow-tooltip />
         <el-table-column label="优先级" width="90">
           <template #default="{ row }">{{ priorityText(row.priority) }}</template>
@@ -234,6 +294,12 @@ onMounted(() => Promise.all([load(), loadConfig()]))
   display: flex;
   align-items: center;
   justify-content: space-between;
+}
+
+.header-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
 }
 
 .selected-alert {
