@@ -154,11 +154,7 @@
         SELECT
             COUNT(accept_phase.order_id) AS finished_phase_count,
             AVG(accept_phase.duration_sec) AS avg_duration_seconds,
-            COUNT(ops.id) AS sla_evaluated_count,
-            COALESCE(SUM(CASE
-                    WHEN ops.id IS NOT NULL AND ops.phase_ended_at &lt;= ops.deadline THEN 1
-                    ELSE 0
-                END), 0) AS compliant_phase_count
+            COUNT(ops.id) AS sla_evaluated_count
         FROM (
             <include refid="AcceptedPhaseDurations"/>
         ) accept_phase
@@ -168,8 +164,7 @@
                 s.order_id,
                 s.repair_round,
                 s.phase_ended_at,
-                MAX(s.id) AS id,
-                MAX(s.deadline) AS deadline
+                MAX(s.id) AS id
             FROM order_phase_sla s
             WHERE s.phase = 'ACCEPT'
               AND s.phase_ended_at IS NOT NULL
@@ -188,11 +183,7 @@
         SELECT
             COUNT(rr.id) AS finished_phase_count,
             AVG(TIMESTAMPDIFF(SECOND, rr.started_at, rr.finished_at)) AS avg_duration_seconds,
-            COUNT(ops.id) AS sla_evaluated_count,
-            COALESCE(SUM(CASE
-                    WHEN ops.id IS NOT NULL AND ops.phase_ended_at &lt;= ops.deadline THEN 1
-                    ELSE 0
-                END), 0) AS compliant_phase_count
+            COUNT(ops.id) AS sla_evaluated_count
         FROM repair_record rr
         INNER JOIN repair_order o ON o.id = rr.order_id
         LEFT JOIN (
@@ -210,6 +201,19 @@
              AND ops.repair_round = rr.repair_round
         <where>
             rr.finished_at IS NOT NULL
+            <include refid="OrderScopeConditions"/>
+        </where>
+    </select>
+
+    <select id="selectClosedSlaPhaseCounts" resultType="com.dhu.fix.modules.analytics.vo.SlaPhaseCounts">
+        SELECT COUNT(*) AS evaluated_count,
+               COALESCE(SUM(CASE WHEN s.phase_ended_at &lt;= s.deadline THEN 1 ELSE 0 END), 0) AS compliant_count
+        FROM order_phase_sla s
+        INNER JOIN repair_order o ON o.id = s.order_id
+        <where>
+            s.phase IN ('ACCEPT', 'REPAIR')
+            AND s.phase_ended_at IS NOT NULL
+            AND s.deadline IS NOT NULL
             <include refid="OrderScopeConditions"/>
         </where>
     </select>

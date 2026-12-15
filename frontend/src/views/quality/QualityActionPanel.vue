@@ -424,7 +424,9 @@ watch(() => [props.orderId, props.status, props.version, props.repairRound, prop
             <div class="round-block-head">
               <strong>第 {{ item.round }} 轮维修</strong>
               <el-tag v-if="item.record" size="small" effect="plain">
-                {{ PROGRESS_LABELS[item.record.progress] ?? '维修进度待确认' }}
+                {{ item.round < repairRound && !item.record.finishedAt
+                  ? '本轮未完工'
+                  : (PROGRESS_LABELS[item.record.progress] ?? '维修进度待确认') }}
               </el-tag>
               <el-tag v-else size="small" type="info" effect="plain">
                 {{ repairRecordsError ? '维修状态暂不可用' : '暂无维修记录' }}

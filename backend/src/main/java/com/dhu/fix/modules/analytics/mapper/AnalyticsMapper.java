@@ -7,6 +7,7 @@ import com.dhu.fix.modules.analytics.vo.MaterialCostStatVO;
 import com.dhu.fix.modules.analytics.vo.OrderStatusStatVO;
 import com.dhu.fix.modules.analytics.vo.OverviewBaseRawVO;
 import com.dhu.fix.modules.analytics.vo.PhaseDurationSlaRawVO;
+import com.dhu.fix.modules.analytics.vo.SlaPhaseCounts;
 import com.dhu.fix.modules.analytics.vo.TrendPointVO;
 import com.dhu.fix.modules.analytics.vo.WorkerEfficiencyVO;
 import org.apache.ibatis.annotations.Mapper;
@@ -29,6 +30,8 @@ public interface AnalyticsMapper {
     PhaseDurationSlaRawVO selectAcceptDurationAndSla(@Param("query") StatisticsQuery query);
 
     PhaseDurationSlaRawVO selectRepairDurationAndSla(@Param("query") StatisticsQuery query);
+
+    SlaPhaseCounts selectClosedSlaPhaseCounts(@Param("query") StatisticsQuery query);
 
     BigDecimal selectNetMaterialCost(@Param("query") StatisticsQuery query);
 
