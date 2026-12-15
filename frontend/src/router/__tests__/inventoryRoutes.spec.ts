@@ -100,13 +100,14 @@ describe('M3 根路径按角色分配默认首页', () => {
 
 describe('M3 页面路由权限与后端接口角色对齐', () => {
   // meta.roles 与后端 RoleGuard 一致：维修任务/工作台仅 WORKER（requireWorker），
-  // 物料目录/领用单/库存流水为 WORKER 与两类管理员（requireInventoryReader）。
+  // 物料目录为 WORKER 与两类管理员（requireInventoryReader），
+  // 领用单管理/库存流水属后勤管理职责，仅两类管理员可访问。
   it.each([
     ['WORKER', '/maintenance/tasks', true],
     ['WORKER', '/maintenance/workspace/10', true],
     ['WORKER', '/inventory/materials', true],
-    ['WORKER', '/inventory/requests', true],
-    ['WORKER', '/inventory/stock', true],
+    ['WORKER', '/inventory/requests', false],
+    ['WORKER', '/inventory/stock', false],
     ['LOGISTICS_ADMIN', '/maintenance/tasks', false],
     ['LOGISTICS_ADMIN', '/maintenance/workspace/10', false],
     ['LOGISTICS_ADMIN', '/inventory/materials', true],
@@ -115,6 +116,7 @@ describe('M3 页面路由权限与后端接口角色对齐', () => {
     ['SYS_ADMIN', '/maintenance/tasks', false],
     ['SYS_ADMIN', '/maintenance/workspace/10', false],
     ['SYS_ADMIN', '/inventory/materials', true],
+    ['SYS_ADMIN', '/inventory/requests', true],
     ['SYS_ADMIN', '/inventory/stock', true],
     ['REPORTER', '/maintenance/tasks', false],
     ['REPORTER', '/maintenance/workspace/10', false],

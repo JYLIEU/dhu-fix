@@ -95,11 +95,16 @@ export function saveRepairProgress(
   })
 }
 
-export function completeRepair(orderId: number, expectedVersion: number, fileIds?: number[]) {
+export function completeRepair(
+  orderId: number,
+  expectedVersion: number,
+  fileIds?: number[],
+  content?: { diagnosis?: string; measures?: string }
+) {
   return request<OrderSnapshot>({
     url: `/orders/${orderId}/complete`,
     method: 'post',
-    data: { expectedVersion, fileIds }
+    data: { expectedVersion, fileIds, ...content }
   })
 }
 

@@ -121,7 +121,7 @@ class TransferOwnershipGuardIT {
         maintenanceService.saveProgress(10L,
                 new RepairProgressDTO(version(), "PROCESSING", "密封圈偏移", "重新紧固并打胶", List.of()),
                 worker102);
-        maintenanceService.complete(10L, new CompleteRepairDTO(version(), List.of()), worker102);
+        maintenanceService.complete(10L, new CompleteRepairDTO(version(), List.of(), null, null), worker102);
 
         // 新轮次记录归属 B 且已完工，子状态进入完工终态（供前端区分"维修施工中"与"已完工"）
         Map<String, Object> round2 = jdbc.queryForList(
@@ -166,7 +166,7 @@ class TransferOwnershipGuardIT {
                 new RepairProgressDTO(version(), "PROCESSING", "偏移", "重新紧固", List.of()), worker102))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("归属其他维修人员");
-        assertThatThrownBy(() -> maintenanceService.complete(10L, new CompleteRepairDTO(version(), List.of()),
+        assertThatThrownBy(() -> maintenanceService.complete(10L, new CompleteRepairDTO(version(), List.of(), null, null),
                 worker102))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("归属其他维修人员");

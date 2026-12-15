@@ -7,7 +7,6 @@ import {
   completeRepair,
   declineOrder,
   getMyTask,
-  saveRepairProgress,
   uploadRepairPhoto,
   type MaintenanceTaskView
 } from '@/api/maintenance'
@@ -26,7 +25,6 @@ const orderId = Number(route.params.orderId)
 const loading = ref(false)
 const task = ref<MaintenanceTaskView | null>(null)
 const form = ref({
-  progress: 'PROCESSING',
   diagnosis: '',
   measures: ''
 })
@@ -36,18 +34,17 @@ const materials = ref<Material[]>([])
 const requestDialog = ref(false)
 const requestDetails = ref<Array<{ materialId?: number; quantity: number }>>([{ quantity: 1 }])
 
-const progressOptions = [
-  { label: '检查中', value: 'INSPECTING' },
-  { label: '等待材料', value: 'WAITING_MATERIAL' },
-  { label: '处理中', value: 'PROCESSING' }
-]
+const progressText: Record<string, string> = {
+  INSPECTING: '检查中',
+  WAITING_MATERIAL: '等待材料',
+  PROCESSING: '处理中',
+  COMPLETED: '已完工'
+}
 
 async function loadTask() {
   loading.value = true
   try {
     task.value = await getMyTask(orderId)
-    form.value.progress = task.value.progress ?? 'PROCESSING'
-    form.value.diagnosis = task.value.progress ? form.value.diagnosis : ''
   } finally {
     loading.value = false
   }
@@ -82,27 +79,17 @@ async function decline() {
   await loadTask()
 }
 
-async function saveProgress() {
-  if (!task.value) return
-  if (!form.value.progress && !form.value.diagnosis && !form.value.measures) {
-    ElMessage.warning('至少填写一项维修过程信息')
-    return
-  }
-  await saveRepairProgress(task.value.orderId, {
-    expectedVersion: task.value.version,
-    progress: form.value.progress,
-    diagnosis: form.value.diagnosis || undefined,
-    measures: form.value.measures || undefined,
-    fileIds: fileIds.value
-  })
-  ElMessage.success('维修过程已保存')
-  await loadTask()
-}
-
 async function complete() {
   if (!task.value) return
+  if (!form.value.diagnosis.trim() || !form.value.measures.trim()) {
+    ElMessage.warning('提交完成前请填写故障原因和维修措施')
+    return
+  }
   await ElMessageBox.confirm('提交后将进入验收环节，确认完成维修？', '提交维修结果', { type: 'warning' })
-  await completeRepair(task.value.orderId, task.value.version, fileIds.value)
+  await completeRepair(task.value.orderId, task.value.version, fileIds.value, {
+    diagnosis: form.value.diagnosis || undefined,
+    measures: form.value.measures || undefined
+  })
   ElMessage.success('维修结果已提交')
   await loadTask()
 }
@@ -185,9 +172,8 @@ onMounted(async () => {
       <template #header>维修过程登记</template>
       <el-form label-width="100px">
         <el-form-item label="维修子状态">
-          <el-select v-model="form.progress" style="width: 240px">
-            <el-option v-for="item in progressOptions" :key="item.value" :label="item.label" :value="item.value" />
-          </el-select>
+          <el-tag>{{ progressText[task.progress ?? ''] ?? task.progress ?? '-' }}</el-tag>
+          <span class="progress-hint">接单后自动进入检查中，申请物料转为等待材料，审批完成回到处理中</span>
         </el-form-item>
         <el-form-item label="故障原因">
           <el-input v-model="form.diagnosis" maxlength="500" show-word-limit />
@@ -202,7 +188,6 @@ onMounted(async () => {
           <el-tag v-for="id in fileIds" :key="id" class="file-tag">文件 {{ id }}</el-tag>
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" @click="saveProgress">保存过程</el-button>
           <el-button type="success" @click="complete">提交维修完成</el-button>
         </el-form-item>
       </el-form>
@@ -226,9 +211,6 @@ onMounted(async () => {
           <template #default="{ row }">{{ formatTime(row.createdAt) }}</template>
         </el-table-column>
       </el-table>
-      <el-button class="link" text type="primary" @click="router.push({ path: '/inventory/requests', query: { orderId: String(orderId) } })">
-        前往领用单管理
-      </el-button>
     </el-card>
 
     <el-dialog v-model="requestDialog" title="申请物料" width="720px">
@@ -268,12 +250,14 @@ onMounted(async () => {
   margin-left: 8px;
 }
 
-.detail-item {
-  margin-right: 12px;
+.progress-hint {
+  margin-left: 12px;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
 }
 
-.link {
-  margin-top: 12px;
+.detail-item {
+  margin-right: 12px;
 }
 
 .qty {

@@ -4,6 +4,7 @@ import com.dhu.fix.common.contract.Actor;
 import com.dhu.fix.common.contract.RoleCodes;
 import com.dhu.fix.common.exception.BusinessException;
 import com.dhu.fix.modules.inventory.dto.MaterialRequestCreateDTO;
+import com.dhu.fix.modules.inventory.dto.MaterialRequestReviewDTO;
 import com.dhu.fix.modules.inventory.dto.MaterialReturnDTO;
 import com.dhu.fix.modules.inventory.entity.Material;
 import com.dhu.fix.modules.inventory.entity.MaterialRequest;
@@ -32,6 +33,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -159,6 +162,72 @@ class MaterialRequestServiceImplTest {
                 List.of(new MaterialRequestCreateDTO.Detail(2L, BigDecimal.ONE))), worker))
                 .isInstanceOf(BusinessException.class)
                 .extracting("code").isEqualTo(403);
+    }
+
+    @Test
+    void createMovesProgressToWaitingMaterial() {
+        RepairRecord record = record(5L, 10L, 101L);
+        when(repairRecordMapper.selectById(5L)).thenReturn(record);
+        MaintenanceTaskView order = new MaintenanceTaskView();
+        order.setOrderId(10L);
+        order.setStatus("PROCESSING");
+        order.setWorkerId(101L);
+        when(taskMapper.selectByOrderId(10L)).thenReturn(order);
+        when(taskMapper.selectWorkerIdByUserId(worker.userId())).thenReturn(101L);
+        Material material = material(2L, "A", "5.00");
+        material.setStatus(1);
+        when(materialMapper.selectBatchIds(any())).thenReturn(List.of(material));
+        doAnswer(invocation -> {
+            ((MaterialRequest) invocation.getArgument(0)).setId(1L);
+            return 1;
+        }).when(requestMapper).insert(any(MaterialRequest.class));
+        when(requestMapper.selectViewById(1L)).thenReturn(new MaterialRequestView());
+
+        service.create(new MaterialRequestCreateDTO(5L,
+                List.of(new MaterialRequestCreateDTO.Detail(2L, BigDecimal.ONE))), worker);
+
+        ArgumentCaptor<RepairRecord> captor = ArgumentCaptor.forClass(RepairRecord.class);
+        verify(repairRecordMapper).updateProgress(captor.capture());
+        assertThat(captor.getValue().getId()).isEqualTo(5L);
+        assertThat(captor.getValue().getProgress()).isEqualTo("WAITING_MATERIAL");
+    }
+
+    @Test
+    void reviewApprovedMovesProgressToProcessing() {
+        MaterialRequest request = request(1L, "PENDING", 2001L);
+        when(requestMapper.selectByIdForUpdate(1L)).thenReturn(request);
+        when(requestMapper.updateReview(eq(1L), eq("APPROVED"), eq(admin.userId()), any())).thenReturn(1);
+        when(repairRecordMapper.selectById(5L)).thenReturn(record(5L, 10L, 101L));
+        when(requestMapper.selectViewById(1L)).thenReturn(new MaterialRequestView());
+
+        service.review(1L, new MaterialRequestReviewDTO(true, null), admin);
+
+        ArgumentCaptor<RepairRecord> captor = ArgumentCaptor.forClass(RepairRecord.class);
+        verify(repairRecordMapper).updateProgress(captor.capture());
+        assertThat(captor.getValue().getProgress()).isEqualTo("PROCESSING");
+    }
+
+    @Test
+    void reviewKeepsFinishedRecordProgress() {
+        MaterialRequest request = request(1L, "PENDING", 2001L);
+        when(requestMapper.selectByIdForUpdate(1L)).thenReturn(request);
+        when(requestMapper.updateReview(eq(1L), eq("APPROVED"), eq(admin.userId()), any())).thenReturn(1);
+        RepairRecord finished = record(5L, 10L, 101L);
+        finished.setFinishedAt(java.time.Instant.now());
+        when(repairRecordMapper.selectById(5L)).thenReturn(finished);
+        when(requestMapper.selectViewById(1L)).thenReturn(new MaterialRequestView());
+
+        service.review(1L, new MaterialRequestReviewDTO(true, null), admin);
+
+        verify(repairRecordMapper, never()).updateProgress(any());
+    }
+
+    private RepairRecord record(long id, long orderId, long workerId) {
+        RepairRecord record = new RepairRecord();
+        record.setId(id);
+        record.setOrderId(orderId);
+        record.setWorkerId(workerId);
+        return record;
     }
 
     private MaterialRequest request(long id, String status, long requesterId) {

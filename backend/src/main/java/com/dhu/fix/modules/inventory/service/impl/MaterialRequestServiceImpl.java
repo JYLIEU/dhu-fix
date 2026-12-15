@@ -23,6 +23,7 @@ import com.dhu.fix.modules.inventory.mapper.StockRecordMapper;
 import com.dhu.fix.modules.inventory.service.MaterialRequestService;
 import com.dhu.fix.modules.inventory.vo.MaterialRequestView;
 import com.dhu.fix.modules.maintenance.entity.RepairRecord;
+import com.dhu.fix.modules.maintenance.enums.RepairProgress;
 import com.dhu.fix.modules.maintenance.mapper.MaintenanceTaskMapper;
 import com.dhu.fix.modules.maintenance.mapper.RepairRecordMapper;
 import com.dhu.fix.modules.maintenance.vo.MaintenanceTaskView;
@@ -128,6 +129,8 @@ public class MaterialRequestServiceImpl implements MaterialRequestService {
             details.add(detail);
         }
         detailMapper.batchInsert(details);
+        // 申请物料即进入"等待材料"，维修子状态由业务动作自动登记，无需维修员手工选择。
+        updateRecordProgress(record, RepairProgress.WAITING_MATERIAL);
         return requestMapper.selectViewById(request.getId());
     }
 
@@ -169,6 +172,8 @@ public class MaterialRequestServiceImpl implements MaterialRequestService {
         if (updated != 1) {
             throw new BusinessException(409, "领用单状态已变化，请刷新后重试");
         }
+        // 审批结果落定（批准或驳回）后不再等待材料，维修子状态自动回到"处理中"。
+        updateRecordProgress(request.getRepairRecordId(), RepairProgress.PROCESSING);
         return requestMapper.selectViewById(id);
     }
 
@@ -313,5 +318,27 @@ public class MaterialRequestServiceImpl implements MaterialRequestService {
             throw new BusinessException(409, "退库流水重复，已拒绝本次操作");
         }
         return requestMapper.selectViewById(id);
+    }
+
+    /**
+     * 维修子状态随业务动作自动登记，不再由维修员手工选择：
+     * 接单写入检查中（M3 接单时落库）、申请物料转等待材料、审批落定转处理中。
+     * 已完工的记录不再改写子状态。
+     */
+    private void updateRecordProgress(RepairRecord record, RepairProgress progress) {
+        if (record == null || record.getFinishedAt() != null) {
+            return;
+        }
+        RepairRecord patch = new RepairRecord();
+        patch.setId(record.getId());
+        patch.setProgress(progress.name());
+        repairRecordMapper.updateProgress(patch);
+    }
+
+    private void updateRecordProgress(Long repairRecordId, RepairProgress progress) {
+        if (repairRecordId == null) {
+            return;
+        }
+        updateRecordProgress(repairRecordMapper.selectById(repairRecordId), progress);
     }
 }

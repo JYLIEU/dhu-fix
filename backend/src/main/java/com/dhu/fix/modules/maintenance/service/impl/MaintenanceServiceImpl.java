@@ -202,6 +202,15 @@ public class MaintenanceServiceImpl implements MaintenanceService {
         if (record.getFinishedAt() != null) {
             throw new BusinessException(409, "维修结果已提交，请勿重复提交");
         }
+        // 完工提交时一并落库维修过程内容，维修员无需先单独保存过程
+        if (!isBlank(dto.diagnosis()) || !isBlank(dto.measures())) {
+            RepairRecord patch = new RepairRecord();
+            patch.setId(record.getId());
+            patch.setDiagnosis(dto.diagnosis());
+            patch.setMeasures(dto.measures());
+            repairRecordMapper.updateProgress(patch);
+            record = repairRecordMapper.selectByOrderAndRoundForUpdate(orderId, order.getRepairRound());
+        }
         if (isBlank(record.getDiagnosis()) || isBlank(record.getMeasures())) {
             throw new BusinessException(409, "提交完成前必须填写维修原因和维修措施");
         }

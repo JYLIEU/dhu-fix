@@ -5,6 +5,7 @@ import com.dhu.fix.modules.inventory.mapper.MaterialRequestDetailMapper;
 import com.dhu.fix.modules.maintenance.contracts.MaintenanceQueryService;
 import com.dhu.fix.modules.maintenance.contracts.RepairRecordView;
 import com.dhu.fix.modules.maintenance.entity.RepairRecord;
+import com.dhu.fix.modules.maintenance.enums.RepairProgress;
 import com.dhu.fix.modules.maintenance.mapper.RepairRecordMapper;
 import com.dhu.fix.modules.maintenance.support.OrderAccessGuard;
 import org.springframework.stereotype.Service;
@@ -38,8 +39,10 @@ public class MaintenanceQueryServiceImpl implements MaintenanceQueryService {
         List<RepairRecord> records = repairRecordMapper.selectByOrderId(orderId);
         List<RepairRecordView> views = new ArrayList<>(records.size());
         for (RepairRecord record : records) {
+            // 已写完工时间的记录一律按已完工返回，避免历史数据里残留的子状态（如 PROCESSING）让验收方看到"维修施工中"。
+            String progress = record.getFinishedAt() != null ? RepairProgress.COMPLETED.name() : record.getProgress();
             views.add(new RepairRecordView(record.getId(), record.getRepairRound(), record.getWorkerId(),
-                    record.getProgress(), record.getDiagnosis(), record.getMeasures(),
+                    progress, record.getDiagnosis(), record.getMeasures(),
                     record.getStartedAt(), record.getFinishedAt()));
         }
         return views;

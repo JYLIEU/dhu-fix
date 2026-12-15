@@ -93,7 +93,7 @@ onMounted(load)
         <template #default="{ row }">
           <el-button v-if="row.status === 'ASSIGNED'" size="small" type="primary" @click="accept(row)">接单</el-button>
           <el-button v-if="row.status === 'ASSIGNED'" size="small" @click="decline(row)">拒单</el-button>
-          <el-button size="small" type="success" plain @click="openWorkspace(row)">工作台</el-button>
+          <el-button v-if="row.status !== 'ASSIGNED'" size="small" type="success" plain @click="openWorkspace(row)">工作台</el-button>
         </template>
       </el-table-column>
     </el-table>
