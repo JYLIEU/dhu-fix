@@ -10,7 +10,7 @@
    - In a second terminal: `powershell -ExecutionPolicy Bypass -File .\scripts\start-frontend.ps1`
 5. If Maven is not on PATH, set `MVN_CMD` in the current PowerShell process or `.env.local` to the actual `mvn.cmd` path. If JDK 17 is not on PATH, set `JAVA_HOME`.
 6. Frontend dependencies are not installed by the script. Run `npm ci` once in `frontend` when needed.
-7. The M1 launcher selects `frontend/vite.m1-local.config.ts`, which inherits the shared Vite settings and forwards `/api` to `http://localhost:8080`. Keep the backend on port 8080 for this setup. From `frontend`, the equivalent command is `npm run dev -- --config vite.m1-local.config.ts --host 127.0.0.1 --port 5173`. Plain `npm run dev` uses the shared proxy on port 8081.
+7. The M1 launcher selects `frontend/vite.m1-local.config.ts`, which inherits the shared Vite settings and forwards `/api` to `http://127.0.0.1:8081` by default. Use SERVER_PORT for the backend and DHU_FIX_PROXY_TARGET in the frontend process to override the defaults. From `frontend`, the equivalent command is `npm run dev -- --config vite.m1-local.config.ts --host 127.0.0.1 --port 5173`. Plain `npm run dev` uses the shared proxy on port 8081.
 
 The backend script loads root `.env.local` into its own process only; it does not persist variables to Windows User/Machine settings and does not print values. The frontend script uses Vite's native `frontend/.env.local` loading. Copy `frontend/.env.local.example` to `frontend/.env.local` only if the API base URL needs overriding.
 

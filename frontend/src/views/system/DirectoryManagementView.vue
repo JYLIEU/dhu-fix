@@ -487,6 +487,7 @@ onMounted(() => load())
       </el-form>
       <el-table v-if="kind !== 'workers'" v-loading="loading" :data="items" row-key="id">
         <template #empty><el-empty :description="loadFailed ? '加载失败，请重试' : '暂无字典记录'" :image-size="64" /></template>
+        <el-table-column prop="id" :label="kind === 'locations' ? '位置ID' : '故障类别ID'" min-width="110" />
         <el-table-column prop="name" label="名称" min-width="140" />
         <el-table-column v-if="kind === 'locations'" label="所属校区" min-width="130"><template #default="{ row }">{{ locationContextFailed && row.level !== 1 ? '未能读取' : locationSummary(row, locationContext).campus }}</template></el-table-column>
         <el-table-column v-if="kind === 'locations'" label="所属楼栋" min-width="130"><template #default="{ row }">{{ locationContextFailed && row.level === 3 ? '未能读取' : locationSummary(row, locationContext).building }}</template></el-table-column>

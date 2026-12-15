@@ -24,9 +24,9 @@ CREATE TABLE IF NOT EXISTS worker_area (
     PRIMARY KEY (worker_id, location_id)
 );
 
-INSERT INTO sys_user (id, status) VALUES (101, 'ENABLED'), (102, 'ENABLED');
+INSERT INTO sys_user (id, status) VALUES (101, 'ENABLED'), (102, 'ENABLED'), (2, 'ENABLED');
 INSERT INTO sys_role (id, role_code) VALUES (1, 'WORKER');
-INSERT INTO sys_user_role (user_id, role_id) VALUES (101, 1), (102, 1);
+INSERT INTO sys_user_role (user_id, role_id) VALUES (101, 1), (102, 1), (2, 1);
 INSERT INTO fault_category (id, name, status) VALUES (1, 'Repair', 'ENABLED');
 INSERT INTO campus_location (id, parent_id, level, name, status) VALUES
     (3, NULL, 1, 'Campus', 'ENABLED'),

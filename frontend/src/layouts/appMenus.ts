@@ -13,6 +13,7 @@ export interface AppMenuItem {
   path: string
   title: string
   /** 可见角色；不填表示所有已登录用户可见。 */
+  children?: AppMenuItem[]
   roles?: string[]
 }
 
@@ -54,6 +55,8 @@ export const appMenus: AppMenuGroup[] = [
   {
     title: '账号与系统（M1）',
     items: [
+      { path: '/admin/system/directory', title: '字典与人员目录', roles: ['SYS_ADMIN'] },
+      { path: '/admin/system/users', title: '账号管理', roles: ['SYS_ADMIN'] },
       { path: '/m1', title: '基础服务' },
       { path: '/account/profile', title: '个人信息' },
       { path: '/account/security', title: '账号安全' }
@@ -65,6 +68,12 @@ export const appMenus: AppMenuGroup[] = [
 export function filterMenus(roles: string[]): AppMenuGroup[] {
   const visible = (item: AppMenuItem) => !item.roles || item.roles.some((r) => roles.includes(r))
   return appMenus
-    .map((group) => ({ ...group, items: group.items.filter(visible) }))
+    .map((group) => {
+      const items = group.items.filter(visible)
+      if (!roles.includes('WORKER') || !items.some(item => item.path === '/m1')) return { ...group, items }
+      const children = items.filter(item => item.path.startsWith('/account/'))
+      return { ...group, items: items.filter(item => !children.includes(item))
+        .map(item => item.path === '/m1' ? { ...item, children } : item) }
+    })
     .filter((group) => group.items.length > 0)
 }

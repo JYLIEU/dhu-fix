@@ -1,5 +1,5 @@
 server:
-  port: ${SERVER_PORT:8080}
+  port: ${SERVER_PORT:8081}
 
 # 文档仅在部署方显式启用时提供；生产保持关闭。
 springdoc:

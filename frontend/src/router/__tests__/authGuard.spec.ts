@@ -53,6 +53,20 @@ describe('统一认证守卫、404兜底与站内回跳', () => {
     expect(router.currentRoute.value.path).toBe(home)
   })
 
+  it.each(['SYS_ADMIN', 'LOGISTICS_ADMIN', 'REPORTER', 'WORKER'])('account management access for %s', async role => {
+    signIn([role])
+    await router.push('/admin/system/users')
+    expect(router.currentRoute.value.name === 'system-users').toBe(role === 'SYS_ADMIN')
+  })
+
+  it.each(['/account/profile', '/account/security', '/admin/system/users', '/admin/system/directory'])(
+    'M1 子页面在公共外壳和内容容器内渲染 %s', async path => {
+      signIn(['SYS_ADMIN'])
+      await router.push(path)
+      expect(router.currentRoute.value.matched.map(record => record.path)).toEqual(['/m1', '/m1', path])
+    }
+  )
+
   function signIn(roles = ['REPORTER']) {
     auth.accessToken = 'test-memory-token'
     auth.currentUser = { userId: 2001, username: 'user', displayName: '用户', roles }

@@ -75,3 +75,15 @@ describe('统一外壳菜单按角色聚合过滤', () => {
     expect(new Set(paths).size).toBe(paths.length)
   })
 })
+
+it.each(['WORKER', 'SYS_ADMIN', 'LOGISTICS_ADMIN', 'REPORTER'])('M1 管理入口和基础服务层级 %s', role => {
+  const items = filterMenus([role]).flatMap(group => group.items)
+  for (const path of ['/admin/system/users', '/admin/system/directory']) {
+    expect(items.filter(item => item.path === path)).toHaveLength(role === 'SYS_ADMIN' ? 1 : 0)
+  }
+  const children = items.find(item => item.path === '/m1')?.children ?? []
+  for (const path of ['/account/profile', '/account/security']) {
+    expect(children.some(item => item.path === path)).toBe(role === 'WORKER')
+    expect([...items, ...children].filter(item => item.path === path)).toHaveLength(1)
+  }
+})
