@@ -241,6 +241,10 @@ public class DispatchServiceImpl implements DispatchService {
         if (oldWorkerId != null) {
             workerDirectoryPort.release(oldWorkerId);
         }
+        // 转派即换人施工，与超时重派同款递增维修轮次：新维修人员在新轮次建立归属自己的维修记录，
+        // 原维修人员的施工/物料/验收记录按旧轮次原样保留为历史。
+        int nextRound = (order.getRepairRound() == null ? 1 : order.getRepairRound()) + 1;
+        order.setRepairRound(nextRound);
         Instant now = Instant.now(clock);
         order = orderStateWriter.apply(order, OrderStatus.TO_ASSIGN, OrderAction.TRANSFER, actor,
                 "管理员转派", null, now, null,

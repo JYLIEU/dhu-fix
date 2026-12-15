@@ -194,8 +194,25 @@ class DispatchLifecycleIT {
         DispatchResult result = dispatchService.transfer(orderId, 1L, targetWorkerId, ADMIN);
         assertTrue(result.assigned());
         assertEquals("ASSIGNED", statusOf(orderId));
+        assertEquals(targetWorkerId, jdbc.queryForObject(
+                "SELECT worker_id FROM repair_order WHERE id = ?", Long.class, orderId));
+        assertEquals(2, roundOf(orderId), "转派必须递增维修轮次，新维修人员在新轮次施工");
         assertEquals(0, activeCount(workerId));
         assertEquals(1, activeCount(targetWorkerId));
+        // 原维修人员的施工记录按旧轮次原样保留为历史，归属不变
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT repair_round FROM repair_record WHERE id = ?", Integer.class, recordId));
+        assertEquals(workerId, jdbc.queryForObject(
+                "SELECT worker_id FROM repair_record WHERE id = ?", Long.class, recordId));
+        // 新维修人员按当前轮次建立归属自己的记录
+        jdbc.update("INSERT INTO repair_record (order_id, repair_round, worker_id, progress, started_at) "
+                + "VALUES (?, 2, ?, 'IN_PROGRESS', CURRENT_TIMESTAMP)", orderId, targetWorkerId);
+        int currentRound = roundOf(orderId);
+        Long currentRecordId = jdbc.queryForObject(
+                "SELECT id FROM repair_record WHERE order_id = ? AND repair_round = ?", Long.class, orderId, currentRound);
+        assertEquals(targetWorkerId, jdbc.queryForObject(
+                "SELECT worker_id FROM repair_record WHERE id = ?", Long.class, currentRecordId),
+                "当前轮次的维修记录应归属实际施工的新维修人员");
     }
 
     // ---------------------------------------------------------------- M2-A
