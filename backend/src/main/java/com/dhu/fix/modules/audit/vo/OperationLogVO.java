@@ -15,9 +15,18 @@ public record OperationLogVO(
         String traceId,
         String errorType,
         String summary,
-        Instant occurredAt
+        Instant occurredAt,
+        String actorName,
+        String targetName
 ) {
-    public static OperationLogVO from(OperationLogEntity e) {
+    public OperationLogVO(long id, Long actorUserId, String action, String targetType, String targetId,
+                          String outcome, long durationMs, String traceId, String errorType, String summary,
+                          Instant occurredAt) {
+        this(id, actorUserId, action, targetType, targetId, outcome, durationMs, traceId, errorType, summary,
+                occurredAt, null, null);
+    }
+
+    public static OperationLogVO from(OperationLogEntity e, String actorName, String targetName) {
         return new OperationLogVO(
                 e.getId(),
                 e.getActorUserId(),
@@ -29,7 +38,9 @@ public record OperationLogVO(
                 e.getTraceId(),
                 e.getErrorType(),
                 e.getSummary(),
-                e.getOccurredAt()
+                e.getOccurredAt(),
+                actorName,
+                targetName
         );
     }
 }

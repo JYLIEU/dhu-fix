@@ -49,7 +49,6 @@ const STATUS_FILTER_OPTIONS = [
 ]
 const PAGE_SIZES = [10, 20, 50]
 
-const inputOrderId = ref<number | undefined>(undefined)
 const order = ref<OrderView | null>(null)
 const myOrders = ref<OrderView[]>([])
 const statusFilter = ref(route.query.status === '' ? '' : optionQueryValue(route.query.status, STATUS_FILTER_OPTIONS) || 'TO_ACCEPT')
@@ -137,7 +136,6 @@ async function loadOrder(targetId: number) {
     const detail = await getOrder(targetId)
     if (seq !== loadSeq) return
     order.value = detail
-    inputOrderId.value = detail.id
   } catch (err: unknown) {
     if (seq !== loadSeq) return
     order.value = null
@@ -156,15 +154,6 @@ async function loadOrder(targetId: number) {
       loadingOrder.value = false
     }
   }
-}
-
-function handleManualSearch() {
-  if (!inputOrderId.value || !Number.isInteger(inputOrderId.value) || inputOrderId.value <= 0) {
-    loadError.value = '请输入有效的正整数工单编号'
-    order.value = null
-    return
-  }
-  handleSelectOrder(inputOrderId.value)
 }
 
 function handleSelectOrder(selectedId: number) {
@@ -220,19 +209,18 @@ function syncFromRoute() {
   const parsed = parsePositiveOrderId(route.query.orderId)
   if (parsed === null) {
     loadSeq++
+    loadingOrder.value = false
     order.value = null
     loadError.value = null
-    inputOrderId.value = undefined
     return
   }
   if (parsed < 0) {
     loadSeq++
+    loadingOrder.value = false
     order.value = null
-    inputOrderId.value = undefined
     loadError.value = '工单编号格式无效，请从工单列表或消息提醒选择有效工单'
     return
   }
-  inputOrderId.value = parsed
   loadOrder(parsed)
 }
 
@@ -247,6 +235,7 @@ watch(
     } else {
       loadSeq++
       listLoadSeq++
+      loadingOrder.value = false
       order.value = null
       myOrders.value = []
       total.value = 0
@@ -376,19 +365,6 @@ onMounted(() => {
             @size-change="handleFilterChange"
           />
         </div>
-
-        <el-divider style="margin: 12px 0" />
-
-        <el-form inline class="toolbar-form">
-          <el-form-item label="按系统编号定位">
-            <el-input-number v-model="inputOrderId" :min="1" :precision="0" controls-position="right" placeholder="系统工单编号" />
-          </el-form-item>
-
-          <el-form-item>
-            <el-button type="primary" :loading="loadingOrder" @click="handleManualSearch">加载工单</el-button>
-            <el-button v-if="order" @click="openOrderDetail(order)">查看业务详情</el-button>
-          </el-form-item>
-        </el-form>
       </template>
 
       <div v-if="order" class="order-brief">
@@ -396,6 +372,7 @@ onMounted(() => {
         <span>标题：{{ order.title }}</span>
         <span v-if="relatedRound">关联记录：第 {{ relatedRound }} 轮维修</span>
         <span v-if="order.reporterId === currentUserId">由我提交</span>
+        <el-button type="primary" link @click="openOrderDetail(order)">查看业务详情</el-button>
       </div>
     </el-card>
 
@@ -417,7 +394,7 @@ onMounted(() => {
 
     <el-empty
       v-else-if="!order"
-      description="请从上方列表选择工单或输入工单编号查看维修记录、验收历史与服务评价"
+      description="请从上方列表选择工单查看维修记录、验收历史与服务评价"
     />
 
     <QualityActionPanel
@@ -470,15 +447,12 @@ onMounted(() => {
   display: flex;
   justify-content: flex-end;
 }
-.toolbar-form {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-}
 .order-brief {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 20px;
+  margin-top: 12px;
   font-size: 13px;
   color: #606266;
 }

@@ -19,6 +19,7 @@ const total = ref(0)
 const records = ref<OperationLogItem[]>([])
 const drawerVisible = ref(false)
 const activeItem = ref<OperationLogItem | null>(null)
+const technicalPanels = ref<string[]>([])
 const route = useRoute()
 let loadSeq = 0
 
@@ -79,8 +80,17 @@ function resetFilters() {
 }
 
 function openDetail(row: OperationLogItem) {
+  technicalPanels.value = []
   activeItem.value = row
   drawerVisible.value = true
+}
+
+function formatActor(row: OperationLogItem) {
+  return row.actorName?.trim() || (row.actorUserId != null ? `账号 #${row.actorUserId}` : '未记录账号')
+}
+
+function showRecorded(value: string | null | undefined, fallback = '未记录') {
+  return value?.trim() ? value : fallback
 }
 
 async function copyTraceId(traceId: string) {
@@ -166,17 +176,15 @@ onMounted(fetchLogs)
       </template>
     </el-alert>
     <el-empty v-else-if="!loading && records.length === 0" description="当前筛选条件下暂无已记录的操作" />
-    <el-table v-else v-loading="loading" :data="records" stripe>
-      <el-table-column label="操作类型" width="160">
+    <el-table v-else v-loading="loading" :data="records" class="audit-list" stripe>
+      <el-table-column label="操作类型" min-width="140">
         <template #default="{ row }">{{ formatAuditAction(row.action) }}</template>
       </el-table-column>
-      <el-table-column label="操作对象" width="180">
-        <template #default="{ row }">{{ formatAuditTarget(row.targetType, row.targetId) }}</template>
+      <el-table-column label="操作对象" min-width="200">
+        <template #default="{ row }">{{ formatAuditTarget(row.targetType, row.targetId, row.targetName) }}</template>
       </el-table-column>
-      <el-table-column label="操作人" width="120">
-        <template #default="{ row }">
-          {{ row.actorUserId != null ? `账号 ${row.actorUserId}` : '未记录账号' }}
-        </template>
+      <el-table-column label="操作人" min-width="120">
+        <template #default="{ row }">{{ formatActor(row) }}</template>
       </el-table-column>
       <el-table-column label="执行结果" width="130">
         <template #default="{ row }">
@@ -210,17 +218,17 @@ onMounted(fetchLogs)
       />
     </div>
 
-    <el-drawer v-model="drawerVisible" title="操作日志详情" size="460px">
+    <el-drawer v-model="drawerVisible" title="操作日志详情" size="min(100%, 640px)">
       <template v-if="activeItem">
-        <el-descriptions title="业务信息" :column="1" border>
+        <el-descriptions class="detail-table" title="业务信息" :column="1" border>
           <el-descriptions-item label="操作类型">
             {{ formatAuditAction(activeItem.action) }}
           </el-descriptions-item>
           <el-descriptions-item label="操作对象">
-            {{ formatAuditTarget(activeItem.targetType, activeItem.targetId) }}
+            {{ formatAuditTarget(activeItem.targetType, activeItem.targetId, activeItem.targetName) }}
           </el-descriptions-item>
           <el-descriptions-item label="操作人">
-            {{ activeItem.actorUserId != null ? `账号 ${activeItem.actorUserId}` : '未记录账号' }}
+            {{ formatActor(activeItem) }}
           </el-descriptions-item>
           <el-descriptions-item label="执行结果">
             <el-tag :type="formatAuditOutcome(activeItem.outcome).tagType" size="small">
@@ -240,20 +248,32 @@ onMounted(fetchLogs)
           </el-descriptions-item>
         </el-descriptions>
 
-        <el-descriptions title="技术与排障信息" :column="1" border style="margin-top: 20px">
-          <el-descriptions-item label="请求追踪编号">
-            <div class="trace-row">
-              <span>{{ activeItem.traceId || '未记录' }}</span>
-              <el-button v-if="activeItem.traceId" type="primary" link size="small" @click="copyTraceId(activeItem.traceId)">
-                复制
-              </el-button>
-            </div>
-          </el-descriptions-item>
-          <el-descriptions-item label="原始动作编码">{{ activeItem.action }}</el-descriptions-item>
-          <el-descriptions-item label="原始对象类型">{{ activeItem.targetType }}</el-descriptions-item>
-          <el-descriptions-item label="异常类型">{{ activeItem.errorType ?? '--' }}</el-descriptions-item>
-          <el-descriptions-item label="脱敏参数摘要">{{ activeItem.summary ?? '--' }}</el-descriptions-item>
-        </el-descriptions>
+        <el-collapse v-model="technicalPanels" class="technical-details">
+          <el-collapse-item title="技术与排障信息" name="technical">
+            <el-descriptions class="detail-table" :column="1" border>
+              <el-descriptions-item label="请求追踪编号">
+                <div class="trace-row">
+                  <span>{{ showRecorded(activeItem.traceId) }}</span>
+                  <el-button
+                    v-if="activeItem.traceId?.trim()"
+                    type="primary"
+                    link
+                    size="small"
+                    aria-label="复制请求追踪编号"
+                    @click="copyTraceId(activeItem.traceId)"
+                  >复制</el-button>
+                </div>
+              </el-descriptions-item>
+              <el-descriptions-item label="原始动作编码">{{ showRecorded(activeItem.action) }}</el-descriptions-item>
+              <el-descriptions-item label="原始对象类型">{{ showRecorded(activeItem.targetType) }}</el-descriptions-item>
+              <el-descriptions-item label="原始对象编号">{{ showRecorded(activeItem.targetId) }}</el-descriptions-item>
+              <el-descriptions-item label="异常类型">{{ showRecorded(activeItem.errorType, '无异常类型记录') }}</el-descriptions-item>
+              <el-descriptions-item label="脱敏参数摘要">
+                <div class="audit-summary">{{ showRecorded(activeItem.summary, '无参数摘要') }}</div>
+              </el-descriptions-item>
+            </el-descriptions>
+          </el-collapse-item>
+        </el-collapse>
       </template>
     </el-drawer>
   </el-card>
@@ -285,11 +305,37 @@ onMounted(fetchLogs)
   color: #f56c6c;
   font-weight: 700;
 }
+.audit-list :deep(.cell),
+.detail-table :deep(.el-descriptions__cell) {
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+.detail-table :deep(.el-descriptions__table) {
+  table-layout: fixed;
+  width: 100%;
+}
+.detail-table :deep(.el-descriptions__label) {
+  width: clamp(92px, 25vw, 130px);
+  vertical-align: top;
+}
+.technical-details {
+  margin-top: 20px;
+}
 .trace-row {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 8px;
+}
+.trace-row span {
+  min-width: 0;
+  user-select: text;
+}
+.trace-row :deep(.el-button) {
+  flex-shrink: 0;
+}
+.audit-summary {
+  white-space: pre-wrap;
 }
 .pager {
   margin-top: 16px;

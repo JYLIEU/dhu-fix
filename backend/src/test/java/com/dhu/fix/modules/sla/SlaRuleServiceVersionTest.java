@@ -14,6 +14,8 @@ import com.dhu.fix.modules.sla.service.impl.SlaRuleServiceImpl;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -133,13 +135,41 @@ class SlaRuleServiceVersionTest {
         verify(transactionManager, never()).commit(any());
     }
 
-    @Test
-    void invalidRuleInputsAreRejectedBeforeTheServiceCanWrite() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"-1", "0", "1.5", "1.0", "1e1", "null", "\"\"", "\"15\"", "2147483648"})
+    void invalidRuleInputsAreRejectedBeforeTheServiceCanWrite(String invalid) throws Exception {
         var mvc = MockMvcBuilders.standaloneSetup(new SlaAdminController(actorAccessor, controllerService))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
-        mvc.perform(put("/api/admin/sla-rules").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"priority\":\"UNKNOWN\",\"acceptMinutes\":0,\"repairMinutes\":null}"))
-                .andExpect(status().isBadRequest());
+        for (String body : List.of(
+                "{\"priority\":\"NORMAL\",\"acceptMinutes\":%s,\"repairMinutes\":10}".formatted(invalid),
+                "{\"priority\":\"NORMAL\",\"acceptMinutes\":10,\"repairMinutes\":%s}".formatted(invalid))) {
+            mvc.perform(put("/api/admin/sla-rules").contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isBadRequest());
+        }
         verifyNoInteractions(actorAccessor, controllerService, mapper);
+    }
+
+    @Test
+    void missingMinutesAndInvalidPriorityAreRejected() throws Exception {
+        var mvc = MockMvcBuilders.standaloneSetup(new SlaAdminController(actorAccessor, controllerService))
+                .setControllerAdvice(new GlobalExceptionHandler()).build();
+        for (String body : List.of(
+                "{\"priority\":\"NORMAL\",\"repairMinutes\":10}",
+                "{\"priority\":\"UNKNOWN\",\"acceptMinutes\":20,\"repairMinutes\":10}")) {
+            mvc.perform(put("/api/admin/sla-rules").contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isBadRequest());
+        }
+        verifyNoInteractions(actorAccessor, controllerService, mapper);
+    }
+
+    @Test
+    void exactIntegerLimitsArePassedToTheServiceWithoutCoercion() throws Exception {
+        var mvc = MockMvcBuilders.standaloneSetup(new SlaAdminController(actorAccessor, controllerService))
+                .setControllerAdvice(new GlobalExceptionHandler()).build();
+        when(actorAccessor.requireActor()).thenReturn(SYS);
+        mvc.perform(put("/api/admin/sla-rules").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"priority\":\"NORMAL\",\"acceptMinutes\":1,\"repairMinutes\":2147483647}"))
+                .andExpect(status().isOk());
+        verify(controllerService).publishNewVersion(new SlaRuleUpdateRequest("NORMAL", 1, Integer.MAX_VALUE), SYS);
     }
 }

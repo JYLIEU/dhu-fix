@@ -618,6 +618,51 @@ class M4RealSlaAndAnalyticsIT {
     }
 
     @Test
+    void failedTimeoutCommandRollsBackDispatchAndCanBeRetried() {
+        Instant now = clock.instant();
+        Timestamp started = Timestamp.from(now.minusSeconds(600));
+        Timestamp deadline = Timestamp.from(now.minusSeconds(60));
+        long orderId = insertOrder("WX-SLA-ROLLBACK", 101L, 1001L, "ASSIGNED", 2L, 1,
+                started.toInstant(), deadline.toInstant(), 0);
+        jdbc.update("""
+                INSERT INTO order_phase_sla (order_id, repair_round, phase, phase_started_at, deadline, rule_version, created_at)
+                VALUES (?, 1, 'ACCEPT', ?, ?, 1, ?)
+                """, orderId, started, deadline, started);
+        jdbc.update("UPDATE worker_profile SET active_count = 1 WHERE id = ?", 1001L);
+        var workerLoads = jdbc.queryForList("SELECT id, active_count FROM worker_profile ORDER BY id");
+
+        // Reject the final command insert after the real dispatch service has attempted its writes.
+        jdbc.execute("ALTER TABLE dispatch_command ADD CONSTRAINT reject_timeout_command CHECK (order_id <> " + orderId + ")");
+        try {
+            slaEventService.scanAcceptTimeouts(now);
+            slaEventService.processDueEvents(now);
+
+            assertThat(jdbc.queryForMap("SELECT status, retry_count FROM sla_event WHERE order_id = ?", orderId))
+                    .containsEntry("status", "RETRY_WAIT").containsEntry("retry_count", 1);
+            assertThat(jdbc.queryForObject("SELECT last_error FROM sla_event WHERE order_id = ?", String.class, orderId))
+                    .containsIgnoringCase("reject_timeout_command");
+            assertThat(jdbc.queryForMap("SELECT status, version, worker_id FROM repair_order WHERE id = ?", orderId))
+                    .containsEntry("status", "ASSIGNED").containsEntry("version", 2L).containsEntry("worker_id", 1001L);
+            assertThat(timeoutReassigns(orderId)).isZero();
+            assertThat(jdbc.queryForList("SELECT id, active_count FROM worker_profile ORDER BY id")).isEqualTo(workerLoads);
+            assertThat(jdbc.queryForList("SELECT action FROM order_flow WHERE order_id = ?", String.class, orderId)).isEmpty();
+            assertThat(jdbc.queryForList("SELECT id FROM dispatch_record WHERE order_id = ?", Long.class, orderId)).isEmpty();
+            assertThat(jdbc.queryForList("SELECT command_id FROM dispatch_command WHERE order_id = ?", String.class, orderId)).isEmpty();
+            assertThat(jdbc.queryForList("SELECT phase, phase_ended_at FROM order_phase_sla WHERE order_id = ?", orderId))
+                    .singleElement().satisfies(row -> assertThat(row)
+                            .containsEntry("phase", "ACCEPT").containsEntry("phase_ended_at", null));
+            assertThat(jdbc.queryForList("SELECT id FROM notification WHERE order_id = ?", Long.class, orderId)).isEmpty();
+        } finally {
+            jdbc.execute("ALTER TABLE dispatch_command DROP CONSTRAINT reject_timeout_command");
+        }
+
+        slaEventService.processDueEvents(now.plus(Duration.ofMinutes(3)));
+        assertThat(jdbc.queryForList("SELECT status FROM sla_event WHERE order_id = ?", String.class, orderId))
+                .containsExactly("REASSIGNED");
+        assertThat(timeoutReassigns(orderId)).isEqualTo(1);
+    }
+
+    @Test
     void shouldRejectRepairPhotosWhenFileStorageIsDisabledAndRollBackProgress() throws Exception {
         assertThat(context.getBeansOfType(FileStorageService.class)).isEmpty();
         Instant now = clock.instant();

@@ -11,6 +11,10 @@
         <if test="q.orderId != null">
             AND e.order_id = #{q.orderId}
         </if>
+        <if test="q.keyword != null and q.keyword != ''">
+            AND (LOCATE(LOWER(#{q.keyword}), LOWER(o.order_no)) &gt; 0
+                 OR LOCATE(LOWER(#{q.keyword}), LOWER(o.title)) &gt; 0)
+        </if>
         <if test="q.eventType != null and q.eventType != ''">
             AND e.event_type = #{q.eventType}
         </if>
@@ -124,7 +128,8 @@
 
     <select id="selectByQuery" resultType="com.dhu.fix.modules.sla.entity.SlaEvent">
         SELECT e.id, e.order_id, e.repair_round, e.event_key, e.phase_version, e.event_type, e.status,
-               e.retry_count, e.next_retry_at, e.last_error, e.deadline, e.detected_at, e.created_at, e.updated_at
+               e.retry_count, e.next_retry_at, e.last_error, e.deadline, e.detected_at, e.created_at, e.updated_at,
+               o.order_no, o.title AS order_title
         FROM sla_event e
         <include refid="CampusScopeJoin"/>
         <where>

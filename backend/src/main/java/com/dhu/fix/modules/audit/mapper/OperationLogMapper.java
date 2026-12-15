@@ -10,9 +10,13 @@ import org.apache.ibatis.annotations.Param;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 
 @Mapper
 public interface OperationLogMapper {
+
+    record DisplayName(Long id, String name) {
+    }
 
     int insert(OperationLogEntity entity);
 
@@ -21,6 +25,7 @@ public interface OperationLogMapper {
     List<OperationLogEntity> selectByQuery(@Param("q") OperationLogQuery query,
                                            @Param("offset") int offset,
                                            @Param("limit") int limit);
+    List<DisplayName> selectDisplayNames(@Param("kind") String kind, @Param("ids") Set<Long> ids);
 
     PerformanceSummaryVO selectPerformanceSummary(@Param("startTime") Instant startTime,
                                                   @Param("endTime") Instant endTime,

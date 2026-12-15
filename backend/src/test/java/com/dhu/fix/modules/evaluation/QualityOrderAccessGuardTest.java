@@ -266,6 +266,6 @@ class QualityOrderAccessGuardTest {
         assertThatThrownBy(() -> service.listRepairRecords(ORDER_ID, crossCampusLogistics))
                 .isInstanceOf(BusinessException.class)
                 .extracting("code").isEqualTo(403);
-        verifyNoInteractions(maintenanceQuery);
+        verifyNoInteractions(maintenanceQuery, acceptanceMapper);
     }
 }

@@ -100,6 +100,9 @@ describe('M4 质量工作台、时间线与 SLA 权限视图', () => {
     expect(authedHtml).not.toContain('value="1024"')
     expect(authedHtml).not.toContain('#1024')
     expect(authedHtml).not.toContain('独立联调预览入口')
+    expect(authedHtml).not.toContain('按系统编号定位')
+    expect(authedHtml).not.toContain('系统工单编号')
+    expect(authedHtml).toContain('请从上方列表选择工单查看维修记录')
 
     const invalidHtml = await renderComponent(QualityWorkbenchView, {
       roles: ['REPORTER'],

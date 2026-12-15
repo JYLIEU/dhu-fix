@@ -254,7 +254,7 @@ onBeforeUnmount(() => {
             <template #default="{ row }">{{ formatAuditAction(row.action) }}</template>
           </el-table-column>
           <el-table-column label="操作对象" width="160">
-            <template #default="{ row }">{{ formatAuditTarget(row.targetType, row.targetId) }}</template>
+            <template #default="{ row }">{{ formatAuditTarget(row.targetType, row.targetId, row.targetName) }}</template>
           </el-table-column>
           <el-table-column label="结果" width="120">
             <template #default="{ row }">

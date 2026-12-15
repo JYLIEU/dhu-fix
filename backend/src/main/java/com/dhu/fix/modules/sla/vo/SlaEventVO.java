@@ -17,7 +17,9 @@ public record SlaEventVO(
         String lastError,
         Instant deadline,
         Instant detectedAt,
-        Instant updatedAt
+        Instant updatedAt,
+        String orderNo,
+        String orderTitle
 ) {
     public static SlaEventVO from(SlaEvent e) {
         return new SlaEventVO(
@@ -33,7 +35,9 @@ public record SlaEventVO(
                 e.getLastError(),
                 e.getDeadline(),
                 e.getDetectedAt(),
-                e.getUpdatedAt()
+                e.getUpdatedAt(),
+                e.getOrderNo(),
+                e.getOrderTitle()
         );
     }
 }

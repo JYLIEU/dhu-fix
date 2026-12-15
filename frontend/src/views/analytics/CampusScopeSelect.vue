@@ -3,9 +3,16 @@ import { onMounted, ref } from 'vue'
 import { getCampusOptions, type CampusOption } from '@/api/analytics'
 
 const campusId = defineModel<number>()
+const emit = defineEmits<{ unavailable: [campusId: number] }>()
 const options = ref<CampusOption[]>([])
 const loading = ref(true)
 const failed = ref(false)
+
+function clearUnavailableCampus() {
+  if (campusId.value === undefined) return
+  emit('unavailable', campusId.value)
+  campusId.value = undefined
+}
 
 async function loadOptions() {
   loading.value = true
@@ -13,11 +20,11 @@ async function loadOptions() {
   try {
     options.value = await getCampusOptions()
     if (campusId.value !== undefined && !options.value.some(({ id }) => id === campusId.value)) {
-      campusId.value = undefined
+      clearUnavailableCampus()
     }
   } catch {
     options.value = []
-    campusId.value = undefined
+    clearUnavailableCampus()
     failed.value = true
   } finally {
     loading.value = false

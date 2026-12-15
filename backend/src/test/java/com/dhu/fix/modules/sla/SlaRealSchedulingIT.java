@@ -1,8 +1,10 @@
 package com.dhu.fix.modules.sla;
 
 import com.dhu.fix.common.contract.RoleCodes;
+import com.dhu.fix.modules.sla.controller.SlaAdminController;
 import com.dhu.fix.modules.stub.InMemoryWorkOrderStub;
 import com.dhu.fix.modules.stub.TestIdentityStub;
+import com.dhu.fix.security.JwtTokenService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -10,12 +12,15 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.config.ScheduledTaskHolder;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -47,6 +52,10 @@ class SlaRealSchedulingIT {
     private JdbcTemplate jdbc;
     @Autowired
     private ScheduledTaskHolder scheduledTaskHolder;
+    @Autowired
+    private SlaAdminController slaAdminController;
+    @Autowired
+    private JwtTokenService tokens;
 
     @BeforeEach
     void setUp() {
@@ -127,5 +136,15 @@ class SlaRealSchedulingIT {
         assertThat(jdbc.queryForObject("SELECT COUNT(1) FROM notification WHERE order_id = 901", Long.class)).isEqualTo(1L);
         assertThat(jdbc.queryForObject("SELECT COUNT(1) FROM notification WHERE order_id = 902", Long.class)).isEqualTo(1L);
         assertThat(jdbc.queryForObject("SELECT worker_id FROM repair_order WHERE id = 901", Long.class)).isEqualTo(1002L);
+
+        jdbc.update("INSERT INTO sys_role (id, role_code, role_name) VALUES (4, ?, 'System administrator')", RoleCodes.SYS_ADMIN);
+        jdbc.update("INSERT INTO sys_user_role (user_id, role_id) VALUES (101, 4)");
+        var claims = tokens.parse(tokens.issue(101L, 1L));
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(claims, null, List.of()));
+        try {
+            assertThat(slaAdminController.listEvents(null).data().schedulingEnabled()).isTrue();
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
     }
 }

@@ -213,6 +213,7 @@ export const AUDIT_TARGET_TYPE_LABELS: Record<string, string> = {
   SLA_RULE: '服务时限标准',
   SLA_EVENT: '超时预警事件',
   NOTIFICATION: '站内消息',
+  FILE_METADATA: '附件',
   MATERIAL: '维修物料',
   MATERIAL_CATEGORY: '物料分类',
   MATERIAL_REQUEST: '领料申请',
@@ -224,9 +225,12 @@ export const AUDIT_TARGET_TYPE_LABELS: Record<string, string> = {
   WORKER_AREA: '维修服务区域'
 }
 
-export function formatAuditTarget(targetType: string, targetId?: string | null): string {
+export function formatAuditTarget(targetType: string, targetId?: string | null, targetName?: string | null): string {
   const typeLabel = AUDIT_TARGET_TYPE_LABELS[targetType] ?? '业务对象'
-  if (!targetId) {
+  if (targetName?.trim()) {
+    return `${typeLabel}（${targetName.trim()}）`
+  }
+  if (!targetId?.trim()) {
     return typeLabel
   }
   if (targetType === 'SLA_RULE' && SLA_PRIORITY_META[targetId]) {
@@ -257,6 +261,14 @@ export function shanghaiPickerTimeToUtc(value?: string): string | undefined {
   return Number.isNaN(date.getTime()) ? undefined : date.toISOString()
 }
 
+export const MAX_SLA_RULE_MINUTES = 2_147_483_647
+
+export function parseSlaRuleMinutes(input: string): number | undefined {
+  if (!input || /[^0-9]/.test(input)) return undefined
+  const minutes = Number(input)
+  return minutes >= 1 && minutes <= MAX_SLA_RULE_MINUTES ? minutes : undefined
+}
+
 export function formatRuleDuration(minutes: number | null | undefined): string {
   if (minutes === null || minutes === undefined || Number.isNaN(minutes)) {
     return '暂无数据'
@@ -266,7 +278,8 @@ export function formatRuleDuration(minutes: number | null | undefined): string {
     return `${value} 分钟`
   }
   const hours = Number((value / 60).toFixed(1))
-  return `${value} 分钟（${hours} 小时）`
+  const approximation = value % 6 === 0 ? '' : '约 '
+  return `${value} 分钟（${approximation}${hours} 小时）`
 }
 
 /**
