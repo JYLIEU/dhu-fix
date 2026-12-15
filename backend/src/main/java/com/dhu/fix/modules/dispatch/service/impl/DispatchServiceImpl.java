@@ -58,8 +58,6 @@ public class DispatchServiceImpl implements DispatchService {
 
     /** 跨轮连续超时重派上限；返修后清零。 */
     private static final int MAX_TIMEOUT_REASSIGNS = 2;
-    /** 候选容量抢占失败后的有限重选次数。 */
-    private static final int MAX_RESELECT = 3;
     /** M4 SlaRuleService 仅支持的接单阶段。 */
     private static final String PHASE_ACCEPT = "ACCEPT";
 
@@ -146,7 +144,9 @@ public class DispatchServiceImpl implements DispatchService {
             return DispatchResult.noCandidate(order.getVersion());
         }
 
-        for (int attempt = 0; attempt < MAX_RESELECT && !candidates.isEmpty(); attempt++) {
+        // 与超时重派（doReassign）统一：遍历全部候选直至抢占成功或列表耗尽，
+        // 避免仍有可用候选人却被重选上限截断为 NO_CANDIDATE。
+        while (!candidates.isEmpty()) {
             Optional<WorkerCandidate> selected = strategy.select(context, candidates);
             if (selected.isEmpty()) {
                 break;
@@ -346,7 +346,9 @@ public class DispatchServiceImpl implements DispatchService {
                 workerDirectoryPort.findEligible(order.getCategoryId(), order.getLocationId()));
         DispatchContext context = new DispatchContext(order.getId(), order.getPriority(),
                 order.getCategoryId(), order.getLocationId());
-        for (int attempt = 0; attempt < MAX_RESELECT && !candidates.isEmpty(); attempt++) {
+        // 与超时重派（doReassign）统一：遍历全部候选直至抢占成功或列表耗尽，
+        // 避免仍有可用候选人却被重选上限截断为 NO_CANDIDATE。
+        while (!candidates.isEmpty()) {
             Optional<WorkerCandidate> selected = strategy.select(context, candidates);
             if (selected.isEmpty()) {
                 break;
