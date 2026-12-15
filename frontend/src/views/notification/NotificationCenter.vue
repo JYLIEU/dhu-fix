@@ -9,7 +9,10 @@ import {
   type NotificationItem
 } from '@/api/notification'
 import { emitNotificationSync } from '@/utils/m4NotificationSync'
-import { notificationOrderLocation, optionQueryValue, positiveQueryInteger } from '@/utils/m4Navigation'
+import { useAuthStore } from '@/stores/auth'
+import { optionQueryValue, positiveQueryInteger } from '@/utils/m4Navigation'
+import ReworkNotificationDialog from './ReworkNotificationDialog.vue'
+import { useNotificationOrder } from './useNotificationOrder'
 import {
   formatNotificationContent,
   formatNotificationType,
@@ -19,6 +22,8 @@ import {
 
 const router = useRouter()
 const route = useRoute()
+const auth = useAuthStore()
+const { history, openNotificationOrder, clearNotificationOrder, returnToNotifications } = useNotificationOrder()
 const loading = ref(false)
 const loadError = ref<string | null>(null)
 const unreadTotal = ref(0)
@@ -35,6 +40,7 @@ const query = reactive({
 
 async function fetchList() {
   const seq = ++loadSeq
+  const session = auth.sessionVersion
   loading.value = true
   loadError.value = null
   try {
@@ -47,7 +53,7 @@ async function fetchList() {
       }),
       getUnreadCount()
     ])
-    if (seq !== loadSeq) return
+    if (seq !== loadSeq || session !== auth.sessionVersion) return
     if (query.unreadOnly && pageRes.records.length === 0 && query.page > 1) {
       query.page -= 1
       await fetchList()
@@ -57,7 +63,7 @@ async function fetchList() {
     total.value = pageRes.total
     unreadTotal.value = countRes.unreadCount
   } catch {
-    if (seq !== loadSeq) return
+    if (seq !== loadSeq || session !== auth.sessionVersion) return
     records.value = []
     loadError.value = '站内消息加载失败，请重试'
   } finally {
@@ -69,27 +75,26 @@ async function fetchList() {
 
 async function handleMarkRead(row: NotificationItem) {
   if (row.read) return
+  const session = auth.sessionVersion
   try {
     const updated = await markNotificationRead(row.id)
+    if (session !== auth.sessionVersion) return
     row.read = updated.read
     row.readAt = updated.readAt
     emitNotificationSync()
     ElMessage.success('已标记为已读')
     await fetchList()
   } catch {
-    ElMessage.error('标记已读失败，请稍后重试')
+    if (session === auth.sessionVersion) ElMessage.error('标记已读失败，请稍后重试')
   }
 }
 
 async function handleOpenOrder(row: NotificationItem) {
-  if (!row.read) {
-    await handleMarkRead(row)
-  }
   const returnTo = router.resolve({
     name: 'notification-center',
     query: { type: query.type || undefined, unreadOnly: query.unreadOnly ? '1' : undefined, page: query.page }
   }).fullPath
-  router.push(notificationOrderLocation(row, returnTo))
+  await openNotificationOrder(row, returnTo, () => handleMarkRead(row))
 }
 
 function resetSearch() {
@@ -103,6 +108,16 @@ watch(() => [route.query.type, route.query.unreadOnly, route.query.page], ([type
   query.unreadOnly = unreadOnly === '1'
   query.page = positiveQueryInteger(page) ?? 1
   fetchList()
+})
+
+watch(() => auth.sessionVersion, () => {
+  loadSeq++
+  records.value = []
+  unreadTotal.value = 0
+  total.value = 0
+  loading.value = false
+  loadError.value = null
+  if (auth.isAuthenticated) void fetchList()
 })
 
 onMounted(fetchList)
@@ -181,6 +196,12 @@ onMounted(fetchList)
       />
     </div>
   </el-card>
+  <ReworkNotificationDialog
+    v-if="history"
+    :history="history"
+    @close="clearNotificationOrder"
+    @return-to-notifications="returnToNotifications"
+  />
 </template>
 
 <style scoped>

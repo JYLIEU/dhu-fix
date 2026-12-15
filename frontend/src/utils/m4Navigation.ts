@@ -1,5 +1,5 @@
 import type { LocationQuery, Router } from 'vue-router'
-import type { NotificationItem } from '@/api/notification'
+import { checkNotificationOrderAccess, type NotificationItem } from '@/api/notification'
 import { safeRedirect } from '@/router/authGuard'
 
 const QUALITY_ORIGINS = [
@@ -70,6 +70,34 @@ export function notificationOrderLocation(item: NotificationItem, returnTo: stri
   return {
     name: 'quality-workbench',
     query: { orderId: item.orderId, repairRound: round, returnTo }
+  }
+}
+
+export interface ReworkNotificationHistory {
+  orderId: number
+  repairRound: number
+  content: string
+  createdAt: string
+}
+
+export async function resolveNotificationOrder(item: NotificationItem, returnTo: string): Promise<
+  { location: ReturnType<typeof notificationOrderLocation> } | { history: ReworkNotificationHistory }
+> {
+  const location = notificationOrderLocation(item, returnTo)
+  const orderId = item.orderId
+  const round = location.query?.repairRound
+  const reworkEvent = /^order:(\d+):v\d+:REQUEST_REWORK$/.exec(item.eventKey)
+  if (item.type !== 'ORDER_PROGRESS' || !orderId || !round || !reworkEvent || Number(reworkEvent[1]) !== orderId) {
+    return { location }
+  }
+
+  try {
+    await checkNotificationOrderAccess(orderId)
+    return { location }
+  } catch (error) {
+    const status = (error as { response?: { status?: number } } | null)?.response?.status
+    if (status !== 403 && status !== 404) throw error
+    return { history: { orderId, repairRound: round, content: item.content, createdAt: item.createdAt } }
   }
 }
 
