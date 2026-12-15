@@ -151,7 +151,8 @@ class MaintenanceEndToEndIT {
 
         Map<String, Object> record = jdbc.queryForMap(
                 "SELECT progress AS PROGRESS, diagnosis AS DIAGNOSIS, measures AS MEASURES, finished_at AS FINISHED_AT FROM repair_record WHERE order_id = 10");
-        assertThat(record.get("PROGRESS")).isEqualTo("PROCESSING");
+        // 完工后维修记录进入 COMPLETED 终态，供前端区分"维修施工中"与"已完工"
+        assertThat(record.get("PROGRESS")).isEqualTo("COMPLETED");
         assertThat(record.get("DIAGNOSIS")).isEqualTo("阀门老化");
         assertThat(record.get("MEASURES")).isEqualTo("更换阀门");
         assertThat(record.get("FINISHED_AT")).isNotNull();
