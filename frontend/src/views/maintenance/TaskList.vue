@@ -18,6 +18,13 @@ const statusText: Record<string, string> = {
   TO_ACCEPT: '待验收'
 }
 
+const progressText: Record<string, string> = {
+  INSPECTING: '现场勘察中',
+  WAITING_MATERIAL: '等待领料',
+  PROCESSING: '维修施工中',
+  COMPLETED: '已完工'
+}
+
 async function load() {
   loading.value = true
   try {
@@ -76,7 +83,9 @@ onMounted(load)
         <template #default="{ row }">{{ statusText[row.status] ?? row.status }}</template>
       </el-table-column>
       <el-table-column prop="repairRound" label="轮次" width="70" />
-      <el-table-column prop="progress" label="维修子状态" width="120" />
+      <el-table-column label="维修子状态" width="120">
+        <template #default="{ row }">{{ progressText[row.progress] ?? row.progress }}</template>
+      </el-table-column>
       <el-table-column label="SLA 截止" min-width="170">
         <template #default="{ row }">{{ formatTime(row.deadline) }}</template>
       </el-table-column>
@@ -84,7 +93,7 @@ onMounted(load)
         <template #default="{ row }">
           <el-button v-if="row.status === 'ASSIGNED'" size="small" type="primary" @click="accept(row)">接单</el-button>
           <el-button v-if="row.status === 'ASSIGNED'" size="small" @click="decline(row)">拒单</el-button>
-          <el-button size="small" type="success" plain @click="openWorkspace(row)">工作台</el-button>
+          <el-button v-if="row.status !== 'ASSIGNED'" size="small" type="success" plain @click="openWorkspace(row)">工作台</el-button>
         </template>
       </el-table-column>
     </el-table>

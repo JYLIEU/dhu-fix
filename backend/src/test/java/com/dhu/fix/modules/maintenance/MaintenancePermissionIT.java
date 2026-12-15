@@ -122,7 +122,7 @@ class MaintenancePermissionIT {
         jdbc.update("INSERT INTO material_request (id, repair_record_id, requester_id, status) "
                 + "VALUES (1, 5, 2001, 'PENDING')");
 
-        assertThatThrownBy(() -> maintenanceService.complete(10L, new CompleteRepairDTO(3L, null), worker101))
+        assertThatThrownBy(() -> maintenanceService.complete(10L, new CompleteRepairDTO(3L, null, null, null), worker101))
                 .isInstanceOf(BusinessException.class)
                 .extracting("code").isEqualTo(409);
     }
@@ -131,7 +131,7 @@ class MaintenancePermissionIT {
     void completeRejectsWhenDiagnosisOrMeasuresMissing() {
         toProcessingWithBlankRecord(); // 维修记录已接单但未填原因/措施，且无未结算领用单
 
-        assertThatThrownBy(() -> maintenanceService.complete(10L, new CompleteRepairDTO(3L, null), worker101))
+        assertThatThrownBy(() -> maintenanceService.complete(10L, new CompleteRepairDTO(3L, null, null, null), worker101))
                 .isInstanceOf(BusinessException.class)
                 .extracting("code").isEqualTo(409);
     }

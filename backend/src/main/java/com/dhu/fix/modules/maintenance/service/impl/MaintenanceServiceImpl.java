@@ -88,7 +88,8 @@ public class MaintenanceServiceImpl implements MaintenanceService {
             if ("PROCESSING".equals(order.getStatus())) {
                 RepairRecord existing = repairRecordMapper.selectByOrderAndRound(orderId, order.getRepairRound());
                 if (existing != null) {
-                    // 重复接单：返回当前快照，不重复创建维修记录
+                    // 重复接单：返回当前快照，不重复创建维修记录。
+                    requireRecordOwnership(existing, workerId);
                     return toSnapshot(order);
                 }
             }
@@ -99,7 +100,11 @@ public class MaintenanceServiceImpl implements MaintenanceService {
         OrderSnapshot snapshot = requireWorkOrderService().transition(
                 new TransitionCommand(orderId, dto.expectedVersion(), OrderAction.ACCEPT, null, null), actor);
         int round = snapshot.repairRound();
-        if (repairRecordMapper.selectByOrderAndRound(orderId, round) != null) {
+        RepairRecord existing = repairRecordMapper.selectByOrderAndRound(orderId, round);
+        if (existing != null) {
+            // 与 M2 约定：转派/返修重派均递增 repair_round，新维修员在新轮次建立自己的记录。
+            // 若旧轮次记录仍属于其他维修人员，说明轮次未按契约递增，直接拒绝以免脏归属落库。
+            requireRecordOwnership(existing, workerId);
             return snapshot;
         }
 
@@ -133,6 +138,7 @@ public class MaintenanceServiceImpl implements MaintenanceService {
     public RepairRecordView saveProgress(long orderId, RepairProgressDTO dto, Actor actor) {
         RoleGuard.requireWorker(actor);
         MaintenanceTaskView order = lockAssignedOrder(orderId, actor);
+        long workerId = currentWorkerId(actor);
         if (!"PROCESSING".equals(order.getStatus())) {
             throw new BusinessException(409, "仅维修处理中的工单可以登记过程");
         }
@@ -142,6 +148,7 @@ public class MaintenanceServiceImpl implements MaintenanceService {
         if (record == null) {
             throw new BusinessException(409, "请先接单后再登记维修过程");
         }
+        requireRecordOwnership(record, workerId);
         if (record.getFinishedAt() != null) {
             throw new BusinessException(409, "维修结果已提交，不能继续登记");
         }
@@ -181,6 +188,7 @@ public class MaintenanceServiceImpl implements MaintenanceService {
     public OrderSnapshot complete(long orderId, CompleteRepairDTO dto, Actor actor) {
         RoleGuard.requireWorker(actor);
         MaintenanceTaskView order = lockAssignedOrder(orderId, actor);
+        long workerId = currentWorkerId(actor);
         if (!"PROCESSING".equals(order.getStatus())) {
             throw new BusinessException(409, "仅维修处理中的工单可以提交完成");
         }
@@ -190,8 +198,18 @@ public class MaintenanceServiceImpl implements MaintenanceService {
         if (record == null) {
             throw new BusinessException(409, "维修记录不存在，请先接单");
         }
+        requireRecordOwnership(record, workerId);
         if (record.getFinishedAt() != null) {
             throw new BusinessException(409, "维修结果已提交，请勿重复提交");
+        }
+        // 完工提交时一并落库维修过程内容，维修员无需先单独保存过程
+        if (!isBlank(dto.diagnosis()) || !isBlank(dto.measures())) {
+            RepairRecord patch = new RepairRecord();
+            patch.setId(record.getId());
+            patch.setDiagnosis(dto.diagnosis());
+            patch.setMeasures(dto.measures());
+            repairRecordMapper.updateProgress(patch);
+            record = repairRecordMapper.selectByOrderAndRoundForUpdate(orderId, order.getRepairRound());
         }
         if (isBlank(record.getDiagnosis()) || isBlank(record.getMeasures())) {
             throw new BusinessException(409, "提交完成前必须填写维修原因和维修措施");
@@ -229,6 +247,17 @@ public class MaintenanceServiceImpl implements MaintenanceService {
             throw new BusinessException(403, "当前账号未绑定维修人员档案");
         }
         return workerId;
+    }
+
+    /**
+     * 维修记录归属校验：工单已分配给当前维修人员（lockAssignedOrder 保证），
+     * 但记录仍可能归属旧人员（例如转派未按契约递增 repair_round）。此时拒绝操作，
+     * 避免新维修人员在旧人员记录上施工导致归属错乱。
+     */
+    private void requireRecordOwnership(RepairRecord record, long workerId) {
+        if (!Long.valueOf(workerId).equals(record.getWorkerId())) {
+            throw new BusinessException(409, "当前轮次维修记录归属其他维修人员，请确认转派是否开启新轮次");
+        }
     }
 
     private void requireVersion(MaintenanceTaskView order, Long expectedVersion) {

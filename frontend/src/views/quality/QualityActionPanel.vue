@@ -116,7 +116,8 @@ const showEvaluate = computed(
 const PROGRESS_LABELS: Record<string, string> = {
   INSPECTING: '现场勘察中',
   WAITING_MATERIAL: '等待领料',
-  PROCESSING: '维修施工中'
+  PROCESSING: '维修施工中',
+  COMPLETED: '已完工'
 }
 
 const ATTACHMENT_TYPE_LABELS: Record<string, string> = {

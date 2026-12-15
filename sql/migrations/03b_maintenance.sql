@@ -34,7 +34,7 @@ CREATE TABLE repair_record (
     KEY idx_repair_record_worker_started (worker_id, started_at),
     KEY idx_repair_record_order (order_id),
     CONSTRAINT chk_repair_record_round CHECK (repair_round >= 1),
-    CONSTRAINT chk_repair_record_progress CHECK (progress IN ('INSPECTING', 'WAITING_MATERIAL', 'PROCESSING'))
+    CONSTRAINT chk_repair_record_progress CHECK (progress IN ('INSPECTING', 'WAITING_MATERIAL', 'PROCESSING', 'COMPLETED'))
 ) ENGINE = InnoDB
   DEFAULT CHARSET = utf8mb4
   COLLATE = utf8mb4_0900_ai_ci

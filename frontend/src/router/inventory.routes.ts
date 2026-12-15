@@ -22,6 +22,12 @@ function defaultHome(): string {
  * 侧栏=按角色聚合的全站菜单，见 layouts/appMenus.ts），不再使用各模块私有的
  * Layout 外壳。其他成员接管时，把自己的路由顶层 component 换成 AppShell、
  * 在 appMenus.ts 登记自己的菜单分组，并删除各自的 MxLayout.vue 即可。
+ *
+ * meta.roles 按页面职责收敛：
+ * - 维修任务与工作台后端 requireWorker，仅 WORKER 可访问。
+ * - 物料目录可查询，WORKER 与两类管理员可见（维修员申请物料时需要查看库存）。
+ * - 领用单管理与入库流水属于后勤管理职责（审批、出库、入库均仅管理员），仅两类管理员可见；
+ *   维修员在本工单工作台内即可看到自己的领用记录，无需进入管理页。
  */
 const m3Routes: RouteRecordRaw[] = [
   {
@@ -33,31 +39,31 @@ const m3Routes: RouteRecordRaw[] = [
         path: 'maintenance/tasks',
         name: 'maintenance-tasks',
         component: () => import('@/views/maintenance/TaskList.vue'),
-        meta: { title: '维修任务' }
+        meta: { title: '维修任务', roles: ['WORKER'] }
       },
       {
         path: 'maintenance/workspace/:orderId',
         name: 'repair-workspace',
         component: () => import('@/views/maintenance/RepairWorkspace.vue'),
-        meta: { title: '维修工作台' }
+        meta: { title: '维修工作台', roles: ['WORKER'] }
       },
       {
         path: 'inventory/materials',
         name: 'material-catalog',
         component: () => import('@/views/inventory/MaterialCatalog.vue'),
-        meta: { title: '物料目录' }
+        meta: { title: '物料目录', roles: ['WORKER', 'LOGISTICS_ADMIN', 'SYS_ADMIN'] }
       },
       {
         path: 'inventory/requests',
         name: 'material-requests',
         component: () => import('@/views/inventory/MaterialRequests.vue'),
-        meta: { title: '领用与库存' }
+        meta: { title: '领用与库存', roles: ['LOGISTICS_ADMIN', 'SYS_ADMIN'] }
       },
       {
         path: 'inventory/stock',
         name: 'stock-records',
         component: () => import('@/views/inventory/StockRecords.vue'),
-        meta: { title: '入库与库存流水' }
+        meta: { title: '入库与库存流水', roles: ['LOGISTICS_ADMIN', 'SYS_ADMIN'] }
       }
     ]
   }

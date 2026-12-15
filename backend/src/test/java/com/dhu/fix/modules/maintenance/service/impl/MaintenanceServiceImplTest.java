@@ -116,7 +116,7 @@ class MaintenanceServiceImplTest {
         when(repairRecordMapper.selectByOrderAndRoundForUpdate(10L, 1)).thenReturn(record);
         when(detailMapper.countUnsettledByOrderAndRound(10L, 1)).thenReturn(1L);
 
-        assertThatThrownBy(() -> service.complete(10L, new CompleteRepairDTO(3L, null), worker))
+        assertThatThrownBy(() -> service.complete(10L, new CompleteRepairDTO(3L, null, null, null), worker))
                 .isInstanceOf(BusinessException.class)
                 .extracting("code").isEqualTo(409);
         verify(repairRecordMapper, never()).markFinished(anyLong(), any());
@@ -145,10 +145,48 @@ class MaintenanceServiceImplTest {
                 .thenReturn(new OrderSnapshot(10L, 2001L, 101L, 1L, 1L,
                         "NORMAL", "TO_ACCEPT", 4L, 1, null));
 
-        OrderSnapshot result = service.complete(10L, new CompleteRepairDTO(3L, null), worker);
+        OrderSnapshot result = service.complete(10L, new CompleteRepairDTO(3L, null, null, null), worker);
 
         assertThat(result.status()).isEqualTo("TO_ACCEPT");
         verify(repairRecordMapper).markFinished(anyLong(), any());
+    }
+
+    @Test
+    void completePersistsContentSubmittedWithFinish() {
+        MaintenanceTaskView order = order("PROCESSING", 3L, 101L, 1);
+        when(taskMapper.selectByOrderIdForUpdate(10L)).thenReturn(order);
+        when(taskMapper.selectWorkerIdByUserId(2001L)).thenReturn(101L);
+        RepairRecord blank = record(20L, null, null);
+        RepairRecord filled = record(20L, "门锁损坏", "更换门锁");
+        when(repairRecordMapper.selectByOrderAndRoundForUpdate(10L, 1)).thenReturn(blank, filled);
+        when(repairRecordMapper.updateProgress(any(RepairRecord.class))).thenReturn(1);
+        when(detailMapper.countUnsettledByOrderAndRound(10L, 1)).thenReturn(0L);
+        when(repairRecordMapper.markFinished(anyLong(), any())).thenReturn(1);
+        when(workOrderServiceProvider.getIfAvailable()).thenReturn(workOrderService);
+        when(workOrderService.transition(any(TransitionCommand.class), any(Actor.class)))
+                .thenReturn(new OrderSnapshot(10L, 2001L, 101L, 1L, 1L,
+                        "NORMAL", "TO_ACCEPT", 4L, 1, null));
+
+        service.complete(10L, new CompleteRepairDTO(3L, null, "门锁损坏", "更换门锁"), worker);
+
+        ArgumentCaptor<RepairRecord> captor = ArgumentCaptor.forClass(RepairRecord.class);
+        verify(repairRecordMapper).updateProgress(captor.capture());
+        assertThat(captor.getValue().getDiagnosis()).isEqualTo("门锁损坏");
+        assertThat(captor.getValue().getMeasures()).isEqualTo("更换门锁");
+        verify(repairRecordMapper).markFinished(anyLong(), any());
+    }
+
+    private RepairRecord record(long id, String diagnosis, String measures) {
+        RepairRecord record = new RepairRecord();
+        record.setId(id);
+        record.setOrderId(10L);
+        record.setRepairRound(1);
+        record.setWorkerId(101L);
+        record.setProgress("PROCESSING");
+        record.setDiagnosis(diagnosis);
+        record.setMeasures(measures);
+        record.setStartedAt(Instant.now());
+        return record;
     }
 
     private MaintenanceTaskView order(String status, long version, long workerId, int round) {

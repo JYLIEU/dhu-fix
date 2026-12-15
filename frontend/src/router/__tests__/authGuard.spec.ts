@@ -128,7 +128,7 @@ describe('统一认证守卫、404兜底与站内回跳', () => {
 
   it('身份建立后登录页按安全回跳进入原页面', async () => {
     await router.push('/login?redirect=' + encodeURIComponent('/maintenance/workspace/42?tab=records'))
-    signIn()
+    signIn(['WORKER'])
     await router.replace('/login?redirect=' + encodeURIComponent('/maintenance/workspace/42?tab=records'))
     // 对当前相同地址replace不会再次运行守卫，使用页面提交同一目标解析方法。
     await router.replace(authenticatedDestination(router, router.currentRoute.value.query.redirect, auth.currentUser!.roles))
@@ -210,11 +210,11 @@ describe('统一认证守卫、404兜底与站内回跳', () => {
     expect(safeRedirect(router, '/admin/operation-logs', ['SYS_ADMIN'])).toBe('/admin/operation-logs')
   })
 
-  it('不猜测M3未声明的页面权限', async () => {
+  it('M3已声明库存页权限，REPORTER被拦截并提示', async () => {
     signIn(['REPORTER'])
     await router.push('/inventory/materials')
-    expect(router.currentRoute.value.path).toBe('/inventory/materials')
-    expect(ElMessage.error).not.toHaveBeenCalled()
+    expect(router.currentRoute.value.path).not.toBe('/inventory/materials')
+    expect(ElMessage.error).toHaveBeenCalledWith('无权限访问此页面')
   })
 
   it('新增M1维护页拒绝普通用户', async () => {

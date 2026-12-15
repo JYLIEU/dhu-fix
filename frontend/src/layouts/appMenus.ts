@@ -29,7 +29,7 @@ export const appMenus: AppMenuGroup[] = [
     title: '维修执行（M3）',
     items: [
       { path: '/maintenance/tasks', title: '维修任务', roles: ['WORKER'] },
-      { path: '/inventory/materials', title: '物料目录', roles: ['LOGISTICS_ADMIN', 'SYS_ADMIN'] },
+      { path: '/inventory/materials', title: '物料目录', roles: ['WORKER', 'LOGISTICS_ADMIN', 'SYS_ADMIN'] },
       { path: '/inventory/requests', title: '领用与库存', roles: ['LOGISTICS_ADMIN', 'SYS_ADMIN'] },
       { path: '/inventory/stock', title: '入库与流水', roles: ['LOGISTICS_ADMIN', 'SYS_ADMIN'] }
     ]

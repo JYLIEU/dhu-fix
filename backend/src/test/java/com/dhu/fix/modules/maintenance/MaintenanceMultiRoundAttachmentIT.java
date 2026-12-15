@@ -144,7 +144,7 @@ class MaintenanceMultiRoundAttachmentIT {
         maintenanceService.saveProgress(10L,
                 new RepairProgressDTO(4L, "PROCESSING", "密封圈老化", "更换密封圈", List.of(before1.fileId())),
                 worker101);
-        maintenanceService.complete(10L, new CompleteRepairDTO(4L, List.of(after1.fileId())), worker101);
+        maintenanceService.complete(10L, new CompleteRepairDTO(4L, List.of(after1.fileId()), null, null), worker101);
 
         assertThat(status()).isEqualTo("TO_ACCEPT");
         assertThat(round()).isEqualTo(1);
@@ -168,7 +168,7 @@ class MaintenanceMultiRoundAttachmentIT {
                 new RepairProgressDTO(reassignedVersion + 1L, "PROCESSING", "密封圈偏移", "重新紧固并打胶",
                         List.of(before2.fileId())),
                 worker101);
-        maintenanceService.complete(10L, new CompleteRepairDTO(reassignedVersion + 1L, List.of(after2.fileId())),
+        maintenanceService.complete(10L, new CompleteRepairDTO(reassignedVersion + 1L, List.of(after2.fileId()), null, null),
                 worker101);
 
         assertThat(status()).isEqualTo("TO_ACCEPT");

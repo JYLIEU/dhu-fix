@@ -130,7 +130,7 @@ class MaintenanceAttachmentIT {
         maintenanceService.saveProgress(10L,
                 new RepairProgressDTO(4L, "INSPECTING", "镇流器损坏", "更换镇流器", List.of(before.fileId())),
                 worker101);
-        maintenanceService.complete(10L, new CompleteRepairDTO(4L, List.of(after.fileId())), worker101);
+        maintenanceService.complete(10L, new CompleteRepairDTO(4L, List.of(after.fileId()), null, null), worker101);
 
         List<Map<String, Object>> rows = jdbc.queryForList(
                 "SELECT order_id AS ORDER_ID, file_id AS FILE_ID, repair_round AS REPAIR_ROUND, type AS TYPE FROM order_attachment WHERE order_id = 10 ORDER BY id");

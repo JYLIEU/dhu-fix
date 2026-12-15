@@ -139,7 +139,7 @@ class MaintenanceEndToEndIT {
         maintenanceService.accept(10L, new AcceptOrderDTO(3L), worker101);
         maintenanceService.saveProgress(10L,
                 new RepairProgressDTO(4L, "PROCESSING", "阀门老化", "更换阀门", null), worker101);
-        var snapshot = maintenanceService.complete(10L, new CompleteRepairDTO(4L, null), worker101);
+        var snapshot = maintenanceService.complete(10L, new CompleteRepairDTO(4L, null, null, null), worker101);
 
         assertThat(snapshot.status()).isEqualTo("TO_ACCEPT");
         assertThat(snapshot.version()).isEqualTo(5L);
@@ -151,7 +151,8 @@ class MaintenanceEndToEndIT {
 
         Map<String, Object> record = jdbc.queryForMap(
                 "SELECT progress AS PROGRESS, diagnosis AS DIAGNOSIS, measures AS MEASURES, finished_at AS FINISHED_AT FROM repair_record WHERE order_id = 10");
-        assertThat(record.get("PROGRESS")).isEqualTo("PROCESSING");
+        // 完工后维修记录进入 COMPLETED 终态，供前端区分"维修施工中"与"已完工"
+        assertThat(record.get("PROGRESS")).isEqualTo("COMPLETED");
         assertThat(record.get("DIAGNOSIS")).isEqualTo("阀门老化");
         assertThat(record.get("MEASURES")).isEqualTo("更换阀门");
         assertThat(record.get("FINISHED_AT")).isNotNull();
@@ -178,7 +179,7 @@ class MaintenanceEndToEndIT {
         jdbc.update("INSERT INTO material_request_detail (id, request_id, material_id, quantity, returned_qty, consumed_qty) "
                 + "VALUES (11, 1, 2, 1.00, 0.00, 0.00)");
 
-        assertThatThrownBy(() -> maintenanceService.complete(10L, new CompleteRepairDTO(4L, null), worker101))
+        assertThatThrownBy(() -> maintenanceService.complete(10L, new CompleteRepairDTO(4L, null, null, null), worker101))
                 .isInstanceOf(BusinessException.class)
                 .extracting("code").isEqualTo(409);
         assertThat(jdbc.queryForObject("SELECT status FROM repair_order WHERE id = 10", String.class))
@@ -186,7 +187,7 @@ class MaintenanceEndToEndIT {
 
         // 结算（领用单进入 ISSUED）后放行
         jdbc.update("UPDATE material_request SET status = 'ISSUED' WHERE id = 1");
-        var snapshot = maintenanceService.complete(10L, new CompleteRepairDTO(4L, null), worker101);
+        var snapshot = maintenanceService.complete(10L, new CompleteRepairDTO(4L, null, null, null), worker101);
         assertThat(snapshot.status()).isEqualTo("TO_ACCEPT");
     }
 
@@ -195,7 +196,7 @@ class MaintenanceEndToEndIT {
         maintenanceService.accept(10L, new AcceptOrderDTO(3L), worker101); // 版本推进到 4
 
         // 用旧版本号提交完成：先被 M3 的 requireVersion 拦截
-        assertThatThrownBy(() -> maintenanceService.complete(10L, new CompleteRepairDTO(3L, null), worker101))
+        assertThatThrownBy(() -> maintenanceService.complete(10L, new CompleteRepairDTO(3L, null, null, null), worker101))
                 .isInstanceOf(BusinessException.class)
                 .extracting("code").isEqualTo(409);
 
