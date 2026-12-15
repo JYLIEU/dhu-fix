@@ -8,6 +8,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DeadlockLoserDataAccessException;
 import org.springframework.stereotype.Service;
 
 import java.util.concurrent.TimeUnit;
@@ -38,11 +39,17 @@ public class OrderLockService {
 
     private final ObjectProvider<RedissonClient> redissonClientProvider;
     private final boolean enabled;
+    private final int maxDeadlockRetries;
+    private final long backoffMillis;
 
     public OrderLockService(ObjectProvider<RedissonClient> redissonClientProvider,
-                            @Value("${dhu-fix.dispatch.redis-lock.enabled:false}") boolean enabled) {
+                            @Value("${dhu-fix.dispatch.redis-lock.enabled:false}") boolean enabled,
+                            @Value("${dhu-fix.dispatch.deadlock-retry.max-attempts:3}") int maxDeadlockRetries,
+                            @Value("${dhu-fix.dispatch.deadlock-retry.backoff-millis:50}") long backoffMillis) {
         this.redissonClientProvider = redissonClientProvider;
         this.enabled = enabled;
+        this.maxDeadlockRetries = maxDeadlockRetries;
+        this.backoffMillis = backoffMillis;
         if (!enabled) {
             log.info("工单调度分布式锁未启用，按单机模式运行，并发安全由数据库行锁与 version 条件更新保证");
         }
@@ -50,7 +57,7 @@ public class OrderLockService {
 
     public <T> T executeWithLock(long orderId, Supplier<T> action) {
         if (!enabled) {
-            return action.get();
+            return executeWithDeadlockRetry(orderId, action);
         }
         RedissonClient client = redissonClientProvider.getIfAvailable();
         if (client == null) {
@@ -75,9 +82,43 @@ public class OrderLockService {
         }
 
         try {
-            return action.get();
+            return executeWithDeadlockRetry(orderId, action);
         } finally {
             releaseQuietly(lock, key);
+        }
+    }
+
+    /**
+     * 对派单动作做数据库死锁重试。
+     *
+     * <p>跨工单并发派单时，「失败候选人的 FOR UPDATE 行锁持有至事务提交」叠加
+     * 「不同工单策略给出的候选人首选顺序差异」，会形成 worker_profile 行锁交叉等待，
+     * InnoDB 死锁检测会整体回滚其中一个事务并抛出 DeadlockLoserDataAccessException
+     * （客户端错误码 1213），派单接口随之表现为间歇性 500。</p>
+     *
+     * <p>受害者事务已被数据库干净回滚（容量等字段无半提交状态），整体重试是安全的：
+     * 重试在新事务中重新读取工单状态并复验版本（lockOrder + requireVersion），
+     * 状态机守卫与容量校验全部重新生效；版本若已被另一事务变更，则重试自然转化为
+     * 409 版本冲突由前端处理，不会出现「重试穿透状态机」。重试次数有限并带退避，
+     * 耗尽后原样抛出（仅极端并发下发生）。</p>
+     */
+    private <T> T executeWithDeadlockRetry(long orderId, Supplier<T> action) {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                return action.get();
+            } catch (DeadlockLoserDataAccessException ex) {
+                if (attempt >= maxDeadlockRetries) {
+                    throw ex;
+                }
+                log.warn("派单遭遇数据库死锁，准备整体重试: orderId={}, attempt={}/{}",
+                        orderId, attempt, maxDeadlockRetries, ex);
+                try {
+                    Thread.sleep(backoffMillis * attempt);
+                } catch (InterruptedException ex2) {
+                    Thread.currentThread().interrupt();
+                    throw new BusinessException(503, "派单死锁重试被中断");
+                }
+            }
         }
     }
 
