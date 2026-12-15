@@ -19,3 +19,5 @@ DEALLOCATE PREPARE drop_stmt;
 ALTER TABLE repair_record
     ADD CONSTRAINT chk_repair_record_progress
         CHECK (progress IN ('INSPECTING', 'WAITING_MATERIAL', 'PROCESSING', 'COMPLETED'));
+
+commit;

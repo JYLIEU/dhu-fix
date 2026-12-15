@@ -194,6 +194,10 @@ class DispatchLifecycleIT {
         DispatchResult result = dispatchService.transfer(orderId, 1L, targetWorkerId, ADMIN);
         assertTrue(result.assigned());
         assertEquals("ASSIGNED", statusOf(orderId));
+        assertEquals(2, roundOf(orderId), "转派必须开启新维修轮次，新维修员才能建立自己的维修记录");
+        assertEquals(workerId, jdbc.queryForObject(
+                "SELECT worker_id FROM repair_record WHERE order_id = ? AND repair_round = 1", Long.class, orderId),
+                "原维修人员第 1 轮记录原样保留为历史");
         assertEquals(0, activeCount(workerId));
         assertEquals(1, activeCount(targetWorkerId));
     }
