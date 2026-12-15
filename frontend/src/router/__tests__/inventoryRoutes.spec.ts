@@ -2,7 +2,7 @@ import { createPinia } from 'pinia'
 import { createMemoryHistory, createRouter, type RouteRecordRaw } from 'vue-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useAuthStore } from '../../stores/auth'
-import { installAuthGuard } from '../authGuard'
+import { authenticatedDestination, installAuthGuard } from '../authGuard'
 import m3Routes from '../inventory.routes'
 import m2Routes from '../modules/m2-workorder'
 import m4Routes from '../modules/m4-quality'
@@ -47,13 +47,17 @@ describe('M3 根路径按角色分配默认首页', () => {
     auth.currentUser = { userId: 2001, username: 'user', displayName: '用户', roles }
   }
 
-  it.each([
+  const homes: [string[], string][] = [
     [['WORKER'], '/maintenance/tasks'],
     [['WORKER', 'REPORTER'], '/maintenance/tasks'],
     [['REPORTER'], '/m2/orders'],
     [['LOGISTICS_ADMIN'], '/statistics/overview'],
-    [['SYS_ADMIN'], '/statistics/overview']
-  ])('角色 %s 登录后进入 %s', async (roles, expected) => {
+    [['SYS_ADMIN'], '/statistics/overview'],
+    [['UNKNOWN'], '/account/profile'],
+    [[], '/account/profile']
+  ]
+
+  it.each(homes)('角色 %s 登录后进入 %s', async (roles, expected) => {
     signIn(roles)
     await router.push('/')
     expect(router.currentRoute.value.path).toBe(expected)
@@ -62,5 +66,33 @@ describe('M3 根路径按角色分配默认首页', () => {
   it('未登录访问根路径由认证守卫送往登录页', async () => {
     await router.push('/')
     expect(router.currentRoute.value.path).toBe('/login')
+    expect(router.currentRoute.value.fullPath).toBe('/login')
+  })
+
+  async function finishLogin(roles: string[]) {
+    signIn(roles)
+    await router.replace(authenticatedDestination(router, router.currentRoute.value.query.redirect, auth.currentUser!.roles))
+  }
+
+  it.each(homes)('匿名访问根地址后以 %s 登录，进入 %s', async (roles, expected) => {
+    await router.push('/')
+    expect(router.currentRoute.value.query.redirect).toBeUndefined()
+    await finishLogin(roles)
+    expect(router.currentRoute.value.fullPath).toBe(expected)
+  })
+
+  it.each(['/account/profile', '/m2/orders/42'])('保留用户主动访问的 %s', async path => {
+    await router.push(path)
+    expect(router.currentRoute.value.path).toBe('/login')
+    expect(router.currentRoute.value.query.redirect).toBe(path)
+    await finishLogin(['REPORTER'])
+    expect(router.currentRoute.value.fullPath).toBe(path)
+  })
+
+  it.each(['https://evil.example', '/admin/system/users', '/no-such-page'])('登录后拒绝 %s', async redirect => {
+    await router.push({ path: '/login', query: { redirect } })
+    expect(router.currentRoute.value.query.redirect).toBe(redirect)
+    await finishLogin(['REPORTER'])
+    expect(router.currentRoute.value.fullPath).toBe('/m2/orders')
   })
 })
