@@ -19,7 +19,9 @@ public class CredentialService {
     private final CredentialMapper credentials;
     private final SysUserMapper users;
     private final PasswordEncoder passwords;
-    public CredentialService(CredentialMapper credentials,SysUserMapper users,PasswordEncoder passwords) {
+    private final AuthRateLimitGateway limits;
+    public CredentialService(CredentialMapper credentials,SysUserMapper users,PasswordEncoder passwords, AuthRateLimitGateway limits) {
+        this.limits = limits;
         this.credentials=credentials;this.users=users;this.passwords=passwords;
     }
     private SysUser lockCurrentUser() {
@@ -49,5 +51,23 @@ public class CredentialService {
     public void logout() {
         var user=lockCurrentUser();
         if(users.incrementAuthVersion(user.getId())!=1) throw new BusinessException(409,"凭证更新冲突，请重新登录");
+    }
+
+    @Transactional
+    @OperationLog(action = "ACCOUNT_CANCEL", summarySpel="'self cancellation'", targetType = "SYS_USER")
+    public void cancel(String currentPassword) {
+        var user = lockCurrentUser();
+        long id = user.getId();
+        if (!users.findRoleCodes(id).equals(java.util.List.of("REPORTER")))
+            throw new BusinessException(403, "仅限单一报修用户身份自主注销");
+        limits.cancelAccount(id, 60, 5);
+        if (currentPassword == null || currentPassword.isBlank()
+                || currentPassword.getBytes(StandardCharsets.UTF_8).length > 72
+                || !passwords.matches(currentPassword, user.getPasswordHash()))
+            throw new BusinessException(400, "当前密码不正确");
+        if (credentials.unfinishedOrder(id) != null)
+            throw new BusinessException(409, "请先处理完所有未结束的报修工单");
+        if (credentials.cancel(id, user.getAuthVersion()) != 1)
+            throw new BusinessException(409, "账号状态已变化，请重新登录");
     }
 }

@@ -150,7 +150,37 @@ describe('统一认证守卫、404兜底与站内回跳', () => {
     expect(router.currentRoute.value.path).toBe(home)
   })
 
-  it('基础服务入口进入首页，合法业务回跳优先于默认首页', async () => {
+  it.each([
+    [['REPORTER'], '/account/profile'],
+    [['WORKER'], '/account/profile'],
+    [['LOGISTICS_ADMIN'], '/account/profile'],
+    [['SYS_ADMIN'], '/admin/system/users'],
+    [['SYS_ADMIN', 'WORKER'], '/account/profile'],
+    [['REPORTER', 'SYS_ADMIN'], '/admin/system/users']
+  ] as [string[], string][])('M1 入口按角色选择页面 %j', async (roles, path) => {
+    signIn(roles)
+    await router.push('/m1?returnTo=/notifications')
+    expect(router.currentRoute.value.path).toBe(path)
+    expect(router.currentRoute.value.query.returnTo).toBe('/notifications')
+  })
+
+  it.each(['REPORTER', 'WORKER', 'LOGISTICS_ADMIN'])('%s 无法直接进入两个管理页面', async role => {
+    signIn([role])
+    for (const path of ['/admin/system/users', '/admin/system/directory']) {
+      await router.push(path)
+      expect(router.currentRoute.value.path).toBe(role === 'WORKER' ? '/maintenance/tasks' : role === 'REPORTER' ? '/m2/orders' : '/statistics/overview')
+    }
+  })
+
+  it('匿名进入 M1 登录后按实际角色落地', async () => {
+    await router.push('/m1')
+    expect(router.currentRoute.value.fullPath).toBe('/login?redirect=/m1')
+    signIn(['SYS_ADMIN'])
+    await router.push(String(router.currentRoute.value.query.redirect))
+    expect(router.currentRoute.value.path).toBe('/admin/system/users')
+  })
+
+  it('账户设置入口进入首页，合法业务回跳优先于默认首页', async () => {
     signIn()
     await router.push('/m1?returnTo=/inventory/materials')
     expect(router.currentRoute.value.path).toBe('/account/profile')

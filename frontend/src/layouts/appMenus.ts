@@ -13,8 +13,8 @@ export interface AppMenuItem {
   path: string
   title: string
   /** 可见角色；不填表示所有已登录用户可见。 */
-  children?: AppMenuItem[]
   roles?: string[]
+  tabs?: { path: string; title: string }[]
 }
 
 export interface AppMenuGroup {
@@ -55,25 +55,25 @@ export const appMenus: AppMenuGroup[] = [
   {
     title: '账号与系统（M1）',
     items: [
-      { path: '/admin/system/directory', title: '字典与人员目录', roles: ['SYS_ADMIN'] },
-      { path: '/admin/system/users', title: '账号管理', roles: ['SYS_ADMIN'] },
-      { path: '/m1', title: '基础服务' },
-      { path: '/account/profile', title: '个人信息' },
-      { path: '/account/security', title: '账号安全' }
+      { path: '/account/profile', title: '个人账户', tabs: [
+        { path: '/account/profile', title: '个人信息' },
+        { path: '/account/security', title: '账号安全' }
+      ] },
+      { path: '/admin/system/users', title: '系统管理', roles: ['SYS_ADMIN'], tabs: [
+        { path: '/admin/system/users', title: '账号管理' },
+        { path: '/admin/system/directory', title: '字典与人员目录' }
+      ] }
     ]
   }
 ]
 
-/** 按角色过滤菜单：返回不含空分组的菜单副本。 */
 export function filterMenus(roles: string[]): AppMenuGroup[] {
-  const visible = (item: AppMenuItem) => !item.roles || item.roles.some((r) => roles.includes(r))
-  return appMenus
-    .map((group) => {
-      const items = group.items.filter(visible)
-      if (!roles.includes('WORKER') || !items.some(item => item.path === '/m1')) return { ...group, items }
-      const children = items.filter(item => item.path.startsWith('/account/'))
-      return { ...group, items: items.filter(item => !children.includes(item))
-        .map(item => item.path === '/m1' ? { ...item, children } : item) }
-    })
-    .filter((group) => group.items.length > 0)
+  return appMenus.map(group => ({
+    ...group,
+    items: group.items.filter(item => !item.roles || item.roles.some(role => roles.includes(role)))
+  })).filter(group => group.items.length > 0)
+}
+
+export function activeM1Section(menus: AppMenuGroup[], path: string) {
+  return menus.flatMap(group => group.items).find(item => item.tabs?.some(tab => tab.path === path))
 }

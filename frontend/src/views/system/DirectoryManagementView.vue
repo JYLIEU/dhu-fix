@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
-import { ElMessage } from 'element-plus'
+import { computed, h, onMounted, reactive, ref } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
-import { createDictionary, renameDictionary, listDictionary, listWorkers, setDictionaryStatus, updateWorker, listWorkerBaseLocations, changeWorkerBaseLocation, listWorkerSkills, addWorkerSkill, changeWorkerSkill, deleteWorkerSkill, listActiveSkillCategories, listWorkerAreas, addWorkerArea, deleteWorkerArea, searchWorkerAccounts, createWorkerAccount, createWorkerProfile } from '../../api/system'
+import { createDictionary, renameDictionary, listDictionary, listWorkers, setDictionaryStatus, updateWorker, listWorkerBaseLocations, changeWorkerBaseLocation, listWorkerSkills, addWorkerSkill, changeWorkerSkill, deleteWorkerSkill, listActiveSkillCategories, listWorkerAreas, previewWorkerArea, addWorkerArea, deleteWorkerArea, searchWorkerAccounts, createWorkerAccount, createWorkerProfile } from '../../api/system'
 import type { DictionaryItem, DictionaryStatus, DictionaryType, WorkerDirectoryItem, WorkerBaseLocation, WorkerSkillItem, WorkerAreaItem, WorkerAccount } from '../../api/system'
 import { useAuthStore } from '../../stores/auth'
 import { useLocationParents } from '../../composables/useLocationParents'
@@ -36,7 +36,7 @@ const workerAccountRules: FormRules = {
       if (!password.trim()) return callback(new Error('请输入初始密码'))
       if (password.length < 8) return callback(new Error('密码至少需要8个字符'))
       if (new TextEncoder().encode(password).length > 72) {
-        return callback(new Error('密码的UTF-8编码长度不能超过72字节'))
+        return callback(new Error('密码过长，请缩短至 72 字节以内，中文通常占 3 字节'))
       }
       callback()
     },
@@ -100,7 +100,7 @@ async function saveWorkerAccountCreation() {
     const password = workerAccountForm.password
     const userId = await createWorkerAccount({ username, password, displayName })
     createWorkerAccountDialog.value = false
-    ElMessage.success(`维修人员账号已创建（用户ID：${userId}），请继续创建维修人员档案。`)
+    ElMessage.success(`维修人员账号已创建（账号编号：${userId}），请继续创建维修人员档案。`)
   } catch {
     // 创建失败时保留输入；用户名冲突等错误由公共HTTP层提示。
   } finally {
@@ -118,12 +118,12 @@ async function saveWorkerCreation() {
   if (!canManage.value || saving.value) return
   const userId = createUserId.value, capacity = createCapacity.value
   if (userId === null || !Number.isSafeInteger(userId) || userId <= 0 || capacity === null || !Number.isInteger(capacity) || capacity < 0 || capacity > 2147483647) {
-    ElMessage.error('请选择已有WORKER账号，并显式填写非负整数容量'); return
+    ElMessage.error('请选择未建档的维修人员账号，接单容量请填写 0 或正整数'); return
   }
   saving.value = true
   try {
     await createWorkerProfile({ userId, capacity, baseLocationId: createBaseId.value ?? null })
-    createWorkerDialog.value = false; ElMessage.success('维修人员档案已创建，初始不在岗、负载为0')
+    createWorkerDialog.value = false; ElMessage.success('维修人员档案已创建，请设置技能和服务区域后再开启在岗')
     await load(true)
   } catch { /* 包含重复档案409，由公共HTTP明确提示；保留所有输入。 */ }
   finally { saving.value = false }
@@ -140,7 +140,7 @@ const areaOptionTotal = ref(0)
 const areaSearch = ref('')
 let areaQueryVersion = 0
 let areaOptionVersion = 0
-function areaLevelName(level: number | null) { return level === 1 ? '校区' : level === 2 ? '楼栋' : level === 3 ? '末级地点' : '非法层级' }
+function areaLevelName(level: number | null) { return level === 1 ? '校区' : level === 2 ? '楼栋' : level === 3 ? '报修地点' : '层级有误' }
 async function reloadAreas(workerId: number): Promise<boolean> {
   const version = ++areaQueryVersion
   areasLoading.value = true
@@ -186,8 +186,19 @@ async function saveArea() {
   const workerId = areaWorker.value.workerId
   saving.value = true
   try {
-    await addWorkerArea(workerId, locationId)
-    ElMessage.success('服务区域已添加')
+    const plan = await previewWorkerArea(workerId, locationId)
+    if (plan.covered.length) {
+      const action = plan.registered ? '已登记的' : '准备添加的'
+      await ElMessageBox.confirm(h('div', [
+        h('p', `${action}“${plan.name}”已包含以下地点，无需单独登记：`),
+        h('ul', { style: { maxHeight: '32vh', overflow: 'auto', overflowWrap: 'anywhere' } },
+          plan.covered.map(item => h('li', `${item.name}（${areaLevelName(item.level)}，编号 ${item.locationId}）`))),
+        h('p', `确认后将保留“${plan.name}”，并移除以上重复登记。其他服务区域不变，是否继续？`)
+      ]), '确认调整服务范围', { confirmButtonText: '确认调整', cancelButtonText: '取消', type: 'warning' })
+    }
+    if (areaWorker.value?.workerId !== workerId || areaLocationId.value !== locationId) return
+    await addWorkerArea(workerId, locationId, plan.covered.map(item => item.locationId))
+    ElMessage.success(plan.covered.length ? '服务范围已调整，重复登记已移除' : '服务区域已添加')
     areasLoaded.value = false
     if (await reloadAreas(workerId)) areaLocationId.value = null
   } catch { /* 写入失败保留选择；公共HTTP负责提示。 */ }
@@ -402,7 +413,7 @@ async function saveDictionary() {
       })
     } else await renameDictionary(dictionaryType.value, dictionaryId.value, name)
     dictionaryDialog.value = false
-    ElMessage.success('字典项已保存')
+    ElMessage.success('名称已保存')
     await load()
   } catch { /* 公共HTTP层提示；失败保留表单，重名由后端统一判定。 */ }
   finally { saving.value = false }
@@ -438,7 +449,7 @@ async function toggle(item: DictionaryItem) {
   saving.value = true
   try {
     await setDictionaryStatus(kind.value, item.id, item.status === 'ENABLED' ? 'DISABLED' : 'ENABLED')
-    ElMessage.success('状态已更新')
+    ElMessage.success(item.status === 'ENABLED' ? '已停用，历史记录仍保留' : '已启用')
     await load()
   } catch { /* 公共 HTTP 层统一提示。 */ }
   finally { saving.value = false }
@@ -466,11 +477,13 @@ onMounted(() => load())
 <template>
   <main class="directory-page">
     <el-card shadow="never">
-      <template #header>基础字典与维修人员目录</template>
       <el-alert v-if="loadFailed" title="目录加载失败，请点击查询重试。" type="error" :closable="false" class="load-error" />
       <el-tabs v-model="kind" @tab-change="load(true)">
         <el-tab-pane label="位置字典" name="locations" /><el-tab-pane label="故障类别" name="fault-types" /><el-tab-pane label="维修人员目录" name="workers" />
       </el-tabs>
+    <p v-if="kind === 'locations'">先建校区，再在校区下添加楼栋、在楼栋下添加报修地点。停用后，该位置及下属地点不能用于新报修或新增服务区域，历史记录仍保留。</p>
+    <p v-else-if="kind === 'fault-types'">新增或改名时请避开已有名称，包括已停用的类别。停用后，新报修不能选择该类别，历史报修和已登记的技能仍保留。重新启用后才能维护相关技能。</p>
+    <p v-else>已有维修人员账号可直接建档。接单前，请检查账号是否启用、人员是否在岗，以及技能、服务区域和剩余接单容量。</p>
       <el-alert v-if="kind === 'locations' && locationContextFailed" title="部分上级名称未能读取，请重新查询；原记录未修改。" type="warning" :closable="false" class="load-error" />
       <el-form inline @submit.prevent="load(true)">
         <el-form-item label="名称或登录账号"><el-input v-model="keyword" clearable /></el-form-item>
@@ -480,127 +493,127 @@ onMounted(() => load())
           </el-select>
         </el-form-item>
         <el-button native-type="submit" type="primary" :loading="loading">查询</el-button>
-        <template v-if="kind === 'locations'"><el-button :disabled="saving" @click="openDictionary(undefined, 1)">创建校区</el-button><el-button :disabled="saving" @click="openDictionary(undefined, 2)">创建楼栋</el-button><el-button :disabled="saving" @click="openDictionary(undefined, 3)">创建报修地点</el-button></template>
-        <el-button v-if="kind === 'fault-types'" :disabled="saving" @click="openDictionary()">创建故障类别</el-button>
-        <el-button v-if="kind === 'workers' && canManage" :disabled="saving" @click="openWorkerAccountCreation">创建维修人员账号</el-button>
-        <el-button v-if="kind === 'workers' && canManage" :disabled="saving" @click="openWorkerCreation">创建维修人员档案</el-button>
+        <template v-if="kind === 'locations'"><el-button type="primary" plain :disabled="saving" @click="openDictionary(undefined, 1)">创建校区</el-button><el-button type="primary" plain :disabled="saving" @click="openDictionary(undefined, 2)">创建楼栋</el-button><el-button type="primary" plain :disabled="saving" @click="openDictionary(undefined, 3)">创建报修地点</el-button></template>
+        <el-button type="primary" plain v-if="kind === 'fault-types'" :disabled="saving" @click="openDictionary()">创建故障类别</el-button>
+        <el-button type="primary" plain v-if="kind === 'workers' && canManage" :disabled="saving" @click="openWorkerAccountCreation">创建维修人员账号</el-button>
+        <el-button type="primary" plain v-if="kind === 'workers' && canManage" :disabled="saving" @click="openWorkerCreation">创建维修人员档案</el-button>
       </el-form>
       <el-table v-if="kind !== 'workers'" v-loading="loading" :data="items" row-key="id">
-        <template #empty><el-empty :description="loadFailed ? '加载失败，请重试' : '暂无字典记录'" :image-size="64" /></template>
-        <el-table-column prop="id" :label="kind === 'locations' ? '位置ID' : '故障类别ID'" min-width="110" />
+        <template #empty><el-empty :description="loadFailed ? '加载失败，请重试' : '未找到记录，请调整查询条件或新增'" :image-size="64" /></template>
+        <el-table-column prop="id" :label="kind === 'locations' ? '位置编号' : '故障类别编号'" min-width="110" />
         <el-table-column prop="name" label="名称" min-width="140" />
         <el-table-column v-if="kind === 'locations'" label="所属校区" min-width="130"><template #default="{ row }">{{ locationContextFailed && row.level !== 1 ? '未能读取' : locationSummary(row, locationContext).campus }}</template></el-table-column>
         <el-table-column v-if="kind === 'locations'" label="所属楼栋" min-width="130"><template #default="{ row }">{{ locationContextFailed && row.level === 3 ? '未能读取' : locationSummary(row, locationContext).building }}</template></el-table-column>
         <el-table-column v-if="kind === 'locations'" label="类型" min-width="160"><template #default="{ row }">{{ locationSummary(row, locationContext).kind }}<el-tag v-if="!locationContextFailed && locationSummary(row, locationContext).problem" type="warning" size="small">{{ locationSummary(row, locationContext).problem }}</el-tag></template></el-table-column>
         <el-table-column label="状态"><template #default="{ row }">{{ row.status === 'ENABLED' ? '启用' : '停用' }}</template></el-table-column>
-        <el-table-column label="操作" width="200"><template #default="{ row }"><el-button :disabled="saving || loading" @click="openDictionary(row)">改名</el-button><el-button :disabled="saving || loading" @click="toggle(row)">{{ row.status === 'ENABLED' ? '停用' : '启用' }}</el-button></template></el-table-column>
+        <el-table-column label="操作" width="200"><template #default="{ row }"><el-button type="primary" plain :disabled="saving || loading" @click="openDictionary(row)">改名</el-button><el-button type="primary" plain :disabled="saving || loading" @click="toggle(row)">{{ row.status === 'ENABLED' ? '停用' : '启用' }}</el-button></template></el-table-column>
       </el-table>
       <el-table v-else v-loading="loading" :data="workers" row-key="workerId">
-        <template #empty><el-empty :description="loadFailed ? '加载失败，请重试' : '暂无维修人员档案'" :image-size="64" /></template>
-        <el-table-column prop="workerId" label="档案ID" min-width="90" /><el-table-column prop="userId" label="用户ID" min-width="90" />
+        <template #empty><el-empty :description="loadFailed ? '加载失败，请重试' : '未找到档案，请调整查询条件或为已有账号建档'" :image-size="64" /></template>
+        <el-table-column prop="workerId" label="档案编号" min-width="90" /><el-table-column prop="userId" label="账号编号" min-width="90" />
         <el-table-column prop="username" label="登录账号" min-width="140" /><el-table-column prop="displayName" label="姓名" min-width="120" />
         <el-table-column prop="baseLocationName" label="基准楼栋" min-width="120" />
         <el-table-column label="账号状态" min-width="90"><template #default="{ row }">{{ row.status === 'ENABLED' ? '启用' : '停用' }}</template></el-table-column>
         <el-table-column label="维修角色" min-width="90"><template #default="{ row }">{{ row.workerRole ? '有' : '无' }}</template></el-table-column>
         <el-table-column label="在岗" min-width="70"><template #default="{ row }">{{ row.onDuty ? '是' : '否' }}</template></el-table-column>
-        <el-table-column prop="activeCount" label="当前负载" min-width="90" /><el-table-column prop="capacity" label="容量" min-width="80" />
-        <el-table-column label="操作" width="400"><template #default="{ row }"><el-button :disabled="loading || saving" @click="edit(row)">维护</el-button><el-button v-if="canManage" :disabled="loading || saving" @click="editBaseLocation(row)">基准位置</el-button><el-button v-if="canManage" :disabled="loading || saving" @click="openSkills(row)">技能</el-button><el-button v-if="canManage" :disabled="loading || saving" @click="openAreas(row)">服务区域</el-button></template></el-table-column>
+        <el-table-column prop="activeCount" label="已占用容量" min-width="90" /><el-table-column prop="capacity" label="容量" min-width="80" />
+        <el-table-column label="操作" width="400"><template #default="{ row }"><el-button type="primary" plain :disabled="loading || saving" @click="edit(row)">维护</el-button><el-button type="primary" plain v-if="canManage" :disabled="loading || saving" @click="editBaseLocation(row)">基准位置</el-button><el-button type="primary" plain v-if="canManage" :disabled="loading || saving" @click="openSkills(row)">技能</el-button><el-button type="primary" plain v-if="canManage" :disabled="loading || saving" @click="openAreas(row)">服务区域</el-button></template></el-table-column>
       </el-table>
       <el-pagination v-model:current-page="page" :page-size="20" :total="total" layout="total, prev, pager, next" @current-change="load()" />
     </el-card>
     <el-dialog v-model="dictionaryDialog" :title="dictionaryId === null ? '创建字典项' : '字典项改名'" width="460px" :close-on-click-modal="!saving" :close-on-press-escape="!saving" :show-close="!saving">
       <el-form ref="dictionaryFormRef" :model="dictionaryForm" :rules="dictionaryRules" label-width="100px" @submit.prevent="saveDictionary">
         <template v-if="dictionaryType === 'locations' && dictionaryId === null">
-          <el-form-item label="创建类型"><el-tag>{{ dictionaryForm.level === 1 ? '校区' : dictionaryForm.level === 2 ? '楼栋' : '末级报修地点' }}</el-tag></el-form-item>
+          <el-form-item label="创建类型"><el-tag>{{ dictionaryForm.level === 1 ? '校区' : dictionaryForm.level === 2 ? '楼栋' : '具体报修地点' }}</el-tag></el-form-item>
           <el-form-item v-if="dictionaryForm.level > 1" label="所属校区" prop="campusId">
             <el-select v-model="dictionaryForm.campusId" filterable clearable :loading="locationParents.campusesLoading" :disabled="saving || locationParents.campusesLoading" placeholder="选择校区" @change="locationParents.changeCampus()">
               <el-option v-for="campus in locationParents.campuses" :key="campus.id" :value="campus.id" :label="campus.name" />
-              <template #footer><el-button v-if="locationParents.campusMore || locationParents.campusFailed" :loading="locationParents.campusesLoading" @click="locationParents.loadCampuses(locationParents.campusMore)">{{ locationParents.campusFailed ? '重试加载校区' : '加载更多校区' }}</el-button></template>
+              <template #footer><el-button type="primary" plain v-if="locationParents.campusMore || locationParents.campusFailed" :loading="locationParents.campusesLoading" @click="locationParents.loadCampuses(locationParents.campusMore)">{{ locationParents.campusFailed ? '重试加载校区' : '加载更多校区' }}</el-button></template>
             </el-select>
           </el-form-item>
           <el-form-item v-if="dictionaryForm.level === 3" label="所属楼栋" prop="buildingId">
             <el-select v-model="dictionaryForm.buildingId" filterable clearable :loading="locationParents.buildingsLoading" :disabled="saving || !locationParents.validCampus || locationParents.buildingsLoading" placeholder="先选择校区，再选择楼栋">
               <el-option v-for="building in locationParents.buildings" :key="building.id" :value="building.id" :label="building.name" />
-              <template #footer><el-button v-if="locationParents.buildingMore || locationParents.buildingFailed" :loading="locationParents.buildingsLoading" @click="locationParents.loadBuildings(locationParents.buildingMore)">{{ locationParents.buildingFailed ? '重试加载楼栋' : '加载更多楼栋' }}</el-button></template>
+              <template #footer><el-button type="primary" plain v-if="locationParents.buildingMore || locationParents.buildingFailed" :loading="locationParents.buildingsLoading" @click="locationParents.loadBuildings(locationParents.buildingMore)">{{ locationParents.buildingFailed ? '重试加载楼栋' : '加载更多楼栋' }}</el-button></template>
             </el-select>
           </el-form-item>
           <el-alert v-if="locationParents.campusFailed || locationParents.buildingFailed" title="位置选项读取失败，请在选择框中重试。" type="error" :closable="false" />
         </template>
         <el-form-item :label="dictionaryType !== 'locations' || dictionaryId !== null ? '名称' : dictionaryForm.level === 1 ? '校区名称' : dictionaryForm.level === 2 ? '楼栋名称' : '地点名称'" prop="name"><el-input v-model="dictionaryForm.name" :disabled="saving" /></el-form-item>
-        <p v-if="dictionaryId !== null">改名保留原ID、父节点、层级及启停状态。</p>
+        <p v-if="dictionaryId !== null">只修改名称，原有归属、启停状态和历史记录都会保留。</p>
       </el-form>
-      <template #footer><el-button :disabled="saving" @click="dictionaryDialog = false">取消</el-button><el-button type="primary" :loading="saving" @click="saveDictionary">保存</el-button></template>
+      <template #footer><el-button type="primary" plain :disabled="saving" @click="dictionaryDialog = false">取消</el-button><el-button type="primary" :loading="saving" @click="saveDictionary">保存</el-button></template>
     </el-dialog>
     <el-dialog :model-value="!!editing" title="人员在岗与容量" width="420px" :close-on-click-modal="!saving" :show-close="!saving" @close="editing = null">
       <el-form label-width="90px">
         <el-form-item label="在岗"><el-switch v-model="form.onDuty" :disabled="saving" /></el-form-item>
         <el-form-item label="容量"><el-input-number v-model="form.capacity" :min="editing?.activeCount ?? 0" :precision="0" :disabled="saving" /></el-form-item>
-        <p>当前负载：{{ editing?.activeCount }}。保存时将按数据库最新负载再次校验。</p>
+        <p>开启在岗后，人员可以参与接单。容量是同时处理的工单上限，目前有 {{ editing?.activeCount }} 单占用容量。保存时会重新核对，容量不能低于当时占用的数量。</p>
       </el-form>
-      <template #footer><el-button :disabled="saving" @click="editing = null">取消</el-button><el-button type="primary" :loading="saving" @click="save">保存</el-button></template>
+      <template #footer><el-button type="primary" plain :disabled="saving" @click="editing = null">取消</el-button><el-button type="primary" :loading="saving" @click="save">保存</el-button></template>
     </el-dialog>
     <el-dialog :model-value="!!baseEditing" title="维修人员基准位置" width="520px" :close-on-click-modal="!saving" :close-on-press-escape="!saving" :show-close="!saving" @close="baseEditing = null">
-      <p>当前基准楼栋：{{ baseEditing?.baseLocationName ?? '未设置' }}<span v-if="baseEditing?.baseLocationId">（ID {{ baseEditing.baseLocationId }}）</span></p>
+      <p>当前基准楼栋：{{ baseEditing?.baseLocationName ?? '未设置' }}<span v-if="baseEditing?.baseLocationId">（编号 {{ baseEditing.baseLocationId }}）</span></p>
       <el-form label-width="90px" @submit.prevent="saveBaseLocation">
         <el-form-item label="基准楼栋">
           <el-select v-model="baseLocationId" clearable filterable remote :remote-method="loadBaseLocations" :loading="baseLoading" :disabled="saving" placeholder="搜索有效楼栋或校区，可清空" style="width: 100%" @clear="baseLocationId = null">
             <el-option v-for="item in baseLocations" :key="item.id" :value="item.id" :label="`${item.campusName} / ${item.name}（${item.id}）`" />
-            <template #footer><el-button v-if="baseLocations.length < baseTotal" :loading="baseLoading" :disabled="saving" @click="loadBaseLocations(baseKeyword, true)">加载更多楼栋</el-button></template>
+            <template #footer><el-button type="primary" plain v-if="baseLocations.length < baseTotal" :loading="baseLoading" :disabled="saving" @click="loadBaseLocations(baseKeyword, true)">加载更多楼栋</el-button></template>
           </el-select>
         </el-form-item>
-        <p>仅允许启用校区下的启用二级楼栋，清空后保存将移除基准位置，不改变在岗、容量或负载。</p>
+        <p>选择常驻楼栋，方便安排维修任务。楼栋和所属校区都要启用，清空后保存即可取消设置。常驻楼栋不决定接单范围，请在「服务区域」中另行设置。</p>
       </el-form>
-      <template #footer><el-button :disabled="saving" @click="baseEditing = null">取消</el-button><el-button type="primary" :loading="saving" @click="saveBaseLocation">保存</el-button></template>
+      <template #footer><el-button type="primary" plain :disabled="saving" @click="baseEditing = null">取消</el-button><el-button type="primary" :loading="saving" @click="saveBaseLocation">保存</el-button></template>
     </el-dialog>
     <el-dialog :model-value="!!skillWorker" title="维修人员技能维护" width="680px" :close-on-click-modal="!saving" :close-on-press-escape="!saving" :show-close="!saving" @close="skillWorker = null">
-      <p>{{ skillWorker?.displayName }}（档案ID {{ skillWorker?.workerId }}）</p>
-      <el-button :disabled="saving || skillsLoading" @click="skillWorker && reloadSkills(skillWorker.workerId)">重新查询技能</el-button>
+      <p>{{ skillWorker?.displayName }}（档案编号 {{ skillWorker?.workerId }}）</p>
+      <el-button type="primary" plain :disabled="saving || skillsLoading" @click="skillWorker && reloadSkills(skillWorker.workerId)">重新查询技能</el-button>
       <el-table v-loading="skillsLoading" :data="skills" row-key="categoryId">
         <template #empty><el-empty description="暂无技能记录" :image-size="64" /></template>
         <el-table-column label="技能类别"><template #default="{ row }">{{ row.categoryName ?? `未知类别（${row.categoryId}）` }}{{ row.categoryStatus === 'ENABLED' ? '' : '（已停用或缺失）' }}</template></el-table-column>
         <el-table-column prop="proficiency" label="熟练度" />
-        <el-table-column label="操作" width="170"><template #default="{ row }"><el-button :disabled="saving || !skillsLoaded || row.categoryStatus !== 'ENABLED'" @click="editSkill(row)">修改</el-button><el-popconfirm title="确定删除这项技能？" @confirm="removeSkill(row)"><template #reference><el-button type="danger" :disabled="saving || !skillsLoaded || row.categoryStatus !== 'ENABLED'">删除</el-button></template></el-popconfirm></template></el-table-column>
+        <el-table-column label="操作" width="170"><template #default="{ row }"><el-button type="primary" plain :disabled="saving || !skillsLoaded || row.categoryStatus !== 'ENABLED'" @click="editSkill(row)">修改</el-button><el-popconfirm title="确定删除这项技能？" @confirm="removeSkill(row)"><template #reference><el-button type="danger" :disabled="saving || !skillsLoaded || row.categoryStatus !== 'ENABLED'">删除</el-button></template></el-popconfirm></template></el-table-column>
       </el-table>
       <el-form label-width="100px" @submit.prevent="saveSkill">
         <h3>{{ skillEditCategory === null ? '添加技能' : '修改熟练度' }}</h3>
         <el-form-item label="技能类别">
           <el-select v-model="skillCategoryId" filterable clearable :disabled="saving || skillEditCategory !== null" :loading="skillCategoriesLoading" placeholder="选择启用类别" style="width:100%">
             <el-option v-for="item in skillCategories" :key="item.id" :label="item.name" :value="item.id" />
-            <template #footer><el-button v-if="skillCategories.length < skillCategoryTotal" :loading="skillCategoriesLoading" @click="loadSkillCategories(true)">加载更多类别</el-button></template>
+            <template #footer><el-button type="primary" plain v-if="skillCategories.length < skillCategoryTotal" :loading="skillCategoriesLoading" @click="loadSkillCategories(true)">加载更多类别</el-button></template>
           </el-select>
         </el-form-item>
         <el-form-item label="熟练度"><el-input-number v-model="skillProficiency" :min="0" :max="100" :precision="0" :disabled="saving" /></el-form-item>
-        <el-button v-if="skillEditCategory !== null" :disabled="saving" @click="skillEditCategory = null; skillCategoryId = null; skillProficiency = 0">取消修改</el-button>
+        <el-button type="primary" plain v-if="skillEditCategory !== null" :disabled="saving" @click="skillEditCategory = null; skillCategoryId = null; skillProficiency = 0">取消修改</el-button>
         <el-button type="primary" :loading="saving" :disabled="!skillsLoaded || skillsLoading" @click="saveSkill">保存技能</el-button>
       </el-form>
-      <p>0分也表示具备该技能。停用类别仅展示，按本批规则不能添加、修改或删除。</p>
+      <p>选择能处理的故障类别，用 0 至 100 的整数表示熟练程度，0 分也表示已登记该技能。已停用的类别仅供查看，重新启用后才能添加、修改或删除相关技能。</p>
     </el-dialog>
     <el-dialog :model-value="!!areaWorker" title="维修人员服务区域" width="720px" :close-on-click-modal="!saving" :close-on-press-escape="!saving" :show-close="!saving" @close="areaWorker = null">
-      <p>{{ areaWorker?.displayName }}（档案ID {{ areaWorker?.workerId }}）</p>
-      <el-button :disabled="saving || areasLoading" @click="areaWorker && reloadAreas(areaWorker.workerId)">重新查询区域</el-button>
+      <p>{{ areaWorker?.displayName }}（档案编号 {{ areaWorker?.workerId }}）</p>
+      <el-button type="primary" plain :disabled="saving || areasLoading" @click="areaWorker && reloadAreas(areaWorker.workerId)">重新查询区域</el-button>
       <el-table v-loading="areasLoading" :data="areas" row-key="locationId">
         <template #empty><el-empty description="暂无服务区域" :image-size="64" /></template>
-        <el-table-column prop="locationId" label="位置ID" />
+        <el-table-column prop="locationId" label="位置编号" />
         <el-table-column label="区域"><template #default="{ row }">{{ row.name ?? '位置缺失' }}</template></el-table-column>
         <el-table-column label="层级"><template #default="{ row }">{{ areaLevelName(row.level) }}</template></el-table-column>
-        <el-table-column label="有效性"><template #default="{ row }">{{ row.valid ? '有效' : '位置或上级停用、缺失或层级非法' }}</template></el-table-column>
+        <el-table-column label="有效性"><template #default="{ row }">{{ row.valid ? '有效' : '请检查位置及上级是否完整、启用' }}</template></el-table-column>
         <el-table-column label="操作"><template #default="{ row }"><el-popconfirm title="确定删除此服务区域？" @confirm="removeArea(row)"><template #reference><el-button type="danger" :disabled="saving || !areasLoaded || !row.valid">删除</el-button></template></el-popconfirm></template></el-table-column>
       </el-table>
       <el-form label-width="90px" @submit.prevent="saveArea">
         <el-form-item label="服务位置">
-          <el-select v-model="areaLocationId" filterable remote clearable :remote-method="searchAreaLocations" :loading="areaOptionsLoading" :disabled="saving" style="width:100%" placeholder="搜索启用位置名称">
-            <el-option v-for="item in areaOptions" :key="item.id" :value="item.id" :label="`${areaLevelName(item.level)} / ${item.name}（ID ${item.id}，父级 ${item.parentId ?? '无'}）`" />
-            <template #footer><el-button v-if="areaOptions.length < areaOptionTotal" :loading="areaOptionsLoading" @click="searchAreaLocations(areaSearch, true)">加载更多位置</el-button></template>
+          <el-select v-model="areaLocationId" filterable remote clearable :remote-method="searchAreaLocations" :loading="areaOptionsLoading" :disabled="saving" style="width:100%" placeholder="输入校区、楼栋或报修地点名称">
+            <el-option v-for="item in areaOptions" :key="item.id" :value="item.id" :label="`${areaLevelName(item.level)} / ${item.name}（编号 ${item.id}，上级编号 ${item.parentId ?? '无'}）`" />
+            <template #footer><el-button type="primary" plain v-if="areaOptions.length < areaOptionTotal" :loading="areaOptionsLoading" @click="searchAreaLocations(areaSearch, true)">加载更多位置</el-button></template>
           </el-select>
         </el-form-item>
         <el-button type="primary" :loading="saving" :disabled="!areasLoaded || areasLoading" @click="saveArea">添加区域</el-button>
       </el-form>
-      <p>校区、楼栋覆盖其下属有效末级地点；末级地点仅覆盖自身。服务区域与基准位置独立，不会互相自动写入。</p>
-      <p>停用或非法位置仅展示，按本批有效位置规则暂不支持写操作。</p>
+      <p>选择校区即包含下属楼栋和报修地点；选择楼栋即包含楼内各报修地点；选择具体地点只包含该处。已包含的地点无需重复添加。要整理旧记录，请重新选择已登记的校区或楼栋，点击「添加区域」后核对清单。</p>
+      <p>位置或上级已停用、缺失或层级有误时，已有记录仅供查看，不能新增或删除。请先检查位置字典。</p>
     </el-dialog>
     <el-dialog v-model="createWorkerAccountDialog" title="创建维修人员账号" width="520px" :close-on-click-modal="!saving" :close-on-press-escape="!saving" :show-close="!saving" @closed="resetWorkerAccountForm">
       <el-alert
-          title="此操作会创建启用账号并授予 WORKER 角色，不会自动创建维修人员档案。账号创建成功后，请继续创建档案。"
+          title="新账号可以登录，但还不能接单。创建后请继续为该账号建立维修人员档案。"
           type="info"
           :closable="false"
           class="load-error"
@@ -619,30 +632,30 @@ onMounted(() => load())
           <el-input v-model="workerAccountForm.displayName" maxlength="100" show-word-limit :disabled="saving" placeholder="请输入维修人员姓名" />
         </el-form-item>
         <el-form-item label="初始密码" prop="password">
-          <el-input v-model="workerAccountForm.password" type="password" show-password maxlength="72" :disabled="saving" autocomplete="new-password" placeholder="至少8个字符，UTF-8不超过72字节" />
+          <el-input v-model="workerAccountForm.password" type="password" show-password maxlength="72" :disabled="saving" autocomplete="new-password" placeholder="至少8个字符，最多 72 字节" />
         </el-form-item>
         <el-form-item label="确认密码" prop="confirmPassword">
           <el-input v-model="workerAccountForm.confirmPassword" type="password" show-password maxlength="72" :disabled="saving" autocomplete="new-password" placeholder="请再次输入初始密码" />
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button :disabled="saving" @click="createWorkerAccountDialog = false">取消</el-button>
+        <el-button type="primary" plain :disabled="saving" @click="createWorkerAccountDialog = false">取消</el-button>
         <el-button type="primary" :loading="saving" @click="saveWorkerAccountCreation">创建账号</el-button>
       </template>
     </el-dialog>
     <el-dialog v-model="createWorkerDialog" title="创建维修人员档案" width="560px" :close-on-click-modal="!saving" :close-on-press-escape="!saving" :show-close="!saving">
       <el-form label-width="100px" @submit.prevent="saveWorkerCreation">
         <el-form-item label="已有账号" required>
-          <el-select v-model="createUserId" remote filterable clearable :remote-method="findAccounts" :loading="accountLoading" :disabled="saving" placeholder="搜索启用且未建档的WORKER账号" style="width:100%">
+          <el-select v-model="createUserId" remote filterable clearable :remote-method="findAccounts" :loading="accountLoading" :disabled="saving" placeholder="搜索已启用、未建档的维修人员账号" style="width:100%">
             <el-option v-for="item in accountOptions" :key="item.userId" :value="item.userId" :label="`${item.username} / ${item.displayName}（${item.userId}）`" />
-            <template #footer><el-button v-if="accountOptions.length < accountTotal" :loading="accountLoading" @click="findAccounts(accountSearch, true)">加载更多账号</el-button></template>
+            <template #footer><el-button type="primary" plain v-if="accountOptions.length < accountTotal" :loading="accountLoading" @click="findAccounts(accountSearch, true)">加载更多账号</el-button></template>
           </el-select>
         </el-form-item>
         <el-form-item label="容量" required><el-input-number v-model="createCapacity" :min="0" :max="2147483647" :precision="0" :disabled="saving" placeholder="必须显式填写" /></el-form-item>
-        <el-form-item label="基准楼栋"><el-select v-model="createBaseId" remote filterable clearable :remote-method="loadBaseLocations" :loading="baseLoading" :disabled="saving" placeholder="可为空" style="width:100%"><el-option v-for="item in baseLocations" :key="item.id" :value="item.id" :label="`${item.campusName} / ${item.name}（${item.id}）`" /><template #footer><el-button v-if="baseLocations.length < baseTotal" :loading="baseLoading" @click="loadBaseLocations(baseKeyword, true)">加载更多楼栋</el-button></template></el-select></el-form-item>
+        <el-form-item label="基准楼栋"><el-select v-model="createBaseId" remote filterable clearable :remote-method="loadBaseLocations" :loading="baseLoading" :disabled="saving" placeholder="可为空" style="width:100%"><el-option v-for="item in baseLocations" :key="item.id" :value="item.id" :label="`${item.campusName} / ${item.name}（${item.id}）`" /><template #footer><el-button type="primary" plain v-if="baseLocations.length < baseTotal" :loading="baseLoading" @click="loadBaseLocations(baseKeyword, true)">加载更多楼栋</el-button></template></el-select></el-form-item>
       </el-form>
-      <p>不会创建账号或授予角色；新档案不在岗、负载为0，技能和服务区域初始为空，后续单独维护。</p>
-      <template #footer><el-button :disabled="saving" @click="createWorkerDialog = false">取消</el-button><el-button type="primary" :loading="saving" @click="saveWorkerCreation">确认创建</el-button></template>
+      <p>这里只为已有维修人员账号建档。新档案默认不在岗，请先登记技能和服务区域，再开启在岗。</p>
+      <template #footer><el-button type="primary" plain :disabled="saving" @click="createWorkerDialog = false">取消</el-button><el-button type="primary" :loading="saving" @click="saveWorkerCreation">确认创建</el-button></template>
     </el-dialog>
   </main>
 </template>

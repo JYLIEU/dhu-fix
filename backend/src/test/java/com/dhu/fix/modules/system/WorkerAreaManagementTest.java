@@ -142,7 +142,8 @@ class WorkerAreaManagementTest {
     }
     @Test void overlappingAreasDoNotDuplicateCandidatesAndCoverageSemanticsRemain() {
         assertEquals(1,candidates.findEligible(7,3).size());
-        management.addArea(101,2,actor);management.addArea(101,3,actor);
+        // 历史重叠只能从旧数据进入，不能再通过新增接口写入。
+        jdbc.update("INSERT INTO worker_area VALUES(101,2),(101,3)");
         assertEquals(1,candidates.findEligible(7,3).size());
         management.deleteArea(101,1,actor);management.deleteArea(101,2,actor);
         assertEquals(1,candidates.findEligible(7,3).size());
@@ -188,5 +189,72 @@ class WorkerAreaManagementTest {
             assertFalse(jdbc.queryForObject("SELECT on_duty FROM worker_profile WHERE id=101",Boolean.class));
             assertEquals(1,jdbc.queryForObject("SELECT COUNT(*) FROM worker_area WHERE worker_id=101 AND location_id=7",Integer.class));
         }finally{release.countDown();pool.shutdownNow();assertTrue(pool.awaitTermination(5,TimeUnit.SECONDS));}
+    }
+
+    private java.util.List<Long> registered() {
+        return jdbc.queryForList("SELECT location_id FROM worker_area WHERE worker_id=101 ORDER BY location_id",Long.class);
+    }
+
+    @Test void ancestorsBlockDirectRequestsAndSiblingRoomsAreIndependent() throws Exception {
+        for(long id:new long[]{2,3})
+            mvc.perform(call("POST",101,id).header("Authorization",admin)).andExpect(status().isConflict());
+        management.addArea(101,6,actor);
+        mvc.perform(call("POST",101,7).header("Authorization",admin)).andExpect(status().isConflict());
+        management.deleteArea(101,6,actor);
+        jdbc.update("INSERT INTO campus_location(id,parent_id,level,name,status) VALUES(8,6,3,'A房间','ENABLED')");
+        management.addArea(101,7,actor);
+        management.addArea(101,8,actor);
+        assertEquals(java.util.List.of(1L,7L,8L),registered());
+    }
+
+    @Test void previewCancelConfirmAndLegacyCleanup() throws Exception {
+        jdbc.update("INSERT INTO worker_area VALUES(101,6),(101,7),(102,7)");
+        String path="/api/admin/workers/101/areas";
+        mvc.perform(post(path+"/preview").header("Authorization",admin).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"locationId\":5}")).andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.covered.length()").value(2));
+        assertEquals(java.util.List.of(1L,6L,7L),registered());
+        for(String ids:new String[]{"[]","[6]","[1,6,7]"}) {
+            mvc.perform(post(path).header("Authorization",admin).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"locationId\":5,\"confirmedLocationIds\":"+ids+"}")).andExpect(status().isConflict());
+            assertEquals(java.util.List.of(1L,6L,7L),registered());
+        }
+        mvc.perform(post(path).header("Authorization",admin).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"locationId\":5,\"confirmedLocationIds\":[6,7]}")).andExpect(status().isOk());
+        assertEquals(java.util.List.of(1L,5L),registered());
+        assertEquals(7L,jdbc.queryForObject("SELECT location_id FROM worker_area WHERE worker_id=102",Long.class));
+        jdbc.update("INSERT INTO worker_area VALUES(101,2),(101,3)");
+        management.adjustArea(101,1,Set.of(2L,3L),actor);
+        assertEquals(java.util.List.of(1L,5L),registered());
+    }
+
+    @Test void staleConfirmationDisabledNodesAndRollback() {
+        management.addArea(101,7,actor);
+        assertThrows(IllegalStateException.class,()->new TransactionTemplate(transactions).execute(t->{
+            management.adjustArea(101,6,Set.of(7L),actor);
+            assertEquals(java.util.List.of(1L,6L),registered());
+            throw new IllegalStateException("rollback");
+        }));
+        assertEquals(java.util.List.of(1L,7L),registered());
+        jdbc.update("UPDATE campus_location SET status='DISABLED' WHERE id=7");
+        assertThrows(BusinessException.class,()->management.adjustArea(101,6,Set.of(7L),actor));
+        management.addArea(101,6,actor);
+        assertEquals(java.util.List.of(1L,6L,7L),registered());
+    }
+
+    @Test void concurrentCampusAndRoomCannotOverlap() throws Exception {
+        var pool=Executors.newFixedThreadPool(2);
+        var start=new CountDownLatch(1);
+        try {
+            var results=new java.util.ArrayList<java.util.concurrent.Future<Integer>>();
+            for(long id:new long[]{5,7}) results.add(pool.submit(()->{
+                start.await();
+                try { management.addArea(101,id,actor); return 200; }
+                catch(BusinessException ex) { return ex.getCode(); }
+            }));
+            start.countDown();
+            assertEquals(Set.of(200,409),Set.of(results.get(0).get(8,TimeUnit.SECONDS),results.get(1).get(8,TimeUnit.SECONDS)));
+            assertEquals(2,registered().size());
+        } finally { pool.shutdownNow(); }
     }
 }

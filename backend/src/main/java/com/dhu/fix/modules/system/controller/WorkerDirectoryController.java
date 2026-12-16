@@ -53,9 +53,15 @@ public class WorkerDirectoryController {
     public ApiResponse<java.util.List<Area>> areas(@PathVariable long workerId) {
         return ApiResponse.success(service.areas(workerId,actors.requireActor()));
     }
+    @PostMapping("/{workerId}/areas/preview")
+    public ApiResponse<WorkerManagementService.AreaPlan> preview(@PathVariable long workerId,@Valid @RequestBody WorkerAreaAdd request) {
+        return ApiResponse.success(service.previewArea(workerId,request.locationId(),actors.requireActor()));
+    }
     @PostMapping("/{workerId}/areas")
     public ApiResponse<Void> addArea(@PathVariable long workerId,@Valid @RequestBody WorkerAreaAdd request) {
-        service.addArea(workerId,request.locationId(),actors.requireActor());return ApiResponse.success();
+        service.adjustArea(workerId,request.locationId(),
+                request.confirmedLocationIds()==null ? java.util.Set.of() : request.confirmedLocationIds(),actors.requireActor());
+        return ApiResponse.success();
     }
     @DeleteMapping("/{workerId}/areas/{locationId}")
     public ApiResponse<Void> deleteArea(@PathVariable long workerId,@PathVariable long locationId) {

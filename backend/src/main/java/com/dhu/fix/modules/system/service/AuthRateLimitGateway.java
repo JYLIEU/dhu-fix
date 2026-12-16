@@ -14,4 +14,7 @@ public class AuthRateLimitGateway {
 
     @RateLimit(keyParameterIndexes = 0, windowSecondsParameterIndex = 1, maxCountParameterIndex = 2)
     public void registerIp(String ip, long seconds, int max) {}
+
+    @RateLimit(keyParameterIndexes = 0, windowSecondsParameterIndex = 1, maxCountParameterIndex = 2)
+    public void cancelAccount(long userId, long seconds, int max) {}
 }

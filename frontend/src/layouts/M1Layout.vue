@@ -2,24 +2,34 @@
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
-import { authenticatedDestination, safeRedirect } from '../router/authGuard'
+import { activeM1Section, filterMenus } from './appMenus'
+
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
-const returnPath = computed(() => {
-  const roles = auth.currentUser?.roles ?? []
-  const requestedReturn = safeRedirect(router, route.query.returnTo, roles)
-  return requestedReturn && /^\/(m2|maintenance|inventory|quality|statistics|notifications|admin\/(sla-rules|sla-events|operation-logs))(\/|\?|#|$)/.test(requestedReturn) ? requestedReturn : authenticatedDestination(router, undefined, roles)
-})
+const tabs = computed(() => activeM1Section(filterMenus(auth.currentUser?.roles ?? []), route.path)?.tabs ?? [])
 </script>
 
 <template>
   <div class="m1-content">
-    <router-link class="home-link" :to="returnPath">返回业务工作台</router-link>
+    <nav class="m1-nav" aria-label="页面导航">
+      <el-button v-for="tab in tabs" :key="tab.path" type="primary"
+        :plain="route.path !== tab.path" :aria-current="route.path === tab.path ? 'page' : undefined"
+        @click="router.push(tab.path)">
+        {{ tab.title }}
+      </el-button>
+    </nav>
     <router-view />
   </div>
 </template>
 
 <style scoped>
-.home-link { display: inline-block; margin-bottom: 16px; color: var(--el-color-primary); }
+.m1-nav { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
+.m1-nav .el-button { margin-left: 0; }
+.m1-content :deep(.el-button:not(.is-text, .is-link, .is-circle)) {
+  height: 32px;
+  border-radius: var(--el-border-radius-base);
+  font-size: 14px;
+  text-decoration: none;
+}
 </style>

@@ -76,6 +76,9 @@ async function renderLayoutForRoles(roles: string[], path = '/quality/workbench'
   })) {
     app.component(name, comp)
   }
+  app.component('ElSubMenu', defineComponent({
+    setup: (_, { slots }) => () => h('section', [slots.title?.(), slots.default?.()])
+  }))
   app.component(
     'ElMenuItemGroup',
     defineComponent({

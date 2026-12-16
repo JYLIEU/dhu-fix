@@ -5,7 +5,7 @@ const routes: RouteRecordRaw[] = [{
   component: () => import('../../layouts/AppShell.vue'),
   children: [{
     path: '',
-    redirect: '/account/profile',
+    name: 'm1-entry',
     component: () => import('../../layouts/M1Layout.vue'),
     children: [
       { path: '/admin/system/users', name: 'system-users', component: () => import('../../views/system/AccountManagementView.vue'),

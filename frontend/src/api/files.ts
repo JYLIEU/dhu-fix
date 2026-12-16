@@ -2,13 +2,13 @@ import { request } from './http'
 
 export interface FileInfo { fileId: number; mediaType: string; size: number }
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024
-export const UPLOAD_UNAVAILABLE_MESSAGE = '上传服务当前未启用或地址不可用（404），请联系管理员确认文件模块状态。'
+export const UPLOAD_UNAVAILABLE_MESSAGE = '暂时无法上传，请检查文件服务是否已开启，稍后重试。'
 
 // 只做选择时的快速反馈，内容与像素安全检查仍由后端执行。
 export function imageSelectionError(file: Pick<File, 'size' | 'type'>): string | null {
   if (file.size === 0) return '请选择非空图片'
   if (file.size > MAX_IMAGE_BYTES) return '单张原始图片不能超过5 MiB'
-  if (!['image/jpeg', 'image/png'].includes(file.type)) return '仅支持JPEG或PNG图片，实际内容仍由服务端验证'
+  if (!['image/jpeg', 'image/png'].includes(file.type)) return '请选择 JPEG 或 PNG 格式的图片'
   return null
 }
 

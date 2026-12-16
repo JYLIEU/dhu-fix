@@ -62,7 +62,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "spring.datasource.url=jdbc:h2:mem:m1_auth_batch;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
         "spring.datasource.driver-class-name=org.h2.Driver",
         "spring.datasource.username=sa", "spring.datasource.password=",
-        "spring.sql.init.mode=always", "spring.sql.init.schema-locations=classpath:schema-m1-auth-h2.sql,classpath:schema-auth-credentials-h2.sql",
+        "spring.sql.init.mode=always", "spring.sql.init.schema-locations=classpath:schema-m1-auth-h2.sql,classpath:schema-lifecycle-h2.sql",
         "dhu-fix.security.jwt.secret=m1-auth-integration-test-only-secret-with-at-least-32-characters",
         "dhu-fix.security.jwt.issuer=m1-auth-integration", "dhu-fix.security.jwt.access-ttl-seconds=900",
         "dhu-fix.dev-actor.enabled=false", "dhu-fix.files.enabled=false",
@@ -117,6 +117,9 @@ public class AuthIntegrationTest {
             assertTrue(connection.getMetaData().getURL().startsWith("jdbc:h2:mem:m1_auth_batch"));
         }
         // 每次 HTTP 调用保持自己的真实事务边界，避免测试长事务的一级缓存掩盖账号变更。
+        jdbc.update("DELETE FROM repair_order");
+        jdbc.update("DELETE FROM sys_user_campus");
+        jdbc.update("DELETE FROM campus_location");
         jdbc.update("DELETE FROM worker_profile");
         jdbc.update("DELETE FROM sys_user_role");
         jdbc.update("DELETE FROM sys_user");
@@ -125,7 +128,7 @@ public class AuthIntegrationTest {
                 RoleCodes.REPORTER, "报修用户", RoleCodes.WORKER, "维修人员", RoleCodes.SYS_ADMIN, "系统管理员");
         insertUser(101, "admin-test", "ENABLED", 3, 3);
         insertUser(202, "worker-test", "ENABLED", 7, 2);
-        jdbc.update("INSERT INTO worker_profile VALUES(999,202)");
+        jdbc.update("INSERT INTO worker_profile(id,user_id) VALUES(999,202)");
     }
 
     private void insertUser(long id, String username, String status, long version, long roleId) {
@@ -438,5 +441,158 @@ public class AuthIntegrationTest {
             }));
         } finally{org.springframework.security.core.context.SecurityContextHolder.clearContext();}
         assertEquals(hash,users.findById(101).getPasswordHash());assertEquals(3,users.findById(101).getAuthVersion());
+    }
+
+    private org.springframework.test.web.servlet.ResultActions cancel(String token, Map<String,String> data) throws Exception {
+        return mvc.perform(post("/api/users/me/cancel").header("Authorization","Bearer "+token)
+                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(data)));
+    }
+
+    private org.springframework.test.web.servlet.ResultActions state(String token, long id, String action) throws Exception {
+        return mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .put("/api/admin/users/"+id+"/"+action).header("Authorization","Bearer "+token));
+    }
+
+    @Test void cancelOnlySelfAndKeepOrders() throws Exception {
+        insertUser(303,"report-life","ENABLED",0,1);
+        String token = login("report-life"), admin = login("admin-test");
+        var valid = Map.of("currentPassword", PASSWORD);
+        cancel(admin, valid).andExpect(status().isForbidden());
+        cancel(token, Map.of("currentPassword", PASSWORD, "userId","101")).andExpect(status().isBadRequest());
+        cancel(token, Map.of("currentPassword","wrong")).andExpect(status().isBadRequest());
+        jdbc.update("INSERT INTO repair_order(id,reporter_id,status) VALUES(7,303,'TO_ACCEPT')");
+        cancel(token, valid).andExpect(status().isConflict());
+        jdbc.update("UPDATE repair_order SET status='COMPLETED' WHERE id=7");
+        cancel(token, valid).andExpect(status().isOk());
+        assertMeUnauthorized(token);
+        assertEquals("CANCELLED",users.findById(303).getStatus());
+        assertEquals(1L,users.findById(303).getAuthVersion());
+        assertEquals(303L,jdbc.queryForObject("SELECT reporter_id FROM repair_order WHERE id=7",Long.class));
+        state(admin,303,"enable").andExpect(status().isConflict());
+        mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("username","report-life","password",PASSWORD))))
+                .andExpect(status().isUnauthorized());
+        assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM operation_log WHERE summary LIKE ?",Integer.class,"%"+PASSWORD+"%"));
+    }
+
+    private void changeRoles(String token, String roles, String campuses, String extra, int expected) throws Exception {
+        var data = new java.util.HashMap<String,Object>();
+        data.put("previousRoles", users.findRoleCodes(303L));
+        data.put("previousCampusIds", jdbc.queryForList("SELECT campus_id FROM sys_user_campus WHERE user_id=303",Long.class));
+        data.put("roles", roles.isEmpty() ? java.util.List.of() : java.util.List.of(roles.split(",")));
+        data.put("campusIds", campuses.isEmpty() ? java.util.List.of() : java.util.List.of(Long.valueOf(campuses)));
+        if (!extra.isEmpty()) data.put("capacity", 3);
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/admin/users/303/roles")
+                .header("Authorization","Bearer "+token).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(data))).andExpect(status().is(expected));
+    }
+
+    @Test void businessRolesAndProfile() throws Exception {
+        insertUser(303,"report-roles","ENABLED",0,1);
+        jdbc.update("INSERT INTO sys_role VALUES(4,'LOGISTICS_ADMIN','logistics')");
+        jdbc.update("INSERT INTO campus_location VALUES(8,1,NULL,'ENABLED')");
+        String admin = login("admin-test");
+        changeRoles(login("worker-test"),"WORKER","","new",403);
+        changeRoles(admin,"SYS_ADMIN","","",400);
+        changeRoles(admin,"WORKER","","",400);
+        changeRoles(admin,"LOGISTICS_ADMIN","","",400);
+        changeRoles(admin,"WORKER,LOGISTICS_ADMIN","99","new",400);
+        assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM worker_profile WHERE user_id=303",Integer.class));
+        changeRoles(admin,"WORKER,LOGISTICS_ADMIN","8","new",200);
+        assertEquals(2,users.findRoleCodes(303L).size());
+        Long profile=jdbc.queryForObject("SELECT id FROM worker_profile WHERE user_id=303",Long.class);
+        jdbc.update("INSERT INTO repair_order(id,worker_id,reporter_id,status) VALUES(88,?,303,'TO_ACCEPT')",profile);
+        changeRoles(admin,"LOGISTICS_ADMIN","8","",409);
+        jdbc.update("UPDATE repair_order SET status='COMPLETED' WHERE id=88");
+        changeRoles(admin,"REPORTER,LOGISTICS_ADMIN","8","",200);
+        assertEquals(8L,jdbc.queryForObject("SELECT campus_id FROM sys_user_campus WHERE user_id=303",Long.class));
+        changeRoles(admin,"REPORTER,WORKER","","",200);
+        assertTrue(jdbc.queryForObject("SELECT COUNT(*) FROM operation_log WHERE action='ACCOUNT_ROLES_UPDATE' AND target_id='303' AND outcome='SUCCESS'",Integer.class) >= 3);
+        assertEquals(profile,jdbc.queryForObject("SELECT id FROM worker_profile WHERE user_id=303",Long.class));
+        assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM sys_user_campus WHERE user_id=303",Integer.class));
+        assertEquals(java.util.Set.of("REPORTER","WORKER"),new java.util.HashSet<>(users.findRoleCodes(303L)));
+    }
+
+    @Test void createAndRestoreAccounts() throws Exception {
+        jdbc.update("INSERT INTO sys_role VALUES(4,'LOGISTICS_ADMIN','logistics')");
+        jdbc.update("INSERT INTO campus_location VALUES(8,1,NULL,'ENABLED')");
+        String admin = login("admin-test");
+        for (String role : java.util.List.of("WORKER","REPORTER","LOGISTICS_ADMIN","SYS_ADMIN")) {
+            var data = new java.util.HashMap<String,Object>();
+            data.put("account",Map.of("username",role,"password",PASSWORD,"displayName","test"));
+            data.put("role", role);
+            data.put("campusIds", role.equals("LOGISTICS_ADMIN") ? java.util.List.of(8) : java.util.List.of());
+            if (role.equals("WORKER")) data.put("capacity", 5);
+            var response = mvc.perform(post("/api/admin/users").header("Authorization","Bearer "+admin)
+                    .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(data)));
+            if (role.equals("SYS_ADMIN")) {
+                response.andExpect(status().isBadRequest());
+                assertNull(users.findByUsername(role));
+                continue;
+            }
+            response.andExpect(status().isOk());
+            long id = users.findByUsername(role).getId();
+            assertEquals(java.util.List.of(role),users.findRoleCodes(id));
+            if (role.equals("WORKER")) assertEquals(5,jdbc.queryForObject("SELECT capacity FROM worker_profile WHERE user_id=?",Integer.class,id));
+            if (role.equals("LOGISTICS_ADMIN")) {
+                String old = login(role);
+                state(admin,id,"disable").andExpect(status().isOk());
+                assertMeUnauthorized(old);
+                state(tokens.issue(202,7),id,"enable").andExpect(status().isForbidden());
+                state(admin,id,"enable").andExpect(status().isOk());
+                assertMeUnauthorized(old);
+                assertNotNull(login(role));
+                for (String action : java.util.List.of("ACCOUNT_DISABLE","ACCOUNT_ENABLE")) {
+                    assertTrue(jdbc.queryForObject("SELECT COUNT(*) FROM operation_log WHERE action=? AND target_id=? AND outcome='SUCCESS'",
+                            Integer.class,action,String.valueOf(id)) > 0);
+                }
+                assertEquals(java.util.List.of(role),users.findRoleCodes(id));
+                assertEquals(8L,jdbc.queryForObject("SELECT campus_id FROM sys_user_campus WHERE user_id=?",Long.class,id));
+            }
+        }
+    }
+
+    @Test void rejectStaleOrderAfterCancellation() throws Exception {
+        insertUser(404,"stale-report","ENABLED",0,1);
+        String token = login("stale-report");
+        cancel(token,Map.of("currentPassword",PASSWORD)).andExpect(status().isOk());
+        var security = org.springframework.security.core.context.SecurityContextHolder.getContext();
+        try {
+            security.setAuthentication(new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                    tokens.parse(token), null, java.util.List.of()));
+            var staleOrder = new com.dhu.fix.modules.workorder.entity.RepairOrder();
+            staleOrder.setReporterId(404L);
+            var orders = context.getBean(com.dhu.fix.modules.workorder.mapper.RepairOrderMapper.class);
+            var rejected = assertThrows(com.dhu.fix.common.exception.BusinessException.class, () -> orders.insert(staleOrder));
+            assertEquals(401, rejected.getCode());
+        } finally {
+            org.springframework.security.core.context.SecurityContextHolder.clearContext();
+        }
+    }
+
+    @Test void rejectInvalidLinksWithoutLeavingAnAccount() throws Exception {
+        String admin = login("admin-test");
+        jdbc.update("INSERT INTO sys_role VALUES(4,'LOGISTICS_ADMIN','logistics')");
+        for (var role : java.util.List.of("WORKER","LOGISTICS_ADMIN")) {
+            var data = new java.util.HashMap<String,Object>();
+            data.put("account",Map.of("username","invalid-link","password",PASSWORD,"displayName","test"));
+            data.put("role",role);
+            data.put("campusIds", role.equals("WORKER") ? java.util.List.of() : java.util.List.of(9999));
+            if (role.equals("WORKER")) {
+                data.put("capacity", 3);
+                data.put("baseLocationId", 9999);
+            }
+            mvc.perform(post("/api/admin/users").header("Authorization","Bearer "+admin)
+                    .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(data)))
+                    .andExpect(status().isBadRequest());
+            assertNull(users.findByUsername("invalid-link"));
+            assertEquals(1,jdbc.queryForObject("SELECT COUNT(*) FROM worker_profile",Integer.class));
+        }
+    }
+
+    @Test void cannotCancelWithAdditionalRoles() throws Exception {
+        jdbc.update("INSERT INTO sys_user_role VALUES(202,1)");
+        cancel(login("worker-test"),Map.of("currentPassword",PASSWORD)).andExpect(status().isForbidden());
+        assertEquals("ENABLED",users.findById(202).getStatus());
     }
 }

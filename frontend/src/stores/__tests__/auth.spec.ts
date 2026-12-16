@@ -151,6 +151,19 @@ describe('Pinia纯内存登录态', () => {
     expect(navigate).toHaveBeenCalledTimes(1)
   })
 
+  it('注销失败保留登录，成功后清理会话并返回登录页', async () => {
+    await auth.login(credentials)
+    http.defaults.adapter = async config => {
+      throw new AxiosError('conflict', 'ERR_BAD_RESPONSE', config, undefined, { ...response(config, null), status: 409 })
+    }
+    await expect(auth.cancelAccount('password')).rejects.toBeInstanceOf(AxiosError)
+    expect(auth.isAuthenticated).toBe(true)
+    http.defaults.adapter = async config => response(config, null)
+    await auth.cancelAccount('password')
+    expect(auth.isAuthenticated).toBe(false)
+    expect(navigate).toHaveBeenCalledTimes(1)
+  })
+
   it('修改密码成功才清理身份并导航，失败保留会话', async () => {
     await auth.login(credentials)
     http.defaults.adapter = async (config) => {

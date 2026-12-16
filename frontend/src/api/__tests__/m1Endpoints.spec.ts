@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AxiosError, AxiosHeaders } from 'axios'
 import http, { configureHttpAuth } from '../http'
-import { register, getCurrentUser } from '../auth'
+import { cancelAccount, register, getCurrentUser } from '../auth'
 import { uploadImage, imageSelectionError, MAX_IMAGE_BYTES, UPLOAD_UNAVAILABLE_MESSAGE } from '../files'
 import { ElMessage } from 'element-plus'
-import { listLocationOptions } from '../system'
+import { listLocationOptions, previewWorkerArea, addWorkerArea } from '../system'
 vi.mock('element-plus', () => ({ ElMessage: { error: vi.fn() } }))
 const adapter = http.defaults.adapter
 beforeEach(() => { vi.clearAllMocks(); configureHttpAuth({ getAccessToken: () => 'test-memory', getSessionVersion: () => 1, onUnauthorized: vi.fn() }) })
@@ -63,4 +63,30 @@ describe('M1真实接口适配', () => {
   it('拒绝超过5MiB', () => expect(imageSelectionError({ type: 'image/png', size: MAX_IMAGE_BYTES + 1 })).toContain('5 MiB'))
   it('拒绝空文件', () => expect(imageSelectionError({ type: 'image/png', size: 0 })).toContain('非空'))
   it.each(['image/svg+xml', 'text/plain', ''])('拒绝不支持类型%s，实际内容仍由后端复验', type => expect(imageSelectionError({ type, size: 1 })).toContain('JPEG'))
+})
+
+it('自主注销只提交当前密码，使用当前会话', async () => {
+  http.defaults.adapter = async config => {
+    expect(config.url).toBe('/users/me/cancel')
+    expect(config.method).toBe('post')
+    expect(config.headers.has('Authorization')).toBe(true)
+    expect(JSON.parse(config.data)).toEqual({ currentPassword: 'test-password' })
+    return { config, data: { code: 200, data: null }, status: 200, statusText: 'OK', headers: new AxiosHeaders() }
+  }
+  await cancelAccount('test-password')
+})
+
+it('预览仅查询，确认只提交核对过的地点，普通添加仍使用原请求', async () => {
+  const calls: unknown[] = []
+  http.defaults.adapter = async config => {
+    calls.push([config.url, JSON.parse(config.data)])
+    return { config, data: { code: 200, data: { name: '校区', covered: [{ locationId: 9 }] } },
+      status: 200, statusText: 'OK', headers: new AxiosHeaders() }
+  }
+  const plan = await previewWorkerArea(11, 2)
+  const path = '/admin/workers/11/areas'
+  expect(calls).toEqual([[path + '/preview', { locationId: 2 }]])
+  await addWorkerArea(11, 2, plan.covered.map(item => item.locationId))
+  await addWorkerArea(11, 3)
+  expect(calls.slice(1)).toEqual([[path, { locationId: 2, confirmedLocationIds: [9] }], [path, { locationId: 3 }]])
 })

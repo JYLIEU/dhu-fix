@@ -8,7 +8,7 @@ const pathsOf = (roles: string[]) => filterMenus(roles).flatMap((group) => group
 describe('统一外壳菜单按角色聚合过滤', () => {
   it('无角色时仅显示 M1 账号与系统菜单', () => {
     expect(groupsOf([])).toEqual(['账号与系统（M1）'])
-    expect(pathsOf([])).toEqual(['/m1', '/account/profile', '/account/security'])
+    expect(pathsOf([])).toEqual(['/account/profile'])
   })
 
   it('WORKER 看到维修任务、抢单大厅与物料目录入口，看不到领用单管理与入库流水，也看不到管理员统计菜单', () => {
@@ -78,14 +78,23 @@ describe('统一外壳菜单按角色聚合过滤', () => {
   })
 })
 
-it.each(['WORKER', 'SYS_ADMIN', 'LOGISTICS_ADMIN', 'REPORTER'])('M1 管理入口和基础服务层级 %s', role => {
-  const items = filterMenus([role]).flatMap(group => group.items)
-  for (const path of ['/admin/system/users', '/admin/system/directory']) {
-    expect(items.filter(item => item.path === path)).toHaveLength(role === 'SYS_ADMIN' ? 1 : 0)
-  }
-  const children = items.find(item => item.path === '/m1')?.children ?? []
-  for (const path of ['/account/profile', '/account/security']) {
-    expect(children.some(item => item.path === path)).toBe(role === 'WORKER')
-    expect([...items, ...children].filter(item => item.path === path)).toHaveLength(1)
-  }
+it.each(['WORKER', 'SYS_ADMIN', 'LOGISTICS_ADMIN', 'REPORTER'])('M1 管理入口和账户层级 %s', role => {
+  const group = filterMenus([role]).find(g => g.title.endsWith('（M1）'))
+  const admin = role === 'SYS_ADMIN'
+  expect(group?.items.map(item => item.title)).toEqual(admin ? ['个人账户', '系统管理'] : ['个人账户'])
+  expect(group?.items.map(item => item.path)).toEqual(admin ? ['/account/profile', '/admin/system/users'] : ['/account/profile'])
+  expect(group?.items[0].tabs).toEqual([
+    { path: '/account/profile', title: '个人信息' },
+    { path: '/account/security', title: '账号安全' }
+  ])
+  if (admin) expect(group?.items[1].tabs).toEqual([
+    { path: '/admin/system/users', title: '账号管理' },
+    { path: '/admin/system/directory', title: '字典与人员目录' }
+  ])
+})
+
+it('多角色合并 M1 权限且不重复', () => {
+  const m1 = (roles: string[]) => filterMenus(roles).find(group => group.title.endsWith('（M1）'))?.items
+  expect(m1(['WORKER', 'SYS_ADMIN'])).toEqual(m1(['SYS_ADMIN']))
+  expect(m1(['WORKER', 'LOGISTICS_ADMIN'])).toEqual(m1(['WORKER']))
 })
