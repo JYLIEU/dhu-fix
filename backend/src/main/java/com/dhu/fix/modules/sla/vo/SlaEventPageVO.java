@@ -9,9 +9,10 @@ public record SlaEventPageVO(
         long total,
         long page,
         long size,
-        boolean schedulingEnabled
+        boolean schedulingEnabled,
+        boolean localAcceptanceEnabled
 ) {
-    public static SlaEventPageVO from(PageResult<SlaEventVO> page, boolean schedulingEnabled) {
-        return new SlaEventPageVO(page.records(), page.total(), page.page(), page.size(), schedulingEnabled);
+    public static SlaEventPageVO from(PageResult<SlaEventVO> page, boolean schedulingEnabled, boolean localAcceptanceEnabled) {
+        return new SlaEventPageVO(page.records(), page.total(), page.page(), page.size(), schedulingEnabled, localAcceptanceEnabled);
     }
 }

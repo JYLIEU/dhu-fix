@@ -130,6 +130,21 @@ class SlaEventServiceRetryTest {
     }
 
     @Test
+    void escalationWithoutCampusRecipientsRecordsDeliveryFailure() {
+        givenClaimedOrder("ASSIGNED", 8);
+        when(dispatchProvider.getIfAvailable()).thenReturn(dispatch);
+        when(dispatch.reassignExpired(eq(701L), eq(8L), eq(ACCEPT_KEY), any()))
+                .thenReturn(new DispatchResult(false, 4L, 8L, "MAX_RETRY_EXCEEDED"));
+        when(directoryProvider.getIfAvailable()).thenReturn(directory);
+        when(directory.listAdminUserIdsByCampus(7L)).thenReturn(List.of());
+
+        service.executeClaimedEvent(event("ACCEPT_TIMEOUT"), NOW);
+
+        verify(mapper).markEscalated(41L, "通知未投递：该校区无有效后勤管理员", NOW);
+        verifyNoInteractions(notifications);
+    }
+
+    @Test
     void concurrentAcceptanceSkipsOldTimeoutWithoutSendingAlert() {
         givenClaimedOrder("PROCESSING", 9);
         when(dispatchProvider.getIfAvailable()).thenReturn(dispatch);
@@ -232,6 +247,8 @@ class SlaEventServiceRetryTest {
         event.setEventKey("701:1:8:" + type);
         event.setEventType(type);
         event.setPhaseVersion(8L);
+        event.setRepairRound(1);
+        event.setDeadline(NOW);
         event.setRetryCount(0);
         return event;
     }

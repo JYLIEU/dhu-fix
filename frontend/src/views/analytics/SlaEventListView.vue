@@ -11,12 +11,14 @@ import {
 } from '@/utils/m4Formatters'
 import { optionQueryValue, positiveQueryInteger } from '@/utils/m4Navigation'
 import CampusScopeSelect from './CampusScopeSelect.vue'
+import LocalSlaAcceptancePanel from './LocalSlaAcceptancePanel.vue'
 import { useSlaEventFilters } from './useSlaEventFilters'
 
 const router = useRouter()
 const route = useRoute()
 const loading = ref(false)
 const loadError = ref<string | null>(null)
+const localAcceptanceEnabled = ref(false)
 const schedulingEnabled = ref<boolean | null>(null)
 const total = ref(0)
 const records = ref<SlaEventItem[]>([])
@@ -50,11 +52,13 @@ async function fetchEvents() {
     records.value = res.records
     total.value = res.total
     schedulingEnabled.value = res.schedulingEnabled ?? null
+    localAcceptanceEnabled.value = res.localAcceptanceEnabled === true
   } catch {
     if (seq !== loadSeq) return
     records.value = []
     total.value = 0
     schedulingEnabled.value = null
+    localAcceptanceEnabled.value = false
     loadError.value = '超时预警事件加载失败，请重试'
   } finally {
     if (seq === loadSeq) {
@@ -115,6 +119,8 @@ onMounted(fetchEvents)
         </el-tag>
       </div>
     </template>
+
+    <LocalSlaAcceptancePanel v-if="localAcceptanceEnabled" @processed="fetchEvents" />
 
     <div class="filters">
       <el-input

@@ -1,4 +1,4 @@
-import type { LocationQuery, Router } from 'vue-router'
+import type { LocationQuery, LocationQueryRaw, Router } from 'vue-router'
 import { checkNotificationOrderAccess, type NotificationItem } from '@/api/notification'
 import { safeRedirect } from '@/router/authGuard'
 
@@ -54,17 +54,32 @@ export function qualityReturnPath(router: Router, query: Partial<LocationQuery>,
   return path
 }
 
-/**
- * M2 工单详情页返回 M4 质量工作台的安全解析，校验目标工单号与当前工单一致。
- */
+export function qualityOrderDetailLocation(
+  router: Router, orderId: number, repairRound: number, workbenchQuery: LocationQueryRaw
+) {
+  const returnTo = router.resolve({
+    name: 'quality-workbench',
+    query: { ...workbenchQuery, detailOrderId: orderId }
+  }).fullPath
+  return { name: 'm2-order-detail', params: { orderId }, query: { repairRound, returnTo } }
+}
+
 export function m2DetailReturnPath(
   router: Router, query: Partial<LocationQuery>, roles: string[], orderId: number | undefined
 ) {
-  const path = businessReturnPath(router, query.returnTo, roles, ['quality-workbench'], 'm2-order-detail')
+  const path = safeRedirect(router, query.returnTo, roles)
   if (!path) return undefined
   const target = router.resolve(path)
-  if (orderId === undefined || positiveQueryInteger(target.query.orderId) !== orderId) return undefined
-  return path
+  if (target.name !== 'quality-workbench' || orderId === undefined) return undefined
+  const { detailOrderId, ...workbenchQuery } = target.query
+  if (positiveQueryInteger(detailOrderId === undefined ? workbenchQuery.orderId : detailOrderId) !== orderId) {
+    return undefined
+  }
+  if (workbenchQuery.orderId !== undefined && !positiveQueryInteger(workbenchQuery.orderId)) return undefined
+  if (target.query.returnTo !== undefined && !qualityReturnPath(router, target.query, roles)) return undefined
+  return detailOrderId === undefined
+    ? path
+    : router.resolve({ path: target.path, query: workbenchQuery, hash: target.hash }).fullPath
 }
 
 export function notificationOrderLocation(item: NotificationItem, returnTo: string) {

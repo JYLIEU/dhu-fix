@@ -202,15 +202,34 @@ public class SlaEventServiceImpl implements SlaEventService, SlaAdminService {
                 if (order.deadline() == null || order.deadline().isAfter(now)) {
                     continue;
                 }
-                int round = Math.max(1, order.repairRound());
-                String key = order.orderId() + ":" + round + ":" + order.version() + ":" + eventType.name();
-                registerEventIdempotently(order.orderId(), round, key, order.version(), eventType, order.deadline(), now);
+                registerDeadlineEvent(order, eventType, now);
             }
             if (batch.size() < SCAN_PAGE_SIZE) {
                 break;
             }
             page++;
         }
+    }
+
+    public SlaEventVO deadlineEvent(SlaOrderCandidate order, SlaEventType type) {
+        SlaEvent event = slaEventMapper.findByEventKey(deadlineEventKey(order, type));
+        return event == null ? null : SlaEventVO.from(event);
+    }
+
+    public SlaEventVO processDeadlineEvent(SlaOrderCandidate order, SlaEventType type, Instant now) {
+        registerDeadlineEvent(order, type, now);
+        String key = deadlineEventKey(order, type);
+        executeClaimedEvent(slaEventMapper.findByEventKey(key), now);
+        return SlaEventVO.from(slaEventMapper.findByEventKey(key));
+    }
+
+    private void registerDeadlineEvent(SlaOrderCandidate order, SlaEventType type, Instant now) {
+        registerEventIdempotently(order.orderId(), Math.max(1, order.repairRound()),
+                deadlineEventKey(order, type), order.version(), type, order.deadline(), now);
+    }
+
+    private String deadlineEventKey(SlaOrderCandidate order, SlaEventType type) {
+        return order.orderId() + ":" + Math.max(1, order.repairRound()) + ":" + order.version() + ":" + type.name();
     }
 
     private void scanPeriodicReminders(String status, SlaEventType eventType, Duration interval, Instant now) {
@@ -273,6 +292,11 @@ public class SlaEventServiceImpl implements SlaEventService, SlaAdminService {
         if (dispatchGateway == null) {
             throw new BusinessException(503, "M2 超时重派服务尚未接入");
         }
+        if (order.version() == event.getPhaseVersion()
+                && (!"ASSIGNED".equals(order.status()) || !matchesDeadline(event, order, now))) {
+            slaEventMapper.markTerminal(event.getId(), SlaEventStatus.SKIPPED_CONFLICT.name(), now);
+            return;
+        }
         DispatchResult result = dispatchGateway.reassignExpired(
                 event.getOrderId(), event.getPhaseVersion(), event.getEventKey(), SYSTEM_ACTOR);
 
@@ -295,10 +319,24 @@ public class SlaEventServiceImpl implements SlaEventService, SlaAdminService {
             }
             slaEventMapper.markTerminal(event.getId(), SlaEventStatus.REASSIGNED.name(), now);
         } else if ("MAX_RETRY_EXCEEDED".equals(result.outcome())) {
-            notifyLogisticsAdmins(order.campusId(), event.getOrderId(),
-                    "sla:escalate:" + event.getEventKey(),
-                    "工单 #" + event.getOrderId() + " 已达重派上限，请人工介入调度。");
-            slaEventMapper.markTerminal(event.getId(), SlaEventStatus.ESCALATED.name(), now);
+            int delivered;
+            try {
+                delivered = notifyLogisticsAdmins(order.campusId(), event.getOrderId(),
+                        "sla:escalate:" + event.getEventKey(),
+                        "工单 #" + event.getOrderId() + " 已达重派上限，请人工介入调度。");
+            } catch (Exception ex) {
+                if (event.getRetryCount() != null && event.getRetryCount() + 1 >= MAX_TRANSIENT_RETRIES) {
+                    log.warn("SLA escalation notification incomplete, eventKey={}", event.getEventKey(), ex);
+                    slaEventMapper.markEscalated(event.getId(), "通知投递重试已耗尽，请核对站内消息", now);
+                    return;
+                }
+                throw ex;
+            }
+            if (delivered == 0) {
+                slaEventMapper.markEscalated(event.getId(), "通知未投递：该校区无有效后勤管理员", now);
+            } else {
+                slaEventMapper.markTerminal(event.getId(), SlaEventStatus.ESCALATED.name(), now);
+            }
         } else if ("CONFLICT".equals(result.outcome()) || "ALREADY_ACCEPTED".equals(result.outcome())) {
             slaEventMapper.markTerminal(event.getId(), SlaEventStatus.SKIPPED_CONFLICT.name(), now);
         } else if ("NO_CANDIDATE".equals(result.outcome())) {
@@ -315,7 +353,8 @@ public class SlaEventServiceImpl implements SlaEventService, SlaAdminService {
 
     private void handleNotificationOnlyEvent(SlaEvent event, SlaOrderCandidate order, long campusId, Instant now) {
         String type = event.getEventType();
-        if (!isOrderStillInTargetPhase(event, order, type)) {
+        if (!isOrderStillInTargetPhase(event, order, type)
+                || (SlaEventType.REPAIR_TIMEOUT.name().equals(type) && !matchesDeadline(event, order, now))) {
             slaEventMapper.markTerminal(event.getId(), SlaEventStatus.SKIPPED_CONFLICT.name(), now);
             return;
         }
@@ -368,6 +407,12 @@ public class SlaEventServiceImpl implements SlaEventService, SlaAdminService {
         slaEventMapper.markTerminal(event.getId(), SlaEventStatus.NOTIFIED.name(), now);
     }
 
+    private boolean matchesDeadline(SlaEvent event, SlaOrderCandidate order, Instant now) {
+        return Math.max(1, order.repairRound()) == event.getRepairRound()
+                && order.deadline() != null && !order.deadline().isAfter(now)
+                && order.deadline().truncatedTo(ChronoUnit.MILLIS).equals(event.getDeadline());
+    }
+
     private boolean isOrderStillInTargetPhase(SlaEvent event, SlaOrderCandidate order, String type) {
         if (SlaEventType.REPAIR_TIMEOUT.name().equals(type)) {
             return "PROCESSING".equals(order.status()) && order.version() == event.getPhaseVersion();
@@ -405,7 +450,7 @@ public class SlaEventServiceImpl implements SlaEventService, SlaAdminService {
         }
         int sent = 0;
         for (Long adminId : admins) {
-            if (adminId != null) {
+            if (adminId != null && adminId > 0) {
                 notificationService.publish(new NotificationCommand(eventKey, adminId, orderId, "SLA_ALERT", msg));
                 sent++;
             }

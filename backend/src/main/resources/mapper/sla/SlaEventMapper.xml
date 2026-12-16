@@ -48,6 +48,18 @@
              #{retryCount}, #{nextRetryAt}, #{lastError}, #{deadline}, #{detectedAt}, #{createdAt}, #{updatedAt})
     </insert>
 
+    <select id="findByEventKey" resultType="com.dhu.fix.modules.sla.entity.SlaEvent">
+        SELECT e.*, o.order_no, o.title AS order_title
+        FROM sla_event e LEFT JOIN repair_order o ON o.id = e.order_id
+        WHERE e.event_key = #{eventKey}
+    </select>
+
+    <update id="markEscalated">
+        UPDATE sla_event
+        SET status = 'ESCALATED', next_retry_at = NULL, last_error = #{lastError,jdbcType=VARCHAR}, updated_at = #{now}
+        WHERE id = #{id} AND status = 'PROCESSING'
+    </update>
+
     <select id="selectDueOrStuckEvents" resultType="com.dhu.fix.modules.sla.entity.SlaEvent">
         SELECT id, order_id, repair_round, event_key, phase_version, event_type, status,
                retry_count, next_retry_at, last_error, deadline, detected_at, created_at, updated_at

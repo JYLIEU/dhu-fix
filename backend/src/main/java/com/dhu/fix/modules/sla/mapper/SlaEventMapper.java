@@ -13,6 +13,10 @@ public interface SlaEventMapper {
 
     int insert(SlaEvent event);
 
+    SlaEvent findByEventKey(@Param("eventKey") String eventKey);
+
+    int markEscalated(@Param("id") long id, @Param("lastError") String lastError, @Param("now") Instant now);
+
     List<SlaEvent> selectDueOrStuckEvents(@Param("now") Instant now,
                                           @Param("stuckBefore") Instant stuckBefore,
                                           @Param("limit") int limit);

@@ -49,6 +49,7 @@ export interface SlaEventQueryParams {
 
 export interface SlaEventPage extends PageResult<SlaEventItem> {
   schedulingEnabled: boolean
+  localAcceptanceEnabled?: boolean
 }
 
 const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true'
@@ -159,5 +160,44 @@ export async function listSlaEvents(
     method: 'GET',
     errorMessageByStatus: { ...M4_ERROR_MESSAGES, 403: '您无权查看所选校区的超时预警' },
     params
+  })
+}
+
+export interface SlaLocalPreview {
+  orderId: number
+  orderNo: string
+  status: string
+  workerId: number | null
+  repairRound: number
+  version: number
+  deadline: string | null
+  eligible: boolean
+  eventType: string | null
+  action: string
+  event: SlaEventItem | null
+}
+
+export function previewLocalSla(orderId: number, orderNo: string) {
+  return request<SlaLocalPreview>({
+    url: `/admin/sla-local-acceptance/${orderId}`,
+    method: 'GET',
+    params: { orderNo }
+  })
+}
+
+export function executeLocalSla(preview: SlaLocalPreview) {
+  const { orderId, orderNo, status, repairRound, version, deadline } = preview
+  return request<SlaEventItem>({
+    url: `/admin/sla-local-acceptance/${orderId}/execute`,
+    method: 'POST',
+    data: { orderNo, status, repairRound, version, deadline }
+  })
+}
+
+export function compensateLocalNotifications(orderId: number, orderNo: string) {
+  return request<{ checkedFlows: number; failedFlowIds: number[] }>({
+    url: `/admin/sla-local-acceptance/${orderId}/compensate`,
+    method: 'POST',
+    data: { orderNo }
   })
 }

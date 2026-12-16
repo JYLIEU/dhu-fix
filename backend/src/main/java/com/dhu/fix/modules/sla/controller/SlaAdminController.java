@@ -5,6 +5,7 @@ import com.dhu.fix.common.result.ApiResponse;
 import com.dhu.fix.modules.sla.dto.SlaEventQuery;
 import com.dhu.fix.modules.sla.dto.SlaRuleUpdateRequest;
 import com.dhu.fix.modules.sla.service.SlaAdminService;
+import com.dhu.fix.modules.sla.service.LocalSlaAcceptanceService;
 import com.dhu.fix.modules.sla.task.SlaScanTask;
 import com.dhu.fix.modules.sla.vo.SlaEventPageVO;
 import com.dhu.fix.modules.sla.vo.SlaRuleVO;
@@ -31,6 +32,9 @@ public class SlaAdminController {
     @Autowired(required = false)
     private List<ScheduledTaskHolder> scheduledTaskHolders = List.of();
 
+    @Autowired(required = false)
+    private LocalSlaAcceptanceService localAcceptance;
+
     public SlaAdminController(ActorAccessor actorAccessor, SlaAdminService slaAdminService) {
         this.actorAccessor = actorAccessor;
         this.slaAdminService = slaAdminService;
@@ -49,11 +53,13 @@ public class SlaAdminController {
 
     @GetMapping("/sla-events")
     public ApiResponse<SlaEventPageVO> listEvents(@Valid SlaEventQuery query) {
-        var page = slaAdminService.listEvents(query, actorAccessor.requireActor());
+        var actor = actorAccessor.requireActor();
+        var page = slaAdminService.listEvents(query, actor);
         boolean schedulingEnabled = scheduledTaskHolders.stream()
                 .flatMap(holder -> holder.getScheduledTasks().stream())
                 .anyMatch(task -> task.getTask().getRunnable() instanceof ScheduledMethodRunnable method
                         && method.getTarget() instanceof SlaScanTask);
-        return ApiResponse.success(SlaEventPageVO.from(page, schedulingEnabled));
+        return ApiResponse.success(SlaEventPageVO.from(page, schedulingEnabled,
+                localAcceptance != null && localAcceptance.available(actor)));
     }
 }

@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { getOrder, listOrders, type OrderView } from '@/api/orders'
 import { useAuthStore } from '@/stores/auth'
 import { formatOrderStatus, formatShanghaiTime, isAdmin } from '@/utils/m4Formatters'
-import { m2QualitySource, optionQueryValue, positiveQueryInteger, qualityReturnPath } from '@/utils/m4Navigation'
+import { m2QualitySource, optionQueryValue, positiveQueryInteger, qualityOrderDetailLocation, qualityReturnPath } from '@/utils/m4Navigation'
 import QualityActionPanel from './QualityActionPanel.vue'
 
 const route = useRoute()
@@ -29,6 +29,7 @@ const sourceLabel = computed(() => {
   return name ? '返回工单列表' : ''
 })
 const relatedRound = computed(() => positiveQueryInteger(route.query.repairRound))
+const selectedOrderId = computed(() => positiveQueryInteger(route.query.orderId))
 const repairWorkspaceLink = computed(() => {
   const selected = order.value
   if (sourceRoute.value?.name === 'repair-workspace' || !workerOnly.value || !selected?.workerId || selected.reporterId === currentUserId.value
@@ -157,14 +158,17 @@ async function loadOrder(targetId: number) {
 }
 
 function handleSelectOrder(selectedId: number) {
-  if (!selectedId) return
-  if (selectedId === positiveQueryInteger(route.query.orderId)) return
+  if (!selectedId || selectedId === selectedOrderId.value) return
   router.replace({ name: 'quality-workbench', query: workbenchQuery(selectedId) })
 }
 
-function workbenchQuery(orderId: number, repairRound?: number) {
+function orderRowClass({ row }: { row: OrderView }) {
+  return row.id === selectedOrderId.value ? 'selected-order-row' : ''
+}
+
+function workbenchQuery(orderId?: number, repairRound?: number) {
   const source = m2QualitySource(sourceRoute.value?.name)
-  const returnTo = qualityReturnPath(router, { orderId: String(orderId), source, returnTo: sourcePath.value }, currentUserRoles.value)
+  const returnTo = qualityReturnPath(router, { orderId: orderId?.toString(), source, returnTo: sourcePath.value }, currentUserRoles.value)
   return {
     orderId,
     repairRound,
@@ -178,17 +182,10 @@ function workbenchQuery(orderId: number, repairRound?: number) {
 }
 
 function openOrderDetail(current: OrderView) {
-  if (sourcePath.value && sourceRoute.value?.name === 'm2-order-detail') {
-    return router.push(sourcePath.value)
-  }
-  return router.push({
-    name: 'm2-order-detail',
-    params: { orderId: current.id },
-    query: {
-      repairRound: relatedRound.value ?? current.repairRound,
-      returnTo: router.resolve({ name: 'quality-workbench', query: workbenchQuery(current.id, relatedRound.value) }).fullPath
-    }
-  })
+  const repairRound = current.id === selectedOrderId.value ? relatedRound.value ?? current.repairRound : current.repairRound
+  return router.push(qualityOrderDetailLocation(
+    router, current.id, repairRound, workbenchQuery(selectedOrderId.value, relatedRound.value)
+  ))
 }
 
 function handleOrderMutated(targetOrderId: number) {
@@ -319,14 +316,27 @@ onMounted(() => {
         </el-alert>
 
         <el-table
+          class="workbench-orders"
           v-loading="loadingList"
           :data="myOrders"
+          :row-class-name="orderRowClass"
           size="small"
           stripe
           style="margin-bottom: 12px"
           empty-text="当前筛选条件下暂无相关工单"
+          @row-click="(row: OrderView) => handleSelectOrder(row.id)"
         >
-          <el-table-column prop="orderNo" label="工单号" width="160" />
+          <el-table-column prop="orderNo" label="工单号" width="160">
+            <template #default="{ row }">
+              <el-button
+                link
+                :type="selectedOrderId === row.id ? 'primary' : 'default'"
+                :aria-label="'选择工单 ' + row.orderNo + ' 作为验收对象'"
+                :aria-pressed="selectedOrderId === row.id"
+                @click.stop="handleSelectOrder(row.id)"
+              >{{ row.orderNo }}</el-button>
+            </template>
+          </el-table-column>
           <el-table-column prop="title" label="报修标题" min-width="180" show-overflow-tooltip />
           <el-table-column label="状态" width="120">
             <template #default="{ row }">
@@ -343,13 +353,7 @@ onMounted(() => {
           </el-table-column>
           <el-table-column label="操作" width="120" fixed="right">
             <template #default="{ row }">
-              <el-button
-                :type="order?.id === row.id ? 'success' : 'primary'"
-                link
-                @click="handleSelectOrder(row.id)"
-              >
-                {{ order?.id === row.id ? '当前工单' : '查看工单' }}
-              </el-button>
+              <el-button type="primary" link @click.stop="openOrderDetail(row)">查看工单</el-button>
             </template>
           </el-table-column>
         </el-table>
@@ -372,7 +376,6 @@ onMounted(() => {
         <span>标题：{{ order.title }}</span>
         <span v-if="relatedRound">关联记录：第 {{ relatedRound }} 轮维修</span>
         <span v-if="order.reporterId === currentUserId">由我提交</span>
-        <el-button type="primary" link @click="openOrderDetail(order)">查看业务详情</el-button>
       </div>
     </el-card>
 
@@ -446,6 +449,12 @@ onMounted(() => {
 .list-pager {
   display: flex;
   justify-content: flex-end;
+}
+.workbench-orders :deep(.el-table__body tr) {
+  cursor: pointer;
+}
+.workbench-orders :deep(.el-table__body tr.selected-order-row > td.el-table__cell) {
+  background-color: var(--el-color-primary-light-9);
 }
 .order-brief {
   display: flex;

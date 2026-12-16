@@ -5,7 +5,7 @@ import type { NotificationItem } from '@/api/notification'
 import { installAuthGuard } from '@/router/authGuard'
 import m4Routes from '@/router/modules/m4-quality'
 import { useAuthStore } from '@/stores/auth'
-import { businessReturnPath, m2DetailReturnPath, notificationOrderLocation, positiveQueryInteger, qualityReturnPath, resolveNotificationOrder } from '../m4Navigation'
+import { businessReturnPath, m2DetailReturnPath, notificationOrderLocation, positiveQueryInteger, qualityOrderDetailLocation, qualityReturnPath, resolveNotificationOrder } from '../m4Navigation'
 
 const { checkNotificationOrderAccess } = vi.hoisted(() => ({ checkNotificationOrderAccess: vi.fn() }))
 vi.mock('@/api/notification', () => ({ checkNotificationOrderAccess }))
@@ -200,4 +200,45 @@ describe('M2 工单详情返回 M4 质量工作台', () => {
     expect(m2DetailReturnPath(detailRouter, { returnTo: '//external.example/quality/workbench?orderId=33' }, ['REPORTER'], 33))
       .toBeUndefined()
   })
+})
+
+it.each(['REPORTER', 'WORKER', 'LOGISTICS_ADMIN', 'SYS_ADMIN'])(
+  '同一工单从 M2 进入质量工作台后再次查看详情时保留 %s 的工作台快照', async (role) => {
+    const original = '/m2/orders/35?returnTo=%2Fm2%2Forders%3Fpage%3D2'
+    const quality = router.resolve({
+      name: 'quality-workbench',
+      query: { orderId: 35, repairRound: 2, page: 3, size: 10, status: '', keyword: '水', source: 'm2-order-detail', returnTo: original }
+    })
+    await router.push({ name: 'm2-order-detail', params: { orderId: 35 }, query: { returnTo: quality.fullPath } })
+    expect(router.currentRoute.value.params.orderId).toBe('35')
+    const back = m2DetailReturnPath(router, router.currentRoute.value.query, [role], 35)
+    expect(back).toBe(quality.fullPath)
+    await router.push(back!)
+    expect(router.currentRoute.value.query).toEqual(quality.query)
+    expect(qualityReturnPath(router, router.currentRoute.value.query, [role])).toBe(original)
+    expect(m2DetailReturnPath(router, { returnTo: quality.fullPath }, [role], 34)).toBeUndefined()
+  }
+)
+
+it.each(['REPORTER', 'WORKER', 'LOGISTICS_ADMIN', 'SYS_ADMIN'])(
+  '查看另一工单后为 %s 保留原验收对象、轮次和列表状态', (role) => {
+    const original = { orderId: 35, repairRound: 2, status: '', keyword: '水', page: 3, size: 10 }
+    const detail = router.resolve(qualityOrderDetailLocation(router, 34, 1, original))
+    expect(detail.path).toBe('/m2/orders/34')
+    expect(detail.query.repairRound).toBe('1')
+    expect(m2DetailReturnPath(router, detail.query, [role], 34))
+      .toBe(router.resolve({ name: 'quality-workbench', query: original }).fullPath)
+    expect(m2DetailReturnPath(router, detail.query, [role], 35)).toBeUndefined()
+  }
+)
+
+it('查看首张工单时保留未选择的工作台，并继续拒绝越权来源', () => {
+  const query = { status: 'TO_ACCEPT', page: 2, size: 10 }
+  const detail = router.resolve(qualityOrderDetailLocation(router, 34, 1, query))
+  expect(m2DetailReturnPath(router, detail.query, ['REPORTER'], 34))
+    .toBe(router.resolve({ name: 'quality-workbench', query }).fullPath)
+  const denied = router.resolve(qualityOrderDetailLocation(router, 34, 1, {
+    ...query, returnTo: '/admin/sla-events'
+  }))
+  expect(m2DetailReturnPath(router, denied.query, ['REPORTER'], 34)).toBeUndefined()
 })

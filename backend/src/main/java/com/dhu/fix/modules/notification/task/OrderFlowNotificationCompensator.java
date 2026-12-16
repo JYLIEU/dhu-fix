@@ -119,7 +119,7 @@ public class OrderFlowNotificationCompensator {
                 break;
             }
             for (OrderFlowView flow : batch) {
-                boolean flowCompleted = processSingleFlow(flow, directory);
+                boolean flowCompleted = processSingleFlow(flow, directory, false);
                 if (!flowCompleted) {
                     watermarkBlocked = true;
                 }
@@ -142,7 +142,15 @@ public class OrderFlowNotificationCompensator {
         }
     }
 
-    private boolean processSingleFlow(OrderFlowView flow, IdentityDirectoryGateway directory) {
+    public boolean compensateCommittedFlow(com.dhu.fix.modules.workorder.vo.OrderFlowView row) {
+        OrderFlowView flow = new OrderFlowView(row.getId(), row.getOrderId(), row.getVersion(),
+                row.getRepairRound() == null ? 1 : row.getRepairRound(), row.getAction(), row.getFromStatus(),
+                row.getToStatus(), row.getActorUserId(), row.getReporterId(), row.getCampusId(),
+                row.getOldWorkerId(), row.getNewWorkerId(), row.getOccurredAt(), row.getReason());
+        return processSingleFlow(flow, directoryGatewayProvider.getIfAvailable(), true);
+    }
+
+    private boolean processSingleFlow(OrderFlowView flow, IdentityDirectoryGateway directory, boolean requireReceiver) {
         if (requiresDirectory(flow) && directory == null) {
             return false;
         }

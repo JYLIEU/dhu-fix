@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { safeRedirect } from '@/router/authGuard'
 import { useAuthStore } from '@/stores/auth'
-import { businessReturnPath, m2QualitySource, positiveQueryInteger, qualityReturnPath } from '@/utils/m4Navigation'
+import { businessReturnPath, m2DetailReturnPath, m2QualitySource, positiveQueryInteger, qualityReturnPath } from '@/utils/m4Navigation'
 import NotificationBell from '@/views/notification/NotificationBell.vue'
 
 const router = useRouter()
@@ -17,7 +17,9 @@ const qualityPath = computed(() => {
   if (route.name === 'quality-workbench') return route.fullPath
   const linkedOrderId = positiveQueryInteger(route.params.orderId)
   const from = typeof route.name === 'string' ? route.name : undefined
-  const previousQuality = businessReturnPath(router, route.query.returnTo, roles.value, ['quality-workbench'], from)
+  const previousQuality = route.name === 'm2-order-detail'
+    ? m2DetailReturnPath(router, route.query, roles.value, linkedOrderId)
+    : businessReturnPath(router, route.query.returnTo, roles.value, ['quality-workbench'], from)
   if (previousQuality && (!linkedOrderId || positiveQueryInteger(router.resolve(previousQuality).query.orderId) === linkedOrderId)) {
     return previousQuality
   }

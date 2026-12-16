@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
@@ -17,14 +17,16 @@ import { getEvaluation } from '@/api/evaluation'
 import { listDispatchRecords, redispatchAfterRework, transferOrder, type DispatchRecordView } from '@/api/dispatch'
 import QualityActionPanel from '@/views/quality/QualityActionPanel.vue'
 import { useAuthStore } from '@/stores/auth'
-import { m2DetailReturnPath } from '@/utils/m4Navigation'
+import { businessReturnPath, m2DetailReturnPath, positiveQueryInteger } from '@/utils/m4Navigation'
 import { flowActionText, formatTime, priorityText, statusTag, statusText } from '@/utils/m2Formatters'
 
 const route = useRoute()
 const router = useRouter()
-const entryQuery = { ...route.query }
+const entryQuery = computed(() => ({ ...route.query }))
 const authStore = useAuthStore()
-const orderId = computed(() => Number(route.params.orderId))
+const orderId = computed(() => positiveQueryInteger(route.params.orderId) ?? 0)
+const detailError = ref('')
+let detailSequence = 0
 const order = ref<OrderView>()
 const flows = ref<OrderFlowView[]>([])
 const loading = ref(false)
@@ -71,21 +73,34 @@ const showQualityEntry = computed(
 
 function goQualityWorkbench() {
   if (!order.value) return
+  if (qualityOrigin.value) {
+    router.push(qualityOrigin.value)
+    return
+  }
   router.push({
     path: '/quality/workbench',
     query: {
       orderId: String(order.value.id),
       source: 'm2-order-detail',
-      returnTo: router.resolve({ path: `/m2/orders/${order.value.id}`, query: entryQuery }).fullPath,
+      returnTo: router.resolve({ path: `/m2/orders/${order.value.id}`, query: entryQuery.value }).fullPath,
       repairRound: String(order.value.repairRound)
     }
   })
 }
 
+const qualityOrigin = computed(() => m2DetailReturnPath(
+  router, route.query, currentUserRoles.value, orderId.value
+))
+
 function backToOrigin() {
-  const returnPath = m2DetailReturnPath(router, route.query, currentUserRoles.value, order.value?.id)
-  if (returnPath) router.push(returnPath)
-  else router.push({ path: '/m2/orders', query: entryQuery })
+  const listOrigin = businessReturnPath(router, route.query.returnTo, currentUserRoles.value, ['m2-orders'], 'm2-order-detail')
+  const origin = qualityOrigin.value ?? listOrigin
+  if (origin) {
+    router.push(origin)
+    return
+  }
+  const { returnTo: _returnTo, repairRound: _repairRound, ...listQuery } = entryQuery.value
+  router.push({ path: '/m2/orders', query: listQuery })
 }
 const ATTACHMENT_TYPE_TEXT: Record<string, string> = {
   REPORT: '报修附件',
@@ -99,55 +114,72 @@ function attachmentTypeText(type: string) {
 }
 
 async function loadRecords() {
+  const sequence = detailSequence
   if (!isAdmin.value) return
   recordsLoading.value = true
   try {
-    records.value = await listDispatchRecords(orderId.value)
+    const result = await listDispatchRecords(orderId.value)
+    if (sequence === detailSequence) records.value = result
   } catch {
-    records.value = []
+    if (sequence === detailSequence) records.value = []
   } finally {
-    recordsLoading.value = false
+    if (sequence === detailSequence) recordsLoading.value = false
   }
 }
 
-async function loadOrder() {
+async function loadOrder(sequence: number) {
   loading.value = true
   try {
-    const detail = await getOrder(orderId.value)
+    const requestedId = orderId.value
+    const detail = await getOrder(requestedId)
+    if (sequence !== detailSequence) return
+    if (detail.id !== requestedId) throw new Error('工单 ID 不一致')
     order.value = detail
     hasEvaluation.value = false
     if (detail.status === 'COMPLETED' && detail.reporterId === currentUserId.value && currentUserId.value > 0) {
       try {
-        hasEvaluation.value = (await getEvaluation(detail.id)) !== null
+        const evaluation = await getEvaluation(detail.id)
+        if (sequence === detailSequence) hasEvaluation.value = evaluation !== null
       } catch {
         // 评价状态未知时保留评价入口，由 M4 工作台给出最终状态。
-        hasEvaluation.value = false
+        if (sequence === detailSequence) hasEvaluation.value = false
       }
     }
+  } catch (error) {
+    if (sequence !== detailSequence) return
+    order.value = undefined
+    const status = (error as { response?: { status?: number } })?.response?.status
+    detailError.value = status === 403 || status === 404
+      ? '工单不存在、已失效或您无权查看'
+      : '工单详情加载失败，请重试'
   } finally {
-    loading.value = false
+    if (sequence === detailSequence) loading.value = false
   }
 }
 
 async function loadFlows() {
+  const sequence = detailSequence
   flowsLoading.value = true
   try {
     const result = await listOrderFlows(orderId.value, { page: flowPage.value, size: flowSize.value })
+    if (sequence !== detailSequence) return
     flows.value = result.records
     flowTotal.value = result.total
   } finally {
-    flowsLoading.value = false
+    if (sequence === detailSequence) flowsLoading.value = false
   }
 }
 
 async function loadAttachments() {
+  const sequence = detailSequence
   attachmentsLoading.value = true
   try {
-    attachments.value = await listOrderAttachments(orderId.value)
+    const result = await listOrderAttachments(orderId.value)
+    if (sequence === detailSequence) attachments.value = result
   } catch {
-    attachments.value = []
+    if (sequence === detailSequence) attachments.value = []
   } finally {
-    attachmentsLoading.value = false
+    if (sequence === detailSequence) attachmentsLoading.value = false
   }
 }
 
@@ -188,7 +220,16 @@ function revokePreview() {
 onBeforeUnmount(revokePreview)
 
 async function refresh() {
-  await Promise.all([loadOrder(), loadFlows(), loadAttachments(), loadRecords()])
+  const sequence = ++detailSequence
+  detailError.value = ''
+  if (!orderId.value) {
+    loading.value = false
+    detailError.value = '工单 ID 无效'
+    return
+  }
+  await loadOrder(sequence)
+  if (sequence !== detailSequence || !order.value) return
+  await Promise.allSettled([loadFlows(), loadAttachments(), loadRecords()])
 }
 
 async function cancel() {
@@ -244,11 +285,28 @@ async function redispatchRework() {
   }
 }
 
-onMounted(refresh)
+watch(orderId, () => {
+  order.value = undefined
+  flows.value = []
+  records.value = []
+  attachments.value = []
+  flowTotal.value = 0
+  flowsLoading.value = false
+  attachmentsLoading.value = false
+  recordsLoading.value = false
+  flowPage.value = 1
+  refresh()
+}, { immediate: true })
 </script>
 
 <template>
   <div v-loading="loading" class="detail-page">
+    <el-result v-if="detailError" icon="warning" :title="detailError">
+      <template #extra>
+        <el-button @click="backToOrigin">{{ qualityOrigin ? '返回质量工作台' : '返回列表' }}</el-button>
+        <el-button v-if="orderId" type="primary" @click="refresh">重试</el-button>
+      </template>
+    </el-result>
     <el-card v-if="order" shadow="never">
       <template #header>
         <div class="header-row">
@@ -258,7 +316,7 @@ onMounted(refresh)
           </div>
           <div>
             <el-button @click="refresh">刷新</el-button>
-            <el-button @click="backToOrigin">返回列表</el-button>
+            <el-button @click="backToOrigin">{{ qualityOrigin ? '返回质量工作台' : '返回列表' }}</el-button>
           </div>
         </div>
       </template>
@@ -304,7 +362,7 @@ onMounted(refresh)
       </div>
     </el-card>
 
-    <el-card shadow="never">
+    <el-card v-if="order" shadow="never">
       <template #header><span>附件</span></template>
       <el-table v-loading="attachmentsLoading" :data="attachments" size="small" empty-text="暂无附件">
         <el-table-column prop="fileId" label="文件ID" width="100" />
@@ -340,7 +398,7 @@ onMounted(refresh)
       @state-changed="refresh"
     />
 
-    <el-card v-if="isAdmin" shadow="never">
+    <el-card v-if="order && isAdmin" shadow="never">
       <template #header><span>派单评分明细</span></template>
       <el-table
         v-loading="recordsLoading"
@@ -365,7 +423,7 @@ onMounted(refresh)
       </el-table>
     </el-card>
 
-    <el-card shadow="never">
+    <el-card v-if="order" shadow="never">
       <template #header><span>状态流转时间线</span></template>
       <el-timeline v-loading="flowsLoading">
         <el-timeline-item

@@ -20,12 +20,14 @@ import { listOrders } from '@/api/orders'
 import { downloadOverviewCsv, getOverviewStatistics, getStatisticsTrends } from '@/api/analytics'
 import { getPerformanceDashboard } from '@/api/audit'
 import { useAuthStore } from '@/stores/auth'
+import { m2DetailReturnPath } from '@/utils/m4Navigation'
 import QualityWorkbenchView from '../quality/QualityWorkbenchView.vue'
 import M4BusinessNavigation from '../quality/M4BusinessNavigation.vue'
 import QualityActionPanel from '../quality/QualityActionPanel.vue'
 import ReworkTimeline from '../quality/ReworkTimeline.vue'
 import SlaRuleConfigView from '../analytics/SlaRuleConfigView.vue'
 import OverviewDashboard from '../analytics/OverviewDashboard.vue'
+import OrderDetailView from '../workorder/OrderDetailView.vue'
 import PerformanceDashboardView from '../audit/PerformanceDashboardView.vue'
 
 function okResponse(config: InternalAxiosRequestConfig, data: unknown): AxiosResponse {
@@ -139,6 +141,19 @@ describe('M4 质量工作台、时间线与 SLA 权限视图', () => {
     expect(await renderComponent(QualityWorkbenchView, { roles: ['WORKER'] })).toContain('href="/maintenance/tasks"')
   })
 
+  it('工作台保留选单说明，下方工单摘要不再提供重复详情入口', async () => {
+    const html = await renderComponent(QualityWorkbenchView, { roles: ['REPORTER'] })
+    expect(html).toContain('请从上方列表选择工单查看维修记录')
+    const template = readFileSync(resolve('src/views/quality/QualityWorkbenchView.vue'), 'utf8')
+    expect(template).toContain('@row-click')
+    expect(template).toContain('@click.stop="openOrderDetail(row)">查看工单')
+    expect(template).not.toContain('当前工单')
+    expect(template).not.toContain('查看工单详情')
+    expect(template).toContain('工单号：{{ order.orderNo }}')
+    expect(template).toContain('标题：{{ order.title }}')
+    expect(template).toContain('由我提交')
+  })
+
   it('从 M2 详情的全局入口携带同一工单、现行来源与既有回链', async () => {
     const path = '/m2/orders/33?repairRound=2&returnTo=%2Fm2%2Forders%3Fpage%3D2'
     const html = await renderComponent(M4BusinessNavigation, { roles: ['SYS_ADMIN'], path })
@@ -147,6 +162,25 @@ describe('M4 质量工作台、时间线与 SLA 权限视图', () => {
     expect(html).toContain('repairRound=2')
     const href = /href="([^"]*quality\/workbench[^"]*)"/.exec(html)?.[1]
     expect(new URL(href?.replaceAll('&amp;', '&') ?? '', 'http://localhost').searchParams.get('returnTo')).toBe(path)
+  })
+
+  it('M2 详情的全局入口复用当前工单的质量工作台快照', async () => {
+    const original = '/m2/orders/33?returnTo=%2Fm2%2Forders%3Fpage%3D2'
+    const origin = '/quality/workbench?' + new URLSearchParams({
+      orderId: '33', page: '3', size: '10', status: 'COMPLETED', keyword: '测试',
+      source: 'm2-order-detail', returnTo: original
+    })
+    const html = await renderComponent(M4BusinessNavigation, {
+      roles: ['SYS_ADMIN'],
+      path: '/m2/orders/33?returnTo=' + encodeURIComponent(origin)
+    })
+    const href = /href="([^"]*quality\/workbench[^"]*)"/.exec(html)?.[1]
+    const target = new URL(href?.replaceAll('&amp;', '&') ?? '', 'http://localhost')
+    expect(target.searchParams.get('page')).toBe('3')
+    expect(target.searchParams.get('size')).toBe('10')
+    expect(target.searchParams.get('status')).toBe('COMPLETED')
+    expect(target.searchParams.get('keyword')).toBe('测试')
+    expect(target.searchParams.get('returnTo')).toBe(original)
   })
 
   it('QualityActionPanel 隐藏内部版本号且未加载完评价时不开放评价按钮', async () => {
@@ -445,4 +479,11 @@ describe('M4 质量工作台、时间线与 SLA 权限视图', () => {
     expect(dashboard.summary.totalCount).toBe(4)
     expect(dashboard.summary.slowCount).toBe(1)
   })
+})
+
+it('M2 详情入口显示无效工单提示并提供返回入口', async () => {
+  const html = await renderComponent(OrderDetailView, { path: '/m2/orders/M4-TEST-TIMEOUT' })
+  expect(html).toContain('工单 ID 无效')
+  expect(html).toContain('返回列表')
+  expect(html).not.toContain('状态流转时间线')
 })
