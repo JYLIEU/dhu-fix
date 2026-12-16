@@ -187,7 +187,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   ORDER_CLAIM: '维修抢单',
   ORDER_TRANSFER: '维修转派',
   ORDER_REASSIGN_EXPIRED: '超时自动重派',
-  SLA_LOCAL_EXECUTE: '单工单 SLA 验收处置',
+  SLA_LOCAL_EXECUTE: '单工单超时验收处置',
   NOTIFICATION_LOCAL_COMPENSATE: '单工单通知补偿',
   ORDER_REDISPATCH_REWORK: '返修重新派单',
   ORDER_BATCH_DISPATCH: '批量自动派单',
@@ -217,7 +217,7 @@ export function formatAuditAction(action: string): string {
 export const AUDIT_TARGET_TYPE_LABELS: Record<string, string> = {
   REPAIR_ORDER: '报修工单',
   SLA_RULE: '服务时限标准',
-  SLA_EVENT: '超时预警事件',
+  SLA_EVENT: '超时处置记录',
   NOTIFICATION: '站内消息',
   FILE_METADATA: '附件',
   MATERIAL: '维修物料',

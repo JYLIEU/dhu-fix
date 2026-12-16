@@ -205,7 +205,7 @@ public class AnalyticsServiceImpl implements AnalyticsService {
         appendCsvRow(sb, "自动派单成功率(%)", formatDecimal(overview.autoDispatchSuccessRate()));
         appendCsvRow(sb, "平均接单耗时(分钟)", formatDouble(overview.avgAcceptMinutes()));
         appendCsvRow(sb, "平均维修耗时(分钟)", formatDouble(overview.avgRepairMinutes()));
-        appendCsvRow(sb, "SLA达标率(%)", formatDecimal(overview.slaComplianceRate()));
+        appendCsvRow(sb, "服务时限达标率(%)", formatDecimal(overview.slaComplianceRate()));
         appendCsvRow(sb, "返修率(%)", formatDecimal(overview.reworkRate()));
         appendCsvRow(sb, "平均满意度(星)", formatDouble(overview.avgSatisfactionStar()));
         appendCsvRow(sb, "评价样本数", String.valueOf(overview.evaluationCount()));

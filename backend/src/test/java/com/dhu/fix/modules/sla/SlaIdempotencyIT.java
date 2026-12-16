@@ -107,11 +107,15 @@ class SlaIdempotencyIT {
         assertThat(v1.ruleVersion()).isEqualTo(1);
         assertThat(v1.deadline()).isEqualTo(T0.plus(Duration.ofMinutes(15)));
 
-        // LOGISTICS_ADMIN 不可修改全局 SLA 规则 -> 403
+        // LOGISTICS_ADMIN 不可修改全局服务时限规则 -> 403
         identityStub.setActor(9001L, RoleCodes.LOGISTICS_ADMIN);
         assertThatThrownBy(() -> slaAdminController.publishRule(new SlaRuleUpdateRequest("URGENT", 20, 100)))
                 .isInstanceOf(BusinessException.class)
-                .extracting("code").isEqualTo(403);
+                .satisfies(ex -> {
+                    BusinessException biz = (BusinessException) ex;
+                    assertThat(biz.getCode()).isEqualTo(403);
+                    assertThat(biz.getMessage()).isEqualTo("仅系统管理员可修改全局服务时限规则");
+                });
 
         // SYS_ADMIN 发布 v2，停用 v1
         identityStub.setActor(1L, RoleCodes.SYS_ADMIN);

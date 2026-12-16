@@ -114,7 +114,7 @@ async function apply(compensate: boolean) {
 <template>
   <el-card shadow="never" class="local-acceptance">
     <template #header>本地单工单验收</template>
-    <p>仅在本地测试环境、关闭自动调度时可用。每次仅预览或处理所选测试工单。</p>
+    <p>仅在本地测试环境、关闭自动超时处置时可用。每次仅预览或处理所选测试工单。</p>
     <el-form-item label="选择测试工单" for="local-sla-fixture">
       <el-select id="local-sla-fixture" v-model="selectedId" :disabled="busy" style="width: 360px" @change="clear">
         <el-option v-for="fixture in fixtures" :key="fixture.id" :value="fixture.id"
@@ -132,10 +132,10 @@ async function apply(compensate: boolean) {
       </el-descriptions-item>
       <el-descriptions-item label="维修轮次">第 {{ current.repairRound }} 轮（版本 {{ current.version }}）</el-descriptions-item>
       <el-descriptions-item label="连续改派次数">{{ current.consecutiveTimeoutReassigns ?? '暂无数据' }}</el-descriptions-item>
-      <el-descriptions-item label="阶段截止时间">{{ formatShanghaiTime(current.deadline) }}</el-descriptions-item>
+      <el-descriptions-item label="当前阶段截止时间">{{ formatShanghaiTime(current.deadline) }}</el-descriptions-item>
       <el-descriptions-item label="超时资格">{{ current.eligible ? '已超时' : '当前不可处置' }}</el-descriptions-item>
       <el-descriptions-item label="预计处置">{{ current.action }}</el-descriptions-item>
-      <el-descriptions-item v-if="current.event" label="已有事件">
+      <el-descriptions-item v-if="current.event" label="已有处置记录">
         {{ terminal.includes(current.event.status) ? '本阶段已处置。' : '' }}
         {{ eventResult(current.event) }} {{ current.event.lastError }}（{{ current.event.eventKey }}）
       </el-descriptions-item>

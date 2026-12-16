@@ -3,7 +3,8 @@ import { onMounted, reactive, ref, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { listOrders, type OrderView } from '@/api/orders'
 import { useAuthStore } from '@/stores/auth'
-import { formatTime, priorityText, statusTag, statusText } from '@/utils/m2Formatters'
+import { useOrderDirectoryLabels } from '@/composables/useOrderDirectoryLabels'
+import { formatOrderDeadline, formatTime, priorityText, statusTag, statusText } from '@/utils/m2Formatters'
 import { optionQueryValue, positiveQueryInteger } from '@/utils/m4Navigation'
 
 const route = useRoute()
@@ -13,6 +14,12 @@ const currentUserId = computed(() => authStore.currentUser?.userId ?? 0)
 const loading = ref(false)
 const orders = ref<OrderView[]>([])
 const total = ref(0)
+const {
+  categoryOptions,
+  ensureLoaded: ensureDirectoryLoaded,
+  registerOrderWorker,
+  workerLabel
+} = useOrderDirectoryLabels()
 
 const STATUS_FILTER_OPTIONS = [
   { label: '待审核', value: 'PENDING_REVIEW' },
@@ -70,6 +77,9 @@ async function load() {
     })
     orders.value = result.records
     total.value = result.total
+    for (const row of result.records) {
+      registerOrderWorker(row)
+    }
   } finally {
     loading.value = false
   }
@@ -110,7 +120,10 @@ function openQualityWorkbench(row: OrderView) {
   })
 }
 
-onMounted(load)
+onMounted(() => {
+  void ensureDirectoryLoaded()
+  void load()
+})
 </script>
 
 <template>
@@ -122,7 +135,9 @@ onMounted(load)
       <el-select v-model="filters.priority" placeholder="全部优先级" clearable style="width: 130px">
         <el-option v-for="option in PRIORITY_FILTER_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
       </el-select>
-      <el-input-number v-model="filters.categoryId" :min="1" placeholder="类别ID" controls-position="right" />
+      <el-select v-model="filters.categoryId" placeholder="全部故障类别" clearable filterable style="width: 160px">
+        <el-option v-for="item in categoryOptions" :key="item.id" :label="item.name" :value="item.id" />
+      </el-select>
       <el-input v-model="filters.keyword" placeholder="工单号 / 标题" clearable style="width: 200px" @keyup.enter="search" />
       <el-button type="primary" @click="search">查询</el-button>
       <el-button @click="reset">重置</el-button>
@@ -141,11 +156,11 @@ onMounted(load)
         </template>
       </el-table-column>
       <el-table-column prop="repairRound" label="轮次" width="70" />
-      <el-table-column prop="workerId" label="维修人员" width="100">
-        <template #default="{ row }">{{ row.workerId ?? '-' }}</template>
+      <el-table-column prop="workerId" label="维修人员" min-width="130">
+        <template #default="{ row }">{{ workerLabel(row.workerId, row.worker?.userId) }}</template>
       </el-table-column>
-      <el-table-column label="SLA 截止" min-width="165">
-        <template #default="{ row }">{{ formatTime(row.deadline) }}</template>
+      <el-table-column label="当前阶段截止时间" min-width="190">
+        <template #default="{ row }">{{ formatOrderDeadline(row.deadline, row.status) }}</template>
       </el-table-column>
       <el-table-column label="创建时间" min-width="165">
         <template #default="{ row }">{{ formatTime(row.createdAt) }}</template>
