@@ -10,6 +10,7 @@ export interface DispatchResult {
 export interface WorkerCandidate {
   workerId: number
   userId: number
+  displayName?: string
   capacity: number
   activeCount: number
   distanceMeters?: number

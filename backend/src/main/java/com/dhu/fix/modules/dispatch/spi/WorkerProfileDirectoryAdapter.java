@@ -89,6 +89,7 @@ public class WorkerProfileDirectoryAdapter implements WorkerDirectoryPort {
         return new WorkerCandidate(
                 row.getId(),
                 row.getUserId(),
+                null,
                 row.getCapacity() == null ? 0 : row.getCapacity(),
                 row.getActiveCount() == null ? 0 : row.getActiveCount(),
                 null,

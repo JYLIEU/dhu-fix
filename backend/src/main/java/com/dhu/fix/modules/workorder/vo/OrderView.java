@@ -10,6 +10,7 @@ public class OrderView {
     private Long id;
     private String orderNo;
     private Long reporterId;
+    private String reporterName;
     private Long workerId;
     private Long categoryId;
     private Long locationId;
@@ -51,6 +52,14 @@ public class OrderView {
 
     public void setReporterId(Long reporterId) {
         this.reporterId = reporterId;
+    }
+
+    public String getReporterName() {
+        return reporterName;
+    }
+
+    public void setReporterName(String reporterName) {
+        this.reporterName = reporterName;
     }
 
     public Long getWorkerId() {

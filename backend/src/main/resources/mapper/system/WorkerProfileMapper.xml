@@ -18,6 +18,7 @@
         <constructor>
             <idArg column="worker_id" javaType="_long"/>
             <arg column="user_id" javaType="_long"/>
+            <arg column="display_name" javaType="java.lang.String"/>
             <arg column="capacity" javaType="_int"/>
             <arg column="active_count" javaType="_int"/>
             <arg column="distance_meters" javaType="java.lang.Integer"/>
@@ -70,7 +71,7 @@
     </sql>
 
     <select id="selectEligible" resultMap="candidate">
-        SELECT worker.id AS worker_id, worker.user_id, worker.capacity, worker.active_count,
+        SELECT worker.id AS worker_id, worker.user_id, account.display_name, worker.capacity, worker.active_count,
                NULL AS distance_meters, skill.proficiency,
                #{qualityScore} AS quality_score, worker.last_assigned_at
         <include refid="EligibilityJoins"/>

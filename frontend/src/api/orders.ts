@@ -18,7 +18,9 @@ export interface OrderView {
   id: number
   orderNo: string
   reporterId: number
+  reporterName?: string
   workerId?: number
+  worker?: OrderWorkerBrief
   categoryId: number
   locationId: number
   campusId?: number
@@ -35,6 +37,14 @@ export interface OrderView {
   updatedAt: string
 }
 
+export interface OrderWorkerBrief {
+  id: number
+  userId: number
+  displayName?: string
+  capacity: number
+  activeCount: number
+}
+
 export interface OrderFlowView {
   id: number
   orderId: number
@@ -44,10 +54,14 @@ export interface OrderFlowView {
   fromStatus?: string
   toStatus?: string
   actorUserId?: number
+  actorName?: string
   reporterId?: number
+  reporterName?: string
   campusId?: number
   oldWorkerId?: number
+  oldWorkerName?: string
   newWorkerId?: number
+  newWorkerName?: string
   occurredAt: string
   reason?: string
 }

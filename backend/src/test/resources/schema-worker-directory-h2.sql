@@ -1,5 +1,5 @@
 -- M1-03B 独立 H2 测试库，资格测试允许部分损坏的逻辑关联。
-CREATE TABLE sys_user (id BIGINT PRIMARY KEY, status VARCHAR(16) NOT NULL);
+CREATE TABLE sys_user (id BIGINT PRIMARY KEY, status VARCHAR(16) NOT NULL, display_name VARCHAR(100));
 CREATE TABLE sys_role (id BIGINT PRIMARY KEY, role_code VARCHAR(32) NOT NULL UNIQUE);
 CREATE TABLE sys_user_role (user_id BIGINT NOT NULL, role_id BIGINT NOT NULL, UNIQUE(user_id, role_id));
 CREATE TABLE campus_location (

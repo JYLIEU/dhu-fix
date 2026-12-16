@@ -15,6 +15,7 @@ import {
   type WorkerCandidate
 } from '@/api/dispatch'
 import { formatTime, priorityText } from '@/utils/m2Formatters'
+import { useDictionaryNames } from '@/composables/useDictionaryNames'
 
 type DispatchFilter = 'TO_ASSIGN' | 'REWORK'
 
@@ -33,6 +34,22 @@ const manualVisible = ref(false)
 const candidates = ref<WorkerCandidate[]>([])
 const candidatesLoading = ref(false)
 const targetWorkerId = ref<number>()
+const { categoryName, locationName } = useDictionaryNames()
+
+const strategyTips: Record<DispatchConfig['strategy'], { title: string; desc: string }> = {
+  ROUND_ROBIN: {
+    title: '轮询：大家轮流派，最久没接单的人优先',
+    desc: '只看“谁最久没接到工单”，轮流分摊，保证每人分到的活尽量平均。不参考距离和技能熟练度，适合人员技能与位置差别不大的团队。'
+  },
+  LEAST_LOAD: {
+    title: '最小负载：谁手上活少就派给谁',
+    desc: '看每个人当前还没完工的工单数和剩余接单容量，优先派给最空闲的人，避免有的人忙不过来、有的人没活干。'
+  },
+  WEIGHTED: {
+    title: '加权综合评分：综合多项条件挑最合适的人',
+    desc: '同时考虑技能熟练度、服务质量、距离远近和当前负载打综合分，派给总分最高的人；工单越紧急，住得近的人员加分越多。'
+  }
+}
 
 const selectedText = computed(() => selected.value
   ? `${selected.value.orderNo} · ${selected.value.title}`
@@ -71,9 +88,23 @@ function switchFilter(value: DispatchFilter) {
   load()
 }
 
+function workerLabel(workerId?: number) {
+  if (workerId == null) return '-'
+  const hit = candidates.value.find((item) => item.workerId === workerId)
+  return hit?.displayName ?? `维修员 #${workerId}`
+}
+
+const outcomeTexts: Record<string, string> = {
+  ASSIGNED: '派单成功',
+  NO_CANDIDATE: '暂无满足技能、区域和容量条件的候选人',
+  CONFLICT: '工单已被其他操作处理，请刷新后重试',
+  ALREADY_ACCEPTED: '工单已接单或版本已变化',
+  MAX_RETRY_EXCEEDED: '已达到连续超时重派上限'
+}
+
 function showResult(result: DispatchResult) {
   const messages: Record<string, string> = {
-    ASSIGNED: `派单成功，维修人员ID：${result.workerId ?? '-'}`,
+    ASSIGNED: `派单成功，维修人员：${workerLabel(result.workerId)}`,
     NO_CANDIDATE: '暂无满足技能、区域和容量条件的候选人',
     CONFLICT: '工单已被其他操作处理，请刷新后重试',
     ALREADY_ACCEPTED: '工单已接单或版本已变化',
@@ -112,7 +143,10 @@ async function runBatchAssign() {
     expectedVersion: item.version
   })))
   const successCount = results.filter((item) => item.success).length
-  const detail = results.map((item) => `工单 ${item.orderId}：${item.outcome}${item.message ? `（${item.message}）` : ''}`).join('\n')
+  const detail = results.map((item) => {
+    const order = orders.value.find((o) => o.id === item.orderId)
+    return `工单 ${order?.orderNo ?? item.orderId}：${outcomeTexts[item.outcome] ?? item.outcome}${item.message ? `（${item.message}）` : ''}`
+  }).join('\n')
   await ElMessageBox.alert(detail, `批量派单完成：成功 ${successCount} / ${results.length}`, {
     confirmButtonText: '知道了'
   })
@@ -162,10 +196,10 @@ onMounted(() => Promise.all([load(), loadConfig()]))
       <template #header><span>当前派单策略</span></template>
       <el-form inline>
         <el-form-item label="策略">
-          <el-select v-model="strategy" style="width: 220px">
+          <el-select v-model="strategy" style="width: 260px">
             <el-option label="轮询（最久未派单优先）" value="ROUND_ROBIN" />
-            <el-option label="最小负载" value="LEAST_LOAD" />
-            <el-option label="加权综合评分" value="WEIGHTED" />
+            <el-option label="最小负载（空闲优先）" value="LEAST_LOAD" />
+            <el-option label="加权综合评分（技能+距离+负载）" value="WEIGHTED" />
           </el-select>
         </el-form-item>
         <el-form-item>
@@ -175,6 +209,14 @@ onMounted(() => Promise.all([load(), loadConfig()]))
           <el-tag>v{{ config.version }}</el-tag>
         </el-form-item>
       </el-form>
+      <el-alert
+        :title="strategyTips[strategy].title"
+        type="info"
+        :closable="false"
+        class="strategy-tip"
+      >
+        {{ strategyTips[strategy].desc }}
+      </el-alert>
     </el-card>
 
     <el-card shadow="never">
@@ -234,8 +276,12 @@ onMounted(() => Promise.all([load(), loadConfig()]))
         <el-table-column label="优先级" width="90">
           <template #default="{ row }">{{ priorityText(row.priority) }}</template>
         </el-table-column>
-        <el-table-column prop="categoryId" label="类别ID" width="90" />
-        <el-table-column prop="locationId" label="位置ID" width="90" />
+        <el-table-column label="类别" min-width="120">
+          <template #default="{ row }">{{ categoryName(row.categoryId) }}</template>
+        </el-table-column>
+        <el-table-column label="位置" min-width="140">
+          <template #default="{ row }">{{ locationName(row.locationId) }}</template>
+        </el-table-column>
         <el-table-column prop="repairRound" label="轮次" width="70" />
         <el-table-column prop="version" label="版本" width="70" />
         <el-table-column label="SLA 截止" min-width="165">
@@ -261,7 +307,9 @@ onMounted(() => Promise.all([load(), loadConfig()]))
             <el-radio v-model="targetWorkerId" :value="row.workerId"><span /></el-radio>
           </template>
         </el-table-column>
-        <el-table-column prop="workerId" label="人员ID" width="90" />
+        <el-table-column label="维修人员" min-width="140">
+          <template #default="{ row }">{{ row.displayName ?? `维修员 #${row.workerId}` }}</template>
+        </el-table-column>
         <el-table-column label="负载" width="100">
           <template #default="{ row }">{{ row.activeCount }} / {{ row.capacity }}</template>
         </el-table-column>
@@ -304,6 +352,10 @@ onMounted(() => Promise.all([load(), loadConfig()]))
 
 .selected-alert {
   margin-bottom: 12px;
+}
+
+.strategy-tip {
+  margin-top: 12px;
 }
 
 .actions {

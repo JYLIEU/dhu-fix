@@ -102,7 +102,7 @@ class WorkerDirectoryServiceTest {
                 "sys_role", "sys_user", "campus_location", "fault_category"}) {
             database.update("DELETE FROM " + table);
         }
-        database.update("INSERT INTO sys_user VALUES (2001,'ENABLED')");
+        database.update("INSERT INTO sys_user (id, status) VALUES (2001,'ENABLED')");
         database.update("INSERT INTO sys_role VALUES (1,'WORKER'),(2,'REPORTER')");
         database.update("INSERT INTO sys_user_role VALUES (2001,1)");
         database.update("INSERT INTO campus_location(id,parent_id,level,name,status) VALUES "

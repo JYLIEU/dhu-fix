@@ -59,7 +59,7 @@ class DispatchExperimentTest {
         }
 
         private WorkerCandidate toCandidate() {
-            return new WorkerCandidate(id, id + 100, capacity, activeCount, distanceMeters,
+            return new WorkerCandidate(id, id + 100, "worker-" + id, capacity, activeCount, distanceMeters,
                     proficiency, quality, lastAssignedAt);
         }
     }

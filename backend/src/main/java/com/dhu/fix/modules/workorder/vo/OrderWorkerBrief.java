@@ -8,6 +8,7 @@ public class OrderWorkerBrief {
 
     private Long id;
     private Long userId;
+    private String displayName;
     private Integer capacity;
     private Integer activeCount;
 
@@ -25,6 +26,14 @@ public class OrderWorkerBrief {
 
     public void setUserId(Long userId) {
         this.userId = userId;
+    }
+
+    public String getDisplayName() {
+        return displayName;
+    }
+
+    public void setDisplayName(String displayName) {
+        this.displayName = displayName;
     }
 
     public Integer getCapacity() {

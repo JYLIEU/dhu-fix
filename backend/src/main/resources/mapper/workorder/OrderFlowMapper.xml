@@ -13,9 +13,13 @@
         <result property="toStatus" column="to_status"/>
         <result property="campusId" column="campus_id"/>
         <result property="actorUserId" column="actor_user_id"/>
+        <result property="actorName" column="actor_name"/>
         <result property="reporterId" column="reporter_id"/>
+        <result property="reporterName" column="reporter_name"/>
         <result property="oldWorkerId" column="old_worker_id"/>
+        <result property="oldWorkerName" column="old_worker_name"/>
         <result property="newWorkerId" column="new_worker_id"/>
+        <result property="newWorkerName" column="new_worker_name"/>
         <result property="occurredAt" column="occurred_at"/>
         <result property="reason" column="reason"/>
     </resultMap>
@@ -30,11 +34,24 @@
         f.to_status,
         f.campus_id,
         f.actor_user_id,
+        actor.display_name     AS actor_name,
         o.reporter_id,
+        reporter.display_name  AS reporter_name,
         f.old_worker_id,
+        old_wk_user.display_name AS old_worker_name,
         f.new_worker_id,
+        new_wk_user.display_name AS new_worker_name,
         f.occurred_at,
         f.reason
+    </sql>
+
+    <sql id="FlowJoins">
+        LEFT JOIN sys_user actor ON actor.id = f.actor_user_id
+        LEFT JOIN sys_user reporter ON reporter.id = o.reporter_id
+        LEFT JOIN worker_profile old_wk ON old_wk.id = f.old_worker_id
+        LEFT JOIN sys_user old_wk_user ON old_wk_user.id = old_wk.user_id
+        LEFT JOIN worker_profile new_wk ON new_wk.id = f.new_worker_id
+        LEFT JOIN sys_user new_wk_user ON new_wk_user.id = new_wk.user_id
     </sql>
 
     <insert id="insert" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
@@ -57,6 +74,7 @@
         SELECT <include refid="FlowColumns"/>
         FROM order_flow f
         JOIN repair_order o ON o.id = f.order_id
+        <include refid="FlowJoins"/>
         WHERE f.order_id = #{orderId}
         ORDER BY f.id ASC
         LIMIT #{size} OFFSET #{offset}
@@ -72,6 +90,7 @@
         SELECT <include refid="FlowColumns"/>
         FROM order_flow f
         JOIN repair_order o ON o.id = f.order_id
+        <include refid="FlowJoins"/>
         WHERE f.id &gt; #{scanFrom}
         ORDER BY f.id ASC
         LIMIT #{limit}

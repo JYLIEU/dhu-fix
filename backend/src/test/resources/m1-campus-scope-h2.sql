@@ -6,7 +6,7 @@ CREATE TABLE sys_user_campus (
     created_at TIMESTAMP(3) NOT NULL,
     PRIMARY KEY (user_id, campus_id)
 );
-INSERT INTO sys_user VALUES (1,'ENABLED'),(11,'ENABLED'),(12,'ENABLED'),(13,'DISABLED'),
+INSERT INTO sys_user (id, status) VALUES (1,'ENABLED'),(11,'ENABLED'),(12,'ENABLED'),(13,'DISABLED'),
     (14,'ENABLED'),(15,'ENABLED'),(2001,'DISABLED');
 INSERT INTO sys_role VALUES (1,'SYS_ADMIN'),(2,'LOGISTICS_ADMIN'),(3,'REPORTER'),(4,'WORKER');
 INSERT INTO sys_user_role VALUES (1,1),(11,2),(12,2),(13,2),(14,3),(15,2),(2001,4);

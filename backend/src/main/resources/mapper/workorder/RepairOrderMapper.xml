@@ -33,6 +33,7 @@
         <id property="id" column="id"/>
         <result property="orderNo" column="order_no"/>
         <result property="reporterId" column="reporter_id"/>
+        <result property="reporterName" column="reporter_name"/>
         <result property="workerId" column="worker_id"/>
         <result property="categoryId" column="category_id"/>
         <result property="locationId" column="location_id"/>
@@ -54,6 +55,7 @@
                      columnPrefix="wk_">
             <id property="id" column="id"/>
             <result property="userId" column="user_id"/>
+            <result property="displayName" column="display_name"/>
             <result property="capacity" column="capacity"/>
             <result property="activeCount" column="active_count"/>
         </association>
@@ -82,11 +84,14 @@
         o.updated_at
     </sql>
 
-    <!-- 列表/详情投影：在主表列基础上追加维修人员联表列，供 association 的 wk_ 前缀使用 -->
+    <!-- 列表/详情投影：在主表列基础上追加维修人员联表列，供 association 的 wk_ 前缀使用。
+         报修人与维修员姓名一次性 JOIN 带出，避免每个工单再查 sys_user。 -->
     <sql id="OrderViewColumns">
         <include refid="OrderColumns"/>,
+        reporter.display_name AS reporter_name,
         wk.id           AS wk_id,
-        wk.user_id      AS wk_user_id,
+        wk_user.display_name AS wk_display_name,
+        wk_user.id      AS wk_user_id,
         wk.capacity     AS wk_capacity,
         wk.active_count AS wk_active_count
     </sql>
@@ -195,6 +200,8 @@
         SELECT <include refid="OrderViewColumns"/>
         FROM repair_order o
         LEFT JOIN worker_profile wk ON wk.id = o.worker_id
+        LEFT JOIN sys_user wk_user ON wk_user.id = wk.user_id
+        LEFT JOIN sys_user reporter ON reporter.id = o.reporter_id
         <include refid="OrderScopeConditions"/>
         ORDER BY o.created_at DESC, o.id DESC
         LIMIT #{size} OFFSET #{offset}
@@ -219,6 +226,8 @@
         SELECT <include refid="OrderViewColumns"/>
         FROM repair_order o
         LEFT JOIN worker_profile wk ON wk.id = o.worker_id
+        LEFT JOIN sys_user wk_user ON wk_user.id = wk.user_id
+        LEFT JOIN sys_user reporter ON reporter.id = o.reporter_id
         WHERE o.id = #{id}
     </select>
 

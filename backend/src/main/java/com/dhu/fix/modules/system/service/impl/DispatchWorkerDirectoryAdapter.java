@@ -30,7 +30,7 @@ public class DispatchWorkerDirectoryAdapter implements WorkerDirectoryPort {
     @Override
     public List<WorkerCandidate> findEligible(long categoryId, long locationId) {
         return directory.findEligible(categoryId, locationId).stream()
-                .map(w -> new WorkerCandidate(w.workerId(), w.userId(), w.capacity(), w.activeCount(),
+                .map(w -> new WorkerCandidate(w.workerId(), w.userId(), w.displayName(), w.capacity(), w.activeCount(),
                         w.distanceMeters(), w.proficiency(), quality.workerQuality(w.workerId()).orElse(w.qualityScore()),
                         w.lastAssignedAt()))
                 .toList();

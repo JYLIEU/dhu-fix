@@ -9,6 +9,7 @@ import java.time.Instant;
 public record WorkerCandidate(
         long workerId,
         long userId,
+        String displayName,
         int capacity,
         int activeCount,
         Integer distanceMeters,

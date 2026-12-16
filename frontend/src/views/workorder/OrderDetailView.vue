@@ -14,7 +14,7 @@ import {
 } from '@/api/orders'
 import { downloadFileContent } from '@/api/files'
 import { getEvaluation } from '@/api/evaluation'
-import { listDispatchRecords, redispatchAfterRework, transferOrder, type DispatchRecordView } from '@/api/dispatch'
+import { listDispatchRecords, listCandidates, redispatchAfterRework, transferOrder, type DispatchRecordView, type WorkerCandidate } from '@/api/dispatch'
 import QualityActionPanel from '@/views/quality/QualityActionPanel.vue'
 import { useAuthStore } from '@/stores/auth'
 import { businessReturnPath, m2DetailReturnPath, positiveQueryInteger } from '@/utils/m4Navigation'
@@ -38,6 +38,7 @@ const flowPage = ref(1)
 const flowSize = ref(20)
 const transferVisible = ref(false)
 const targetWorkerId = ref<number>()
+const transferCandidates = ref<WorkerCandidate[]>([])
 const transferReason = ref('')
 const records = ref<DispatchRecordView[]>([])
 const recordsLoading = ref(false)
@@ -258,8 +259,22 @@ async function resubmit() {
   await refresh()
 }
 
+async function loadTransferCandidates() {
+  if (!order.value) return
+  try {
+    transferCandidates.value = await listCandidates(order.value.categoryId, order.value.locationId)
+  } catch {
+    transferCandidates.value = []
+  }
+}
+
+async function openTransfer() {
+  transferVisible.value = true
+  await loadTransferCandidates()
+}
+
 async function submitTransfer() {
-  if (!order.value || !targetWorkerId.value) return ElMessage.warning('请填写目标维修人员ID')
+  if (!order.value || !targetWorkerId.value) return ElMessage.warning('请选择目标维修人员')
   await transferOrder(order.value.id, order.value.version, targetWorkerId.value, transferReason.value || '管理员转派')
   ElMessage.success('转派成功')
   transferVisible.value = false
@@ -275,7 +290,8 @@ async function redispatchRework() {
   try {
     const result = await redispatchAfterRework(order.value.id, order.value.version)
     if (result.assigned) {
-      ElMessage.success(`已重新派单给维修人员 #${result.workerId}`)
+      const worker = transferCandidates.value.find(w => w.workerId === result.workerId)
+      ElMessage.success(`已重新派单给维修人员 ${worker?.displayName ?? `#${result.workerId}`}`)
     } else if (result.outcome === 'NO_CANDIDATE') {
       ElMessage.warning('暂无合格候选人，工单已回到待派单，请人工派单')
     } else {
@@ -327,8 +343,8 @@ watch(orderId, () => {
         <el-descriptions-item label="工单号">{{ order.orderNo }}</el-descriptions-item>
         <el-descriptions-item label="优先级">{{ priorityText(order.priority) }}</el-descriptions-item>
         <el-descriptions-item label="当前版本">v{{ order.version }}</el-descriptions-item>
-        <el-descriptions-item label="报修人ID">{{ order.reporterId }}</el-descriptions-item>
-        <el-descriptions-item label="维修人员ID">{{ order.workerId ?? '-' }}</el-descriptions-item>
+        <el-descriptions-item label="报修人">{{ order.reporterName ?? `用户#${order.reporterId}` }}</el-descriptions-item>
+        <el-descriptions-item label="维修人员">{{ order.worker?.displayName ?? (order.workerId ? `维修员#${order.workerId}` : '-') }}</el-descriptions-item>
         <el-descriptions-item label="维修轮次">第 {{ order.repairRound }} 轮</el-descriptions-item>
         <el-descriptions-item label="故障类别">{{ categoryName(order.categoryId) }}</el-descriptions-item>
         <el-descriptions-item label="位置">{{ locationName(order.locationId) }}</el-descriptions-item>
@@ -354,7 +370,7 @@ watch(orderId, () => {
         <el-button v-if="isReporterOwner && order.status === 'NEED_INFO'" type="primary" @click="resubmit">补充资料并重新提交</el-button>
         <el-button v-if="isAdmin && order.status === 'PENDING_REVIEW'" type="warning" plain @click="router.push('/m2/review')">前往审核</el-button>
         <el-button v-if="isAdmin && order.status === 'TO_ASSIGN'" type="primary" @click="router.push('/m2/dispatch')">前往派单</el-button>
-        <el-button v-if="isAdmin && order.status === 'PROCESSING'" type="warning" plain @click="transferVisible = true">管理员转派</el-button>
+        <el-button v-if="isAdmin && order.status === 'PROCESSING'" type="warning" plain @click="openTransfer">管理员转派</el-button>
         <el-button
           v-if="isAdmin && order.status === 'REWORK'"
           type="primary"
@@ -443,9 +459,9 @@ watch(orderId, () => {
               {{ statusText(flow.fromStatus) }} → {{ statusText(flow.toStatus) }}
             </div>
             <div class="flow-meta">
-              操作人：{{ flow.actorUserId ?? '系统' }}
+              操作人：{{ flow.actorName ?? (flow.actorUserId ? `用户#${flow.actorUserId}` : '系统') }}
               <span v-if="flow.oldWorkerId || flow.newWorkerId">
-                · 维修人员：{{ flow.oldWorkerId ?? '-' }} → {{ flow.newWorkerId ?? '-' }}
+                · 维修人员：{{ flow.oldWorkerName ?? (flow.oldWorkerId ? `维修员#${flow.oldWorkerId}` : '-') }} → {{ flow.newWorkerName ?? (flow.newWorkerId ? `维修员#${flow.newWorkerId}` : '-') }}
               </span>
             </div>
             <div v-if="flow.reason" class="flow-reason">{{ flow.reason }}</div>
@@ -476,8 +492,10 @@ watch(orderId, () => {
 
     <el-dialog v-model="transferVisible" title="管理员转派" width="480px">
       <el-form label-width="120px">
-        <el-form-item label="目标维修人员ID" required>
-          <el-input-number v-model="targetWorkerId" :min="1" controls-position="right" />
+        <el-form-item label="目标维修人员" required>
+          <el-select v-model="targetWorkerId" placeholder="请选择维修人员" style="width: 100%">
+            <el-option v-for="w in transferCandidates" :key="w.workerId" :label="`${w.displayName ?? `维修员#${w.workerId}`}`" :value="w.workerId" />
+          </el-select>
         </el-form-item>
         <el-form-item label="转派原因">
           <el-input v-model="transferReason" type="textarea" :rows="3" maxlength="500" />

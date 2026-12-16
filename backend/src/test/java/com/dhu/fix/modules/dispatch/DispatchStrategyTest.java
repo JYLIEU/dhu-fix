@@ -30,7 +30,7 @@ class DispatchStrategyTest {
 
     private static WorkerCandidate worker(long id, int active, int capacity, Integer distance,
                                           int skill, int quality, Instant lastAssigned) {
-        return new WorkerCandidate(id, id + 100, capacity, active, distance, skill, quality, lastAssigned);
+        return new WorkerCandidate(id, id + 100, "worker-" + id, capacity, active, distance, skill, quality, lastAssigned);
     }
 
     @Test

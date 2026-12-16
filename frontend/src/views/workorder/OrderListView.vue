@@ -164,8 +164,8 @@ onMounted(() => {
         </template>
       </el-table-column>
       <el-table-column prop="repairRound" label="轮次" width="70" />
-      <el-table-column prop="workerId" label="维修人员" width="100">
-        <template #default="{ row }">{{ row.workerId ?? '-' }}</template>
+      <el-table-column label="维修人员" width="120">
+        <template #default="{ row }">{{ row.worker?.displayName ?? (row.workerId ? `维修员 #${row.workerId}` : '-') }}</template>
       </el-table-column>
       <el-table-column label="SLA 截止" min-width="165">
         <template #default="{ row }">{{ formatTime(row.deadline) }}</template>

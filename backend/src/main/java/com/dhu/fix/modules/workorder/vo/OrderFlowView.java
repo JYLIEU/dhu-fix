@@ -15,10 +15,14 @@ public class OrderFlowView {
     private String fromStatus;
     private String toStatus;
     private Long actorUserId;
+    private String actorName;
     private Long reporterId;
+    private String reporterName;
     private Long campusId;
     private Long oldWorkerId;
+    private String oldWorkerName;
     private Long newWorkerId;
+    private String newWorkerName;
     private Instant occurredAt;
     private String reason;
 
@@ -86,12 +90,28 @@ public class OrderFlowView {
         this.actorUserId = actorUserId;
     }
 
+    public String getActorName() {
+        return actorName;
+    }
+
+    public void setActorName(String actorName) {
+        this.actorName = actorName;
+    }
+
     public Long getReporterId() {
         return reporterId;
     }
 
     public void setReporterId(Long reporterId) {
         this.reporterId = reporterId;
+    }
+
+    public String getReporterName() {
+        return reporterName;
+    }
+
+    public void setReporterName(String reporterName) {
+        this.reporterName = reporterName;
     }
 
     public Long getCampusId() {
@@ -110,12 +130,28 @@ public class OrderFlowView {
         this.oldWorkerId = oldWorkerId;
     }
 
+    public String getOldWorkerName() {
+        return oldWorkerName;
+    }
+
+    public void setOldWorkerName(String oldWorkerName) {
+        this.oldWorkerName = oldWorkerName;
+    }
+
     public Long getNewWorkerId() {
         return newWorkerId;
     }
 
     public void setNewWorkerId(Long newWorkerId) {
         this.newWorkerId = newWorkerId;
+    }
+
+    public String getNewWorkerName() {
+        return newWorkerName;
+    }
+
+    public void setNewWorkerName(String newWorkerName) {
+        this.newWorkerName = newWorkerName;
     }
 
     public Instant getOccurredAt() {
