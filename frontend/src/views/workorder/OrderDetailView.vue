@@ -13,12 +13,21 @@ import {
   type OrderView
 } from '@/api/orders'
 import { downloadFileContent } from '@/api/files'
-import { getEvaluation } from '@/api/evaluation'
+import { getEvaluation, listOrderRepairRecords } from '@/api/evaluation'
 import { listDispatchRecords, redispatchAfterRework, transferOrder, type DispatchRecordView } from '@/api/dispatch'
 import QualityActionPanel from '@/views/quality/QualityActionPanel.vue'
+import { useOrderDirectoryLabels } from '@/composables/useOrderDirectoryLabels'
 import { useAuthStore } from '@/stores/auth'
 import { businessReturnPath, m2DetailReturnPath, positiveQueryInteger } from '@/utils/m4Navigation'
-import { flowActionText, formatTime, priorityText, statusTag, statusText } from '@/utils/m2Formatters'
+import {
+  deadlineLabelForStatus,
+  flowActionText,
+  formatOrderDeadline,
+  formatTime,
+  priorityText,
+  statusTag,
+  statusText
+} from '@/utils/m2Formatters'
 
 const route = useRoute()
 const router = useRouter()
@@ -45,6 +54,18 @@ const attachmentsLoading = ref(false)
 const previewingFileId = ref<number>()
 const previewVisible = ref(false)
 const previewUrl = ref('')
+const techDetailsOpen = ref<string[]>([])
+const {
+  ensureLoaded: ensureDirectoryLoaded,
+  registerOrderWorker,
+  registerRepairRecords,
+  categoryLabel,
+  locationLabel,
+  campusLabel,
+  reporterLabel,
+  workerLabel,
+  actorLabel
+} = useOrderDirectoryLabels()
 const currentUserId = computed(() => authStore.currentUser?.userId ?? 0)
 const currentUserRoles = computed(() => authStore.currentUser?.roles ?? [])
 const isAdmin = computed(() =>
@@ -54,9 +75,6 @@ const isReporterOwner = computed(
   () => !!order.value && order.value.reporterId === currentUserId.value
 )
 const hasEvaluation = ref(false)
-const showInspectEntry = computed(
-  () => !!order.value && isReporterOwner.value && order.value.status === 'TO_ACCEPT'
-)
 const showEvaluateEntry = computed(
   () =>
     !!order.value &&
@@ -227,6 +245,16 @@ function revokePreview() {
 
 onBeforeUnmount(revokePreview)
 
+async function loadRepairWorkerNames() {
+  const sequence = detailSequence
+  try {
+    const repairRecords = await listOrderRepairRecords(orderId.value)
+    if (sequence === detailSequence) registerRepairRecords(repairRecords)
+  } catch {
+    // 非阻塞辅助名称补全：失败时回退保留基础提示
+  }
+}
+
 async function refresh() {
   const sequence = ++detailSequence
   detailError.value = ''
@@ -237,7 +265,14 @@ async function refresh() {
   }
   await loadOrder(sequence)
   if (sequence !== detailSequence || !order.value) return
-  await Promise.allSettled([loadFlows(), loadAttachments(), loadRecords()])
+  registerOrderWorker(order.value)
+  await Promise.allSettled([
+    ensureDirectoryLoaded(),
+    loadRepairWorkerNames(),
+    loadFlows(),
+    loadAttachments(),
+    loadRecords()
+  ])
 }
 
 async function cancel() {
@@ -303,6 +338,7 @@ watch(orderId, () => {
   attachmentsLoading.value = false
   recordsLoading.value = false
   flowPage.value = 1
+  techDetailsOpen.value = []
   refresh()
 }, { immediate: true })
 </script>
@@ -332,21 +368,37 @@ watch(orderId, () => {
       <el-descriptions :column="3" border>
         <el-descriptions-item label="工单号">{{ order.orderNo }}</el-descriptions-item>
         <el-descriptions-item label="优先级">{{ priorityText(order.priority) }}</el-descriptions-item>
-        <el-descriptions-item label="当前版本">v{{ order.version }}</el-descriptions-item>
-        <el-descriptions-item label="报修人ID">{{ order.reporterId }}</el-descriptions-item>
-        <el-descriptions-item label="维修人员ID">{{ order.workerId ?? '-' }}</el-descriptions-item>
         <el-descriptions-item label="维修轮次">第 {{ order.repairRound }} 轮</el-descriptions-item>
-        <el-descriptions-item label="故障类别ID">{{ order.categoryId }}</el-descriptions-item>
-        <el-descriptions-item label="位置ID">{{ order.locationId }}</el-descriptions-item>
-        <el-descriptions-item label="校区ID">{{ order.campusId ?? '-' }}</el-descriptions-item>
+        <el-descriptions-item label="报修人">{{ reporterLabel(order.reporterId) }}</el-descriptions-item>
+        <el-descriptions-item label="维修人员">{{ workerLabel(order.workerId, order.worker?.userId) }}</el-descriptions-item>
+        <el-descriptions-item label="故障类别">{{ categoryLabel(order.categoryId) }}</el-descriptions-item>
+        <el-descriptions-item label="报修位置">{{ locationLabel(order.locationId) }}</el-descriptions-item>
+        <el-descriptions-item label="所属校区">{{ campusLabel(order.campusId, order.locationId) }}</el-descriptions-item>
         <el-descriptions-item label="创建时间">{{ formatTime(order.createdAt) }}</el-descriptions-item>
-        <el-descriptions-item label="阶段开始">{{ formatTime(order.phaseStartedAt) }}</el-descriptions-item>
-        <el-descriptions-item label="SLA 截止">{{ formatTime(order.deadline) }}</el-descriptions-item>
+        <el-descriptions-item label="当前阶段开始时间">
+          {{ order.phaseStartedAt ? formatTime(order.phaseStartedAt) : '暂无记录' }}
+        </el-descriptions-item>
+        <el-descriptions-item :label="deadlineLabelForStatus(order.status)">
+          {{ formatOrderDeadline(order.deadline, order.status) }}
+        </el-descriptions-item>
         <el-descriptions-item label="故障描述" :span="3">{{ order.description || '无' }}</el-descriptions-item>
       </el-descriptions>
 
+      <el-collapse v-model="techDetailsOpen" class="tech-collapse">
+        <el-collapse-item title="技术详情" name="technical">
+          <el-descriptions :column="3" size="small" border>
+            <el-descriptions-item label="当前版本号">v{{ order.version }}</el-descriptions-item>
+            <el-descriptions-item label="内部工单 ID">{{ order.id }}</el-descriptions-item>
+            <el-descriptions-item label="报修人 ID">{{ order.reporterId }}</el-descriptions-item>
+            <el-descriptions-item label="维修人员档案 ID">{{ order.workerId ?? '--' }}</el-descriptions-item>
+            <el-descriptions-item label="故障类别 ID">{{ order.categoryId }}</el-descriptions-item>
+            <el-descriptions-item label="位置 ID">{{ order.locationId }}</el-descriptions-item>
+            <el-descriptions-item label="校区 ID">{{ order.campusId ?? '--' }}</el-descriptions-item>
+          </el-descriptions>
+        </el-collapse-item>
+      </el-collapse>
+
       <div class="order-actions">
-        <el-button v-if="showInspectEntry" type="primary" @click="goQualityWorkbench">验收维修结果</el-button>
         <el-button v-if="showEvaluateEntry" type="success" @click="goQualityWorkbench">服务评价</el-button>
         <el-button v-if="showQualityEntry" type="primary" plain @click="goQualityWorkbench">
           查看验收与评价
@@ -373,7 +425,9 @@ watch(orderId, () => {
     <el-card v-if="order" shadow="never">
       <template #header><span>附件</span></template>
       <el-table v-loading="attachmentsLoading" :data="attachments" size="small" empty-text="暂无附件">
-        <el-table-column prop="fileId" label="文件ID" width="100" />
+        <el-table-column label="附件编号" width="110">
+          <template #default="{ row }">#{{ row.fileId }}</template>
+        </el-table-column>
         <el-table-column label="类型" width="120">
           <template #default="{ row }">{{ attachmentTypeText(row.type) }}</template>
         </el-table-column>
@@ -420,7 +474,9 @@ watch(orderId, () => {
         <el-table-column prop="dispatchMode" label="方式" width="110" />
         <el-table-column prop="strategy" label="策略" width="120" />
         <el-table-column prop="candidateCount" label="候选数" width="90" />
-        <el-table-column prop="workerId" label="派给" width="90" />
+        <el-table-column label="派给" min-width="140">
+          <template #default="{ row }">{{ workerLabel(row.workerId) }}</template>
+        </el-table-column>
         <el-table-column prop="outcome" label="结果" width="130" />
         <el-table-column
           prop="scoreDetail"
@@ -449,9 +505,9 @@ watch(orderId, () => {
               {{ statusText(flow.fromStatus) }} → {{ statusText(flow.toStatus) }}
             </div>
             <div class="flow-meta">
-              操作人：{{ flow.actorUserId ?? '系统' }}
+              操作人：{{ actorLabel(flow.actorUserId) }}
               <span v-if="flow.oldWorkerId || flow.newWorkerId">
-                · 维修人员：{{ flow.oldWorkerId ?? '-' }} → {{ flow.newWorkerId ?? '-' }}
+                · 维修人员：{{ flow.oldWorkerId != null ? workerLabel(flow.oldWorkerId) : '-' }} → {{ flow.newWorkerId != null ? workerLabel(flow.newWorkerId) : '-' }}
               </span>
             </div>
             <div v-if="flow.reason" class="flow-reason">{{ flow.reason }}</div>
@@ -525,6 +581,10 @@ watch(orderId, () => {
   flex-wrap: wrap;
   gap: 12px;
   margin-top: 16px;
+}
+
+.tech-collapse {
+  margin-top: 12px;
 }
 
 .flow-title {

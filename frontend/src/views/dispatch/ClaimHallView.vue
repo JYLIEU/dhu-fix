@@ -2,11 +2,17 @@
 import { onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { claimOrder, listClaimableOrders, type ClaimableOrder } from '@/api/dispatch'
+import { useOrderDirectoryLabels } from '@/composables/useOrderDirectoryLabels'
 import { formatTime } from '@/utils/m2Formatters'
 
 const loading = ref(false)
 const claiming = ref<number | null>(null)
 const orders = ref<ClaimableOrder[]>([])
+const {
+  ensureLoaded: ensureDirectoryLoaded,
+  categoryLabel,
+  locationLabel
+} = useOrderDirectoryLabels()
 
 const priorityMap: Record<string, { text: string; type: 'danger' | 'warning' | 'primary' | 'info' }> = {
   URGENT: { text: '特急', type: 'danger' },
@@ -48,7 +54,10 @@ async function claim(row: ClaimableOrder) {
   }
 }
 
-onMounted(load)
+onMounted(() => {
+  void ensureDirectoryLoaded()
+  void load()
+})
 </script>
 
 <template>
@@ -74,10 +83,14 @@ onMounted(load)
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="categoryId" label="类别ID" width="90" />
-        <el-table-column prop="locationId" label="位置ID" width="90" />
-        <el-table-column label="截止时间" width="225">
-          <template #default="{ row }">{{ row.deadline ? formatTime(row.deadline) : '未设置' }}</template>
+        <el-table-column label="故障类别" min-width="120">
+          <template #default="{ row }">{{ categoryLabel(row.categoryId) }}</template>
+        </el-table-column>
+        <el-table-column label="报修位置" min-width="180" show-overflow-tooltip>
+          <template #default="{ row }">{{ locationLabel(row.locationId) }}</template>
+        </el-table-column>
+        <el-table-column label="接单截止时间" width="225">
+          <template #default="{ row }">{{ row.deadline ? formatTime(row.deadline) : '未设置时限' }}</template>
         </el-table-column>
         <el-table-column label="操作" width="110" fixed="right">
           <template #default="{ row }">

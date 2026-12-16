@@ -73,7 +73,7 @@ async function fetchEvents() {
     total.value = 0
     schedulingEnabled.value = null
     localAcceptanceEnabled.value = false
-    loadError.value = '超时预警事件加载失败，请重试'
+    loadError.value = '超时处置记录加载失败，请重试'
   } finally {
     if (seq === loadSeq) {
       loading.value = false
@@ -151,7 +151,7 @@ onMounted(loadFromRoute)
         <span>超时预警与处置</span>
         <el-button v-if="notificationOrigin" link type="primary" @click="router.push(notificationOrigin)">返回消息中心</el-button>
         <el-tag v-if="schedulingEnabled !== null" :type="schedulingEnabled ? 'success' : 'warning'" effect="plain">
-          {{ schedulingEnabled ? '自动调度已启用' : '自动调度已关闭' }}
+          {{ schedulingEnabled ? '自动超时处置已启用' : '自动超时处置已关闭' }}
         </el-tag>
       </div>
     </template>
@@ -171,7 +171,7 @@ onMounted(loadFromRoute)
       <el-tag v-if="filters.orderId" closable @close="clearOrderScope">已定位来源工单</el-tag>
       <CampusScopeSelect v-model="filters.campusId" @unavailable="markUnavailableCampus" />
       <el-tag v-if="sourceCampusUnavailable && !loadError" closable @close="searchWithoutSourceCampus">来源校区不可用</el-tag>
-      <el-select v-model="filters.eventType" placeholder="全部预警类型" clearable style="width: 170px">
+      <el-select v-model="filters.eventType" placeholder="全部超时类型" clearable style="width: 170px">
         <el-option
           v-for="opt in SLA_EVENT_TYPE_OPTIONS"
           :key="opt.value"
@@ -214,7 +214,7 @@ onMounted(loadFromRoute)
       <el-table-column label="维修轮次" width="90">
         <template #default="{ row }">第 {{ row.repairRound }} 轮</template>
       </el-table-column>
-      <el-table-column label="预警类型" width="130">
+      <el-table-column label="超时类型" width="130">
         <template #default="{ row }">
           <el-tag :type="formatSlaEventType(row.eventType).tagType" size="small" effect="plain">
             {{ formatSlaEventType(row.eventType).label }}
@@ -258,7 +258,7 @@ onMounted(loadFromRoute)
           <el-descriptions-item label="工单编号">{{ activeEvent.orderNo || '编号不可用' }}</el-descriptions-item>
           <el-descriptions-item label="工单标题">{{ activeEvent.orderTitle || '标题不可用' }}</el-descriptions-item>
           <el-descriptions-item label="维修轮次">第 {{ activeEvent.repairRound }} 轮</el-descriptions-item>
-          <el-descriptions-item label="预警类型">
+          <el-descriptions-item label="超时类型">
             {{ formatSlaEventType(activeEvent.eventType).label }}
             <div v-if="formatSlaEventType(activeEvent.eventType).description" class="desc-sub">
               {{ formatSlaEventType(activeEvent.eventType).description }}

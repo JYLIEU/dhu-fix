@@ -14,7 +14,8 @@ import {
   type DispatchResult,
   type WorkerCandidate
 } from '@/api/dispatch'
-import { formatTime, priorityText } from '@/utils/m2Formatters'
+import { useOrderDirectoryLabels } from '@/composables/useOrderDirectoryLabels'
+import { formatOrderDeadline, formatTime, priorityText } from '@/utils/m2Formatters'
 
 type DispatchFilter = 'TO_ASSIGN' | 'REWORK'
 
@@ -33,6 +34,12 @@ const manualVisible = ref(false)
 const candidates = ref<WorkerCandidate[]>([])
 const candidatesLoading = ref(false)
 const targetWorkerId = ref<number>()
+const {
+  ensureLoaded: ensureDirectoryLoaded,
+  categoryLabel,
+  locationLabel,
+  workerLabel
+} = useOrderDirectoryLabels()
 
 const selectedText = computed(() => selected.value
   ? `${selected.value.orderNo} · ${selected.value.title}`
@@ -153,7 +160,7 @@ async function saveStrategy() {
   }
 }
 
-onMounted(() => Promise.all([load(), loadConfig()]))
+onMounted(() => Promise.all([ensureDirectoryLoaded(), load(), loadConfig()]))
 </script>
 
 <template>
@@ -234,12 +241,16 @@ onMounted(() => Promise.all([load(), loadConfig()]))
         <el-table-column label="优先级" width="90">
           <template #default="{ row }">{{ priorityText(row.priority) }}</template>
         </el-table-column>
-        <el-table-column prop="categoryId" label="类别ID" width="90" />
-        <el-table-column prop="locationId" label="位置ID" width="90" />
+        <el-table-column label="故障类别" min-width="120">
+          <template #default="{ row }">{{ categoryLabel(row.categoryId) }}</template>
+        </el-table-column>
+        <el-table-column label="报修位置" min-width="180" show-overflow-tooltip>
+          <template #default="{ row }">{{ locationLabel(row.locationId) }}</template>
+        </el-table-column>
         <el-table-column prop="repairRound" label="轮次" width="70" />
         <el-table-column prop="version" label="版本" width="70" />
-        <el-table-column label="SLA 截止" min-width="165">
-          <template #default="{ row }">{{ formatTime(row.deadline) }}</template>
+        <el-table-column label="当前阶段截止时间" min-width="190">
+          <template #default="{ row }">{{ formatOrderDeadline(row.deadline, row.status) }}</template>
         </el-table-column>
       </el-table>
 
@@ -261,7 +272,9 @@ onMounted(() => Promise.all([load(), loadConfig()]))
             <el-radio v-model="targetWorkerId" :value="row.workerId"><span /></el-radio>
           </template>
         </el-table-column>
-        <el-table-column prop="workerId" label="人员ID" width="90" />
+        <el-table-column label="维修人员" min-width="150">
+          <template #default="{ row }">{{ workerLabel(row.workerId) }}</template>
+        </el-table-column>
         <el-table-column label="负载" width="100">
           <template #default="{ row }">{{ row.activeCount }} / {{ row.capacity }}</template>
         </el-table-column>

@@ -61,7 +61,7 @@ const kpiCards = computed(() => {
         const evalCount = o?.slaEvaluatedPhaseCount ?? 0
         const finCount = o?.slaFinishedPhaseCount ?? 0
         if (finCount === 0) return '按历史阶段快照独立核验'
-        if (evalCount === 0) return `已完结 ${finCount} 阶段暂无历史 SLA 快照`
+        if (evalCount === 0) return `已完结 ${finCount} 阶段暂无历史服务时限快照`
         if (evalCount < finCount) return `样本 ${evalCount}/${finCount} 阶段（部分历史缺快照）`
         return `基于 ${evalCount} 个完整阶段快照`
       })()

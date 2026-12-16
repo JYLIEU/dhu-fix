@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { formatShanghaiTime as formatTime } from '@/utils/m4Formatters'
+import { formatOrderDeadline } from '@/utils/m2Formatters'
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -84,8 +84,8 @@ onMounted(load)
       <el-table-column label="维修子状态" width="120">
         <template #default="{ row }">{{ progressText[row.progress] ?? row.progress }}</template>
       </el-table-column>
-      <el-table-column label="SLA 截止" min-width="170">
-        <template #default="{ row }">{{ formatTime(row.deadline) }}</template>
+      <el-table-column label="当前阶段截止时间" min-width="190">
+        <template #default="{ row }">{{ formatOrderDeadline(row.deadline, row.status) }}</template>
       </el-table-column>
       <el-table-column label="操作" width="240" fixed="right">
         <template #default="{ row }">

@@ -14,6 +14,13 @@ export interface OrderSnapshot {
   deadline?: string
 }
 
+export interface OrderWorkerBrief {
+  id: number
+  userId: number
+  capacity?: number
+  activeCount?: number
+}
+
 export interface OrderView {
   id: number
   orderNo: string
@@ -33,6 +40,7 @@ export interface OrderView {
   completedAt?: string
   createdAt: string
   updatedAt: string
+  worker?: OrderWorkerBrief | null
 }
 
 export interface OrderFlowView {

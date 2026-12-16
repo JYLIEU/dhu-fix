@@ -142,7 +142,7 @@ public class SlaEventServiceImpl implements SlaEventService, SlaAdminService {
                 try {
                     notifyLogisticsAdmins(campusId, event.getOrderId(),
                             "sla:failed:" + event.getEventKey(),
-                            "工单 #" + event.getOrderId() + " SLA 事件(" + event.getEventType() + ")连续执行失败 3 次，请人工排查。");
+                            "工单 #" + event.getOrderId() + " 超时处置记录(" + event.getEventType() + ")连续执行失败 3 次，请人工排查。");
                 } catch (Exception notifyEx) {
                     log.warn("Failed to notify admins after SLA event exhausted retries, eventKey={}",
                             event.getEventKey(), notifyEx);
@@ -174,7 +174,7 @@ public class SlaEventServiceImpl implements SlaEventService, SlaAdminService {
                 allowedCampuses = List.of();
             }
             if (safeQuery.campusId() != null && !allowedCampuses.contains(safeQuery.campusId())) {
-                throw new BusinessException(403, "无权查看非管辖校区的 SLA 事件");
+                throw new BusinessException(403, "无权查看非管辖校区的超时处置记录");
             }
             if (allowedCampuses.isEmpty()) {
                 PageQuery pq = PageQuery.of(safeQuery.page(), safeQuery.size());
