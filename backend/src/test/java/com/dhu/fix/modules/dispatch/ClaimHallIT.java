@@ -61,12 +61,19 @@ class ClaimHallIT {
         jdbcTemplate.update("DELETE FROM order_attachment");
         jdbcTemplate.update("DELETE FROM repair_order");
         // 抢单大厅现在需要解析当前工人在目录中的档案与剩余容量，
-        // 为 WORKER（用户 2）准备一条在岗且有剩余容量的档案。
+        // 为 WORKER（用户 2）准备一条在岗且有剩余容量的档案，
+        // 并补齐技能（类别 1）与服务区域（位置 1）关系，使其对测试工单具备抢单资格。
+        jdbcTemplate.update("DELETE FROM worker_skill WHERE worker_id IN (SELECT id FROM worker_profile WHERE user_id = 2)");
+        jdbcTemplate.update("DELETE FROM worker_area WHERE worker_id IN (SELECT id FROM worker_profile WHERE user_id = 2)");
         jdbcTemplate.update("DELETE FROM worker_profile WHERE user_id = 2");
         jdbcTemplate.update("""
                 INSERT INTO worker_profile (user_id, on_duty, capacity, active_count)
                 VALUES (2, TRUE, 5, 0)
                 """);
+        Long workerId = jdbcTemplate.queryForObject(
+                "SELECT id FROM worker_profile WHERE user_id = 2", Long.class);
+        jdbcTemplate.update("INSERT INTO worker_skill (worker_id, category_id, proficiency) VALUES (?, 1, 90)", workerId);
+        jdbcTemplate.update("INSERT INTO worker_area (worker_id, location_id) VALUES (?, 1)", workerId);
     }
 
     @Test
@@ -95,6 +102,24 @@ class ClaimHallIT {
         assertEquals(2, claimable.size());
         assertEquals(urgentId, claimable.get(0).getId(), "特急工单应排在普通工单之前");
         assertEquals("URGENT", claimable.get(0).getPriority());
+    }
+
+    @Test
+    void claimHallShouldOnlyListOrdersMatchingWorkerSkillAndArea() {
+        // 类别 2 与位置 4 都真实存在，但维修员既未掌握该技能、服务区域也不覆盖该位置。
+        jdbcTemplate.update("INSERT INTO fault_category (id, name, status) VALUES (2, 'Electrical', 'ENABLED')");
+        jdbcTemplate.update("INSERT INTO campus_location (id, parent_id, level, name, status) VALUES (4, 2, 3, 'Room2', 'ENABLED')");
+        long matchingId = createOrder("技能区域匹配工单", "NORMAL");
+        long wrongCategoryId = createOrderWithCategoryAndLocation("类别不匹配工单", "NORMAL", 2L, 1L);
+        long wrongLocationId = createOrderWithCategoryAndLocation("区域不匹配工单", "NORMAL", 1L, 4L);
+        markToAssign(matchingId);
+        markToAssign(wrongCategoryId);
+        markToAssign(wrongLocationId);
+
+        List<ClaimableOrderView> claimable = dispatchService.listClaimable(WORKER);
+
+        assertEquals(1, claimable.size(), "大厅只应展示维修员技能与服务区域都覆盖的工单");
+        assertEquals(matchingId, claimable.get(0).getId());
     }
 
     @Test
@@ -137,11 +162,16 @@ class ClaimHallIT {
     }
 
     private long createOrder(String title, String priority) {
+        return createOrderWithCategoryAndLocation(title, priority, 1L, 1L);
+    }
+
+    private long createOrderWithCategoryAndLocation(String title, String priority,
+                                                    long categoryId, long locationId) {
         CreateOrderDTO dto = new CreateOrderDTO();
         dto.setTitle(title);
         dto.setDescription(title + "，请尽快处理");
-        dto.setCategoryId(1L);
-        dto.setLocationId(1L);
+        dto.setCategoryId(categoryId);
+        dto.setLocationId(locationId);
         dto.setPriority(priority);
         OrderSnapshot created = commandService.create(dto, REPORTER);
         return created.id();

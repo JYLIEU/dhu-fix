@@ -46,6 +46,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * 调度服务：自动派单、人工派单、抢单、转派与超时重派共用同一分配命令骨架。
@@ -525,9 +527,27 @@ public class DispatchServiceImpl implements DispatchService {
         if (!workerDirectoryPort.canAcceptMore(workerId)) {
             return List.of();
         }
+        // 再按该维修员的技能与服务区域过滤：判据与抢单 lockAndReserve 的硬约束完全一致
+        // （复用 findEligible），避免大厅展示点下去必然 CONFLICT 的工单。
+        // 相同类别+位置组合的工单共享一次候选人查询结果，避免重复查询。
+        Map<CategoryLocation, Set<Long>> eligibleWorkers = new LinkedHashMap<>();
         return repairOrderMapper.selectClaimable(50).stream()
+                .filter(order -> eligibleWorkerIds(order.getCategoryId(), order.getLocationId(), eligibleWorkers)
+                        .contains(workerId))
                 .map(this::toClaimable)
                 .toList();
+    }
+
+    private Set<Long> eligibleWorkerIds(long categoryId, long locationId,
+                                        Map<CategoryLocation, Set<Long>> cache) {
+        return cache.computeIfAbsent(new CategoryLocation(categoryId, locationId), key ->
+                workerDirectoryPort.findEligible(key.categoryId(), key.locationId()).stream()
+                        .map(WorkerCandidate::workerId)
+                        .collect(Collectors.toUnmodifiableSet()));
+    }
+
+    /** 工单资格键：故障类别 + 位置，两者共同决定候选人集合。 */
+    private record CategoryLocation(long categoryId, long locationId) {
     }
 
     @Override
