@@ -37,6 +37,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -61,7 +62,8 @@ class SlaEventServiceRetryTest {
 
     @BeforeEach
     void setUp() {
-        service = new SlaEventServiceImpl(mapper, rules, orderProvider, dispatchProvider, directoryProvider, notifications);
+        service = new SlaEventServiceImpl(mapper, rules, orderProvider, dispatchProvider, directoryProvider, notifications,
+                mock(com.dhu.fix.modules.notification.task.OrderFlowNotificationCompensator.class));
     }
 
     @Test

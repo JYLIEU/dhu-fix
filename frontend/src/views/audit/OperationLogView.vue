@@ -163,8 +163,8 @@ onMounted(fetchLogs)
         type="datetimerange"
         value-format="YYYY-MM-DDTHH:mm:ss"
         range-separator="至"
-        start-placeholder="开始时间"
-        end-placeholder="结束时间"
+        start-placeholder="开始时间（北京时间）"
+        end-placeholder="结束时间（北京时间）"
       />
       <el-button type="primary" :loading="loading" @click="search">查询</el-button>
       <el-button @click="resetFilters">重置</el-button>

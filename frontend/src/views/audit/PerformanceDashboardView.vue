@@ -194,8 +194,8 @@ onBeforeUnmount(() => {
           type="datetimerange"
           value-format="YYYY-MM-DDTHH:mm:ss"
           range-separator="至"
-          start-placeholder="开始时间"
-          end-placeholder="结束时间"
+          start-placeholder="开始时间（北京时间）"
+          end-placeholder="结束时间（北京时间）"
         />
         <div class="threshold-box">
           <span>慢操作阈值（毫秒）</span>

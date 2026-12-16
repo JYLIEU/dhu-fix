@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatShanghaiTime as formatTime } from '@/utils/m4Formatters'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -162,9 +163,6 @@ async function submitCreate() {
   await load()
 }
 
-function formatTime(value?: string) {
-  return value ? new Date(value).toLocaleString() : '-'
-}
 
 onMounted(async () => {
   await Promise.all([load(), loadMaterials()])

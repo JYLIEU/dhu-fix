@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatShanghaiTime as formatTime, shanghaiPickerTimeToUtc } from '@/utils/m4Formatters'
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
@@ -19,7 +20,7 @@ const page = ref(1)
 const size = ref(10)
 const materialId = ref<number | undefined>()
 const movementType = ref('')
-const dateRange = ref<[Date, Date] | null>(null)
+const dateRange = ref<[string, string] | null>(null)
 
 const inboundDialog = ref(false)
 const inboundForm = reactive({
@@ -35,8 +36,8 @@ async function load() {
     const result = await listStockRecords({
       materialId: materialId.value,
       movementType: movementType.value || undefined,
-      from: dateRange.value ? dateRange.value[0].toISOString() : undefined,
-      to: dateRange.value ? dateRange.value[1].toISOString() : undefined,
+      from: shanghaiPickerTimeToUtc(dateRange.value?.[0]),
+      to: shanghaiPickerTimeToUtc(dateRange.value?.[1]),
       page: page.value,
       size: size.value
     })
@@ -91,9 +92,6 @@ function movementTypeTag(type: string) {
   return 'warning'
 }
 
-function formatTime(value: string) {
-  return new Date(value).toLocaleString()
-}
 
 onMounted(async () => {
   await Promise.all([load(), loadMaterials(), loadLowStock()])
@@ -122,9 +120,10 @@ onMounted(async () => {
       <el-date-picker
         v-model="dateRange"
         type="datetimerange"
+        value-format="YYYY-MM-DDTHH:mm:ss"
         range-separator="至"
-        start-placeholder="开始时间"
-        end-placeholder="结束时间"
+        start-placeholder="开始时间（北京时间）"
+        end-placeholder="结束时间（北京时间）"
         @change="load"
       />
       <el-button type="primary" @click="load">查询</el-button>

@@ -65,6 +65,4 @@ export function flowActionText(action?: string) {
   return action ? (FLOW_ACTION_TEXT[action] ?? action) : '-'
 }
 
-export function formatTime(value?: string) {
-  return value ? new Date(value).toLocaleString() : '-'
-}
+export { formatShanghaiTime as formatTime } from './m4Formatters'

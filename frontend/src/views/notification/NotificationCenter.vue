@@ -1,17 +1,19 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   getUnreadCount,
   listNotifications,
+  markAllNotificationsRead,
   markNotificationRead,
+  markNotificationsBatchRead,
   type NotificationItem
 } from '@/api/notification'
 import { emitNotificationSync } from '@/utils/m4NotificationSync'
 import { useAuthStore } from '@/stores/auth'
 import { optionQueryValue, positiveQueryInteger } from '@/utils/m4Navigation'
-import ReworkNotificationDialog from './ReworkNotificationDialog.vue'
+import NotificationDetailDialog from './NotificationDetailDialog.vue'
 import { useNotificationOrder } from './useNotificationOrder'
 import {
   formatNotificationContent,
@@ -20,16 +22,36 @@ import {
   NOTIFICATION_TYPE_OPTIONS
 } from '@/utils/m4Formatters'
 
+const SCROLL_STORAGE_PREFIX = 'dhu_fix:notifications:scroll:'
+
 const router = useRouter()
 const route = useRoute()
 const auth = useAuthStore()
-const { history, openNotificationOrder, clearNotificationOrder, returnToNotifications } = useNotificationOrder()
+const {
+  activeNotification,
+  canAccessOrder,
+  checkingAccess,
+  historicalRelease,
+  businessAction,
+  openNotificationDetail,
+  openRelatedOrder,
+  navigateToRelatedOrder,
+  navigateToBusinessAction,
+  clearNotificationDetail,
+  returnToNotifications
+} = useNotificationOrder()
+
 const loading = ref(false)
+const batchReading = ref(false)
+const readingAll = ref(false)
 const loadError = ref<string | null>(null)
 const unreadTotal = ref(0)
 const total = ref(0)
 const records = ref<NotificationItem[]>([])
+const selectedRows = ref<NotificationItem[]>([])
+const tableRef = ref<{ clearSelection?: () => void } | null>(null)
 let loadSeq = 0
+let scrollRestored = false
 
 const query = reactive({
   type: optionQueryValue(route.query.type, NOTIFICATION_TYPE_OPTIONS),
@@ -38,9 +60,52 @@ const query = reactive({
   size: 20
 })
 
+const selectedUnreadIds = computed(() =>
+  selectedRows.value.filter((row) => !row.read).map((row) => row.id)
+)
+
+const isRowSelectable = (row: NotificationItem) => !row.read
+
+function clearSelection() {
+  selectedRows.value = []
+  tableRef.value?.clearSelection?.()
+}
+
+function handleSelectionChange(rows: NotificationItem[]) {
+  selectedRows.value = rows
+}
+
+function saveScrollPosition(returnTo: string) {
+  if (typeof window === 'undefined' || typeof sessionStorage === 'undefined') return
+  try {
+    sessionStorage.setItem(`${SCROLL_STORAGE_PREFIX}${returnTo}`, String(window.scrollY))
+  } catch {
+    // 忽略浏览器存储配额或隐私模式异常
+  }
+}
+
+function restoreScrollPositionOnce() {
+  if (scrollRestored || typeof window === 'undefined' || typeof sessionStorage === 'undefined') return
+  scrollRestored = true
+  const key = `${SCROLL_STORAGE_PREFIX}${route.fullPath}`
+  try {
+    const saved = sessionStorage.getItem(key)
+    if (saved !== null) {
+      sessionStorage.removeItem(key)
+      const y = Number(saved)
+      if (Number.isFinite(y) && y >= 0) {
+        window.scrollTo({ top: y, behavior: 'auto' })
+      }
+    }
+  } catch {
+    // 忽略浏览器存储异常
+  }
+}
+
 async function fetchList() {
   const seq = ++loadSeq
   const session = auth.sessionVersion
+  clearSelection()
   loading.value = true
   loadError.value = null
   try {
@@ -55,13 +120,16 @@ async function fetchList() {
     ])
     if (seq !== loadSeq || session !== auth.sessionVersion) return
     if (query.unreadOnly && pageRes.records.length === 0 && query.page > 1) {
-      query.page -= 1
+      const maxPage = Math.max(1, Math.ceil(pageRes.total / query.size))
+      query.page = Math.min(query.page - 1, maxPage)
       await fetchList()
       return
     }
     records.value = pageRes.records
     total.value = pageRes.total
     unreadTotal.value = countRes.unreadCount
+    await nextTick()
+    restoreScrollPositionOnce()
   } catch {
     if (seq !== loadSeq || session !== auth.sessionVersion) return
     records.value = []
@@ -73,7 +141,7 @@ async function fetchList() {
   }
 }
 
-async function handleMarkRead(row: NotificationItem) {
+async function markRowReadIfUnread(row: NotificationItem) {
   if (row.read) return
   const session = auth.sessionVersion
   try {
@@ -81,20 +149,84 @@ async function handleMarkRead(row: NotificationItem) {
     if (session !== auth.sessionVersion) return
     row.read = updated.read
     row.readAt = updated.readAt
+    if (unreadTotal.value > 0) unreadTotal.value -= 1
+    selectedRows.value = selectedRows.value.filter((item) => item.id !== row.id)
     emitNotificationSync()
-    ElMessage.success('已标记为已读')
-    await fetchList()
-  } catch {
+  } catch (error) {
     if (session === auth.sessionVersion) ElMessage.error('标记已读失败，请稍后重试')
+    throw error
   }
 }
 
-async function handleOpenOrder(row: NotificationItem) {
-  const returnTo = router.resolve({
+async function handleBatchConfirm() {
+  const ids = selectedUnreadIds.value
+  if (ids.length === 0 || batchReading.value || readingAll.value) return
+  const session = auth.sessionVersion
+  batchReading.value = true
+  try {
+    const result = await markNotificationsBatchRead(ids)
+    if (session !== auth.sessionVersion) return
+    unreadTotal.value = result.unreadCount
+    emitNotificationSync()
+    ElMessage.success(result.updatedCount > 0 ? `已将 ${result.updatedCount} 条消息标记为已读` : '所选消息均已为已读状态')
+    await fetchList()
+  } catch {
+    // 错误提示由请求拦截器统一处理，保留当前选择以便重试
+  } finally {
+    batchReading.value = false
+  }
+}
+
+async function handleMarkAllRead() {
+  if (unreadTotal.value === 0 || readingAll.value || batchReading.value) return
+  try {
+    await ElMessageBox.confirm(
+      `确认将当前账号下的全部 ${unreadTotal.value} 条未读消息（含其他分页）一键标为已读？`,
+      '一键已阅确认',
+      { type: 'warning', confirmButtonText: '确认已阅', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+  const session = auth.sessionVersion
+  readingAll.value = true
+  try {
+    const result = await markAllNotificationsRead()
+    if (session !== auth.sessionVersion) return
+    unreadTotal.value = result.unreadCount
+    emitNotificationSync()
+    ElMessage.success(result.updatedCount > 0 ? `已将全部 ${result.updatedCount} 条未读消息标记为已读` : '当前暂无未读消息')
+    await fetchList()
+  } catch {
+    // 错误提示由请求拦截器统一处理
+  } finally {
+    readingAll.value = false
+  }
+}
+
+function buildReturnTo(row: NotificationItem) {
+  return router.resolve({
     name: 'notification-center',
-    query: { type: query.type || undefined, unreadOnly: query.unreadOnly ? '1' : undefined, page: query.page }
+    query: {
+      type: query.type || undefined,
+      unreadOnly: query.unreadOnly ? '1' : undefined,
+      page: query.page,
+      selectedId: row.id
+    }
   }).fullPath
-  await openNotificationOrder(row, returnTo, () => handleMarkRead(row))
+}
+
+async function handleOpenDetail(row: NotificationItem) {
+  await openNotificationDetail(row, buildReturnTo(row), () => markRowReadIfUnread(row))
+}
+
+async function handleViewOrder(row: NotificationItem) {
+  await openRelatedOrder(row, buildReturnTo(row), () => markRowReadIfUnread(row), saveScrollPosition)
+}
+
+function handleRowClick(row: NotificationItem, column?: { type?: string; label?: string }) {
+  if (column?.type === 'selection' || column?.label === '操作') return
+  void handleOpenDetail(row)
 }
 
 function resetSearch() {
@@ -107,15 +239,19 @@ watch(() => [route.query.type, route.query.unreadOnly, route.query.page], ([type
   query.type = optionQueryValue(type, NOTIFICATION_TYPE_OPTIONS)
   query.unreadOnly = unreadOnly === '1'
   query.page = positiveQueryInteger(page) ?? 1
+  scrollRestored = false
   fetchList()
 })
 
 watch(() => auth.sessionVersion, () => {
   loadSeq++
+  clearSelection()
   records.value = []
   unreadTotal.value = 0
   total.value = 0
   loading.value = false
+  batchReading.value = false
+  readingAll.value = false
   loadError.value = null
   if (auth.isAuthenticated) void fetchList()
 })
@@ -143,6 +279,23 @@ onMounted(fetchList)
       </el-select>
       <el-checkbox v-model="query.unreadOnly" @change="resetSearch">仅看未读</el-checkbox>
       <el-button type="primary" plain :loading="loading" @click="fetchList">刷新</el-button>
+      <el-button
+        type="primary"
+        :loading="batchReading"
+        :disabled="selectedUnreadIds.length === 0 || batchReading || readingAll || loading"
+        @click="handleBatchConfirm"
+      >
+        确定
+      </el-button>
+      <el-button
+        type="warning"
+        plain
+        :loading="readingAll"
+        :disabled="unreadTotal === 0 || readingAll || batchReading || loading"
+        @click="handleMarkAllRead"
+      >
+        一键已阅
+      </el-button>
     </div>
 
     <el-skeleton v-if="loading" :rows="4" animated />
@@ -152,7 +305,19 @@ onMounted(fetchList)
       </template>
     </el-alert>
     <el-empty v-else-if="records.length === 0" :description="query.unreadOnly ? '当前筛选条件下没有未读消息' : '当前筛选条件下暂无消息记录'" />
-    <el-table v-else :data="records" stripe>
+    <el-table
+      v-else
+      ref="tableRef"
+      :data="records"
+      row-key="id"
+      highlight-current-row
+      :current-row-key="positiveQueryInteger(route.query.selectedId)"
+      stripe
+      class="notification-table"
+      @selection-change="handleSelectionChange"
+      @row-click="handleRowClick"
+    >
+      <el-table-column type="selection" width="55" :selectable="isRowSelectable" :reserve-selection="false" />
       <el-table-column label="阅读状态" width="100">
         <template #default="{ row }">
           <el-tag :type="row.read ? 'info' : 'warning'" size="small">
@@ -173,15 +338,22 @@ onMounted(fetchList)
         </template>
       </el-table-column>
       <el-table-column label="消息内容" min-width="260">
-        <template #default="{ row }">{{ formatNotificationContent(row.type, row.content) }}</template>
+        <template #default="{ row }">{{ formatNotificationContent(row.type, row.content, row.eventKey) }}</template>
       </el-table-column>
-      <el-table-column label="接收时间" width="180">
+      <el-table-column label="接收时间" width="225">
         <template #default="{ row }">{{ formatShanghaiTime(row.createdAt) }}</template>
       </el-table-column>
-      <el-table-column label="操作" width="180" fixed="right">
+      <el-table-column label="操作" width="200" fixed="right">
         <template #default="{ row }">
-          <el-button v-if="!row.read" type="primary" link @click="handleMarkRead(row)">标为已读</el-button>
-          <el-button v-if="row.orderId" type="success" link @click="handleOpenOrder(row)">查看相关工单</el-button>
+          <el-button type="primary" link @click.stop="handleOpenDetail(row)">查看详情</el-button>
+          <el-button
+            v-if="row.orderId && row.orderAccessible !== false"
+            type="success"
+            link
+            @click.stop="handleViewOrder(row)"
+          >
+            查看相关工单
+          </el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -196,10 +368,15 @@ onMounted(fetchList)
       />
     </div>
   </el-card>
-  <ReworkNotificationDialog
-    v-if="history"
-    :history="history"
-    @close="clearNotificationOrder"
+  <NotificationDetailDialog
+    :notification="activeNotification"
+    :can-access-order="canAccessOrder"
+    :checking-access="checkingAccess"
+    :historical-release="historicalRelease"
+    :business-action="businessAction"
+    @close="clearNotificationDetail"
+    @view-order="() => navigateToRelatedOrder(saveScrollPosition)"
+    @open-business-action="() => navigateToBusinessAction(saveScrollPosition)"
     @return-to-notifications="returnToNotifications"
   />
 </template>
@@ -212,9 +389,13 @@ onMounted(fetchList)
 }
 .filter-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   margin-bottom: 16px;
+}
+.notification-table :deep(.el-table__row) {
+  cursor: pointer;
 }
 .pager {
   margin-top: 16px;

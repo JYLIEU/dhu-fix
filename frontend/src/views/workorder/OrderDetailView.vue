@@ -91,10 +91,18 @@ function goQualityWorkbench() {
 const qualityOrigin = computed(() => m2DetailReturnPath(
   router, route.query, currentUserRoles.value, orderId.value
 ))
+const listOrigin = computed(() => businessReturnPath(router, route.query.returnTo, currentUserRoles.value,
+  ['m2-orders', 'sla-events', 'notification-center'], 'm2-order-detail'))
+const backLabel = computed(() => {
+  if (qualityOrigin.value) return '返回质量工作台'
+  const name = listOrigin.value && router.resolve(listOrigin.value).name
+  if (name === 'sla-events') return '返回超时预警'
+  if (name === 'notification-center') return '返回消息中心'
+  return '返回列表'
+})
 
 function backToOrigin() {
-  const listOrigin = businessReturnPath(router, route.query.returnTo, currentUserRoles.value, ['m2-orders'], 'm2-order-detail')
-  const origin = qualityOrigin.value ?? listOrigin
+  const origin = qualityOrigin.value ?? listOrigin.value
   if (origin) {
     router.push(origin)
     return
@@ -303,7 +311,7 @@ watch(orderId, () => {
   <div v-loading="loading" class="detail-page">
     <el-result v-if="detailError" icon="warning" :title="detailError">
       <template #extra>
-        <el-button @click="backToOrigin">{{ qualityOrigin ? '返回质量工作台' : '返回列表' }}</el-button>
+        <el-button @click="backToOrigin">{{ backLabel }}</el-button>
         <el-button v-if="orderId" type="primary" @click="refresh">重试</el-button>
       </template>
     </el-result>
@@ -316,7 +324,7 @@ watch(orderId, () => {
           </div>
           <div>
             <el-button @click="refresh">刷新</el-button>
-            <el-button @click="backToOrigin">{{ qualityOrigin ? '返回质量工作台' : '返回列表' }}</el-button>
+            <el-button @click="backToOrigin">{{ backLabel }}</el-button>
           </div>
         </div>
       </template>

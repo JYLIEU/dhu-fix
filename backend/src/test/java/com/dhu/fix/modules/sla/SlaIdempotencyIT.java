@@ -373,7 +373,8 @@ class SlaIdempotencyIT {
                 org.mockito.Mockito.mock(org.springframework.beans.factory.ObjectProvider.class);
         org.mockito.Mockito.when(failingProvider.getIfAvailable()).thenReturn(failingGateway);
         SlaEventServiceImpl isolatedSla = new SlaEventServiceImpl(
-                slaEventMapper, slaRuleServiceImpl, failingProvider, dispatchGatewayProvider, directoryGatewayProvider, notificationService);
+                slaEventMapper, slaRuleServiceImpl, failingProvider, dispatchGatewayProvider, directoryGatewayProvider, notificationService,
+                org.mockito.Mockito.mock(com.dhu.fix.modules.notification.task.OrderFlowNotificationCompensator.class));
         jdbc.update("INSERT INTO sla_event (order_id, repair_round, event_key, phase_version, event_type, status, "
                 + "retry_count, next_retry_at, deadline, detected_at, created_at, updated_at) "
                 + "VALUES (803, 1, '803:1:v2:w1:TO_ACCEPT_REMIND', 1, 'TO_ACCEPT_REMIND', 'PENDING', 0, ?, ?, ?, ?, ?)",

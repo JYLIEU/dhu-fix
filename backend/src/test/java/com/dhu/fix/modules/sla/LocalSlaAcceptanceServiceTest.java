@@ -73,9 +73,19 @@ class LocalSlaAcceptanceServiceTest {
     @Test
     void previewsAndExecutesOnlyTheConfirmedDeadlineSnapshot() {
         givenOrder();
+        OrderFlowView firstRequeue = new OrderFlowView();
+        firstRequeue.setVersion(3L);
+        firstRequeue.setAction("REQUEUE_TIMEOUT");
+        OrderFlowView secondRequeue = new OrderFlowView();
+        secondRequeue.setVersion(5L);
+        secondRequeue.setAction("REQUEUE_TIMEOUT");
+        when(query.listFlows(34, 1, 100, ADMIN))
+                .thenReturn(PageResult.of(List.of(firstRequeue, secondRequeue), 2, 1, 100));
         var preview = service.preview(34, ORDER_NO, ADMIN);
         assertThat(preview.eligible()).isTrue();
         assertThat(preview.eventType()).isEqualTo(SlaEventType.ACCEPT_TIMEOUT);
+        assertThat(preview.consecutiveTimeoutReassigns()).isEqualTo(2);
+        assertThat(preview.action()).contains("已达连续改派上限");
         assertThatThrownBy(() -> service.execute(34,
                 new LocalSlaAcceptanceService.Confirmation(ORDER_NO, 7, 1, "ASSIGNED", DEADLINE), ADMIN))
                 .isInstanceOf(BusinessException.class).hasMessageContaining("重新预览");
