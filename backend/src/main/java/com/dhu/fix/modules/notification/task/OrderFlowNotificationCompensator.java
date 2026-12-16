@@ -80,7 +80,9 @@ public class OrderFlowNotificationCompensator {
 
         long scanFrom = Math.max(0L, watermark - OVERLAP_LOOKBACK);
         Instant safeAdvanceBefore = now.minusSeconds(SAFE_COMMIT_LAG_SECONDS);
-        scanAndPersist(flowGateway, directory, scanFrom, safeAdvanceBefore, true, watermark);
+        int scannedFlows = scanAndPersist(flowGateway, directory, scanFrom, safeAdvanceBefore, true, watermark);
+        log.info("Order-flow notification compensation completed: mode={}, scanFrom={}, watermark={}, scannedFlows={}",
+                coldStart ? "COLD_START" : "INCREMENTAL", scanFrom, stableFlowWatermark.get(), scannedFlows);
 
         if (!coldStart && (lastFullReconcileAt == null
                 || !now.isBefore(lastFullReconcileAt.plus(FULL_RECONCILE_INTERVAL)))) {
@@ -100,25 +102,30 @@ public class OrderFlowNotificationCompensator {
         Instant now = clock.instant();
         Duration effectiveLookback = lookback == null ? DEFAULT_LOOKBACK : lookback;
         long scanFrom = flowGateway.findFlowIdWatermarkSince(now.minus(effectiveLookback));
-        scanAndPersist(flowGateway, directory, scanFrom, now.minusSeconds(SAFE_COMMIT_LAG_SECONDS), false, stableFlowWatermark.get());
+        int scannedFlows = scanAndPersist(
+                flowGateway, directory, scanFrom, now.minusSeconds(SAFE_COMMIT_LAG_SECONDS), false, stableFlowWatermark.get());
         lastFullReconcileAt = now;
+        log.info("Order-flow notification full reconcile completed: scanFrom={}, lookbackDays={}, scannedFlows={}",
+                scanFrom, effectiveLookback.toDays(), scannedFlows);
     }
 
-    private void scanAndPersist(OrderFlowQueryGateway flowGateway,
-                                IdentityDirectoryGateway directory,
-                                long initialScanFrom,
-                                Instant safeAdvanceBefore,
-                                boolean updateWatermark,
-                                long initialWatermark) {
+    private int scanAndPersist(OrderFlowQueryGateway flowGateway,
+                               IdentityDirectoryGateway directory,
+                               long initialScanFrom,
+                               Instant safeAdvanceBefore,
+                               boolean updateWatermark,
+                               long initialWatermark) {
         long scanFrom = initialScanFrom;
         long nextStableWatermark = initialWatermark;
         boolean watermarkBlocked = false;
+        int scannedFlows = 0;
         while (true) {
             List<OrderFlowView> batch = flowGateway.listFlowsAfter(scanFrom, BATCH_SIZE);
             if (batch == null || batch.isEmpty()) {
                 break;
             }
             for (OrderFlowView flow : batch) {
+                scannedFlows++;
                 boolean flowCompleted = processSingleFlow(flow, directory, false);
                 if (!flowCompleted) {
                     watermarkBlocked = true;
@@ -140,6 +147,7 @@ public class OrderFlowNotificationCompensator {
         if (updateWatermark) {
             stableFlowWatermark.set(nextStableWatermark);
         }
+        return scannedFlows;
     }
 
     public boolean compensateCommittedFlow(com.dhu.fix.modules.workorder.vo.OrderFlowView row) {

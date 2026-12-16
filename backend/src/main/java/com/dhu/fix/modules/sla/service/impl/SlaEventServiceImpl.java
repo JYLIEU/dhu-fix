@@ -104,6 +104,9 @@ public class SlaEventServiceImpl implements SlaEventService, SlaAdminService {
         for (SlaEvent event : dueEvents) {
             executeClaimedEvent(event, queryNow);
         }
+        if (!dueEvents.isEmpty()) {
+            log.info("SLA due events processed: tickUtc={}, candidateCount={}", queryNow, dueEvents.size());
+        }
     }
 
     public void executeClaimedEvent(SlaEvent event, Instant now) {
@@ -121,7 +124,7 @@ public class SlaEventServiceImpl implements SlaEventService, SlaAdminService {
             }
             Optional<SlaOrderCandidate> orderOpt = gateway.findByOrderId(event.getOrderId());
             if (orderOpt.isEmpty()) {
-                slaEventMapper.markTerminal(event.getId(), SlaEventStatus.SKIPPED_CONFLICT.name(), safeNow);
+                markTerminalWithLease(event, SlaEventStatus.SKIPPED_CONFLICT.name(), safeNow);
                 return;
             }
             SlaOrderCandidate order = orderOpt.get();
@@ -136,9 +139,16 @@ public class SlaEventServiceImpl implements SlaEventService, SlaAdminService {
             String errMsg = truncateError(ex);
             if (nextRetry < MAX_TRANSIENT_RETRIES) {
                 Instant backoffUntil = safeNow.plus(1L << nextRetry, ChronoUnit.MINUTES);
-                slaEventMapper.markRetryWait(event.getId(), nextRetry, backoffUntil, errMsg, safeNow);
+                if (slaEventMapper.markRetryWait(event.getId(), nextRetry, backoffUntil, errMsg, safeNow, safeNow) != 1) {
+                    log.warn("SLA event lease lost before markRetryWait, eventKey={}, claimedAt={}",
+                            event.getEventKey(), safeNow);
+                }
             } else {
-                slaEventMapper.markFailed(event.getId(), nextRetry, errMsg, safeNow);
+                if (slaEventMapper.markFailed(event.getId(), nextRetry, errMsg, safeNow, safeNow) != 1) {
+                    log.warn("SLA event lease lost before markFailed; skipping failure alert, eventKey={}, claimedAt={}",
+                            event.getEventKey(), safeNow);
+                    return;
+                }
                 try {
                     notifyLogisticsAdmins(campusId, event.getOrderId(),
                             "sla:failed:" + event.getEventKey(),
@@ -299,7 +309,7 @@ public class SlaEventServiceImpl implements SlaEventService, SlaAdminService {
         }
         if (order.version() == event.getPhaseVersion()
                 && (!"ASSIGNED".equals(order.status()) || !matchesDeadline(event, order, now))) {
-            slaEventMapper.markTerminal(event.getId(), SlaEventStatus.SKIPPED_CONFLICT.name(), now);
+            markTerminalWithLease(event, SlaEventStatus.SKIPPED_CONFLICT.name(), now);
             return;
         }
         DispatchResult result = dispatchGateway.reassignExpired(
@@ -321,7 +331,7 @@ public class SlaEventServiceImpl implements SlaEventService, SlaAdminService {
                 notificationService.publish(OrderFlowNotificationCompensator.timeoutAssignment(
                         event.getOrderId(), event.getEventKey(), workerUserId.getAsLong()));
             }
-            slaEventMapper.markTerminal(event.getId(), SlaEventStatus.REASSIGNED.name(), now);
+            markTerminalWithLease(event, SlaEventStatus.REASSIGNED.name(), now);
         } else if ("MAX_RETRY_EXCEEDED".equals(result.outcome())) {
             int delivered;
             try {
@@ -331,23 +341,23 @@ public class SlaEventServiceImpl implements SlaEventService, SlaAdminService {
             } catch (Exception ex) {
                 if (event.getRetryCount() != null && event.getRetryCount() + 1 >= MAX_TRANSIENT_RETRIES) {
                     log.warn("SLA escalation notification incomplete, eventKey={}", event.getEventKey(), ex);
-                    slaEventMapper.markEscalated(event.getId(), "通知投递重试已耗尽，请核对站内消息", now);
+                    markEscalatedWithLease(event, "通知投递重试已耗尽，请核对站内消息", now);
                     return;
                 }
                 throw ex;
             }
             if (delivered == 0) {
-                slaEventMapper.markEscalated(event.getId(), "通知未投递：该校区无有效后勤管理员", now);
+                markEscalatedWithLease(event, "通知未投递：该校区无有效后勤管理员", now);
             } else {
-                slaEventMapper.markTerminal(event.getId(), SlaEventStatus.ESCALATED.name(), now);
+                markTerminalWithLease(event, SlaEventStatus.ESCALATED.name(), now);
             }
         } else if ("CONFLICT".equals(result.outcome()) || "ALREADY_ACCEPTED".equals(result.outcome())) {
-            slaEventMapper.markTerminal(event.getId(), SlaEventStatus.SKIPPED_CONFLICT.name(), now);
+            markTerminalWithLease(event, SlaEventStatus.SKIPPED_CONFLICT.name(), now);
         } else if ("NO_CANDIDATE".equals(result.outcome())) {
             int delivered = notifyLogisticsAdmins(order.campusId(), event.getOrderId(),
                     "sla:no_candidate:" + event.getEventKey(),
                     "工单 #" + event.getOrderId() + " 接单超时且自动重派未匹配到候选人，请人工处理。");
-            slaEventMapper.markTerminal(event.getId(),
+            markTerminalWithLease(event,
                     delivered > 0 ? SlaEventStatus.NOTIFIED.name() : SlaEventStatus.ESCALATED.name(),
                     now);
         } else {
@@ -373,7 +383,7 @@ public class SlaEventServiceImpl implements SlaEventService, SlaAdminService {
         String type = event.getEventType();
         if (!isOrderStillInTargetPhase(event, order, type)
                 || (SlaEventType.REPAIR_TIMEOUT.name().equals(type) && !matchesDeadline(event, order, now))) {
-            slaEventMapper.markTerminal(event.getId(), SlaEventStatus.SKIPPED_CONFLICT.name(), now);
+            markTerminalWithLease(event, SlaEventStatus.SKIPPED_CONFLICT.name(), now);
             return;
         }
         int delivered = 0;
@@ -422,7 +432,21 @@ public class SlaEventServiceImpl implements SlaEventService, SlaAdminService {
         } else {
             throw new IllegalStateException("未知 SLA 事件类型：" + type);
         }
-        slaEventMapper.markTerminal(event.getId(), SlaEventStatus.NOTIFIED.name(), now);
+        markTerminalWithLease(event, SlaEventStatus.NOTIFIED.name(), now);
+    }
+
+    private void markTerminalWithLease(SlaEvent event, String status, Instant claimedAt) {
+        if (slaEventMapper.markTerminal(event.getId(), status, claimedAt, claimedAt) != 1) {
+            log.warn("SLA event lease lost before markTerminal, eventKey={}, targetStatus={}, claimedAt={}",
+                    event.getEventKey(), status, claimedAt);
+        }
+    }
+
+    private void markEscalatedWithLease(SlaEvent event, String lastError, Instant claimedAt) {
+        if (slaEventMapper.markEscalated(event.getId(), lastError, claimedAt, claimedAt) != 1) {
+            log.warn("SLA event lease lost before markEscalated, eventKey={}, claimedAt={}",
+                    event.getEventKey(), claimedAt);
+        }
     }
 
     private boolean matchesDeadline(SlaEvent event, SlaOrderCandidate order, Instant now) {

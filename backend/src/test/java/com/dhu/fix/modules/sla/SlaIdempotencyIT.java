@@ -388,6 +388,55 @@ class SlaIdempotencyIT {
         assertThat(statusOf("803:1:v2:w1:TO_ACCEPT_REMIND")).isEqualTo("RETRY_WAIT");
     }
 
+    @Test
+    void staleExecutorMustNotOverwriteReclaimedEventOrSendDuplicateFailureAlert() {
+        // 1. 事件被执行者 A 在 T0 抢占（updated_at = T0）
+        workOrderStub.saveOrder(candidate(804L, 1L, "ASSIGNED", 1, 3L, "07:30:00Z", "07:45:00Z"));
+        jdbc.update("INSERT INTO sla_event (order_id, repair_round, event_key, phase_version, event_type, status, "
+                + "retry_count, next_retry_at, deadline, detected_at, created_at, updated_at) "
+                + "VALUES (804, 1, '804:1:3:ACCEPT_TIMEOUT', 3, 'ACCEPT_TIMEOUT', 'PENDING', 2, ?, ?, ?, ?, ?)",
+                ts("2026-12-10T07:59:00Z"), ts("2026-12-10T07:45:00Z"),
+                ts("2026-12-10T07:59:00Z"), ts("2026-12-10T07:59:00Z"), ts("2026-12-10T07:59:00Z"));
+        Long eventId = jdbc.queryForObject(
+                "SELECT id FROM sla_event WHERE event_key = '804:1:3:ACCEPT_TIMEOUT'", Long.class);
+        Instant t2 = T0.plus(Duration.ofMinutes(6));
+
+        // 模拟执行者 A 在调用 M2 期间阻塞超过 5 分钟，执行者 B 在 T0+6m 回收了同一 PROCESSING 租约
+        workOrderStub.enqueueDispatchScript(804L, () -> {
+            int reclaimed = slaEventMapper.claimForProcessing(eventId, t2, t2.minus(Duration.ofMinutes(5)));
+            assertThat(reclaimed).isEqualTo(1);
+            throw new BusinessException(503, "stale worker A timed out");
+        });
+
+        slaEventService.processDueEvents(T0);
+
+        // 租约已归属 B（updated_at = T0+6m, status = PROCESSING），过期的 A 不得写回 FAILED 或发送失败告警
+        assertThat(statusOf("804:1:3:ACCEPT_TIMEOUT")).isEqualTo("PROCESSING");
+        assertThat(retryCountOf("804:1:3:ACCEPT_TIMEOUT")).isEqualTo(2);
+        Long failedAlertCount = jdbc.queryForObject(
+                "SELECT COUNT(1) FROM notification WHERE event_key = 'sla:failed:804:1:3:ACCEPT_TIMEOUT'",
+                Long.class);
+        assertThat(failedAlertCount).isZero();
+
+        // 2. 执行者 A 在被回收后即使返回正常分配结果，也不得把 B 持有的 PROCESSING 改写为 REASSIGNED
+        workOrderStub.saveOrder(candidate(805L, 1L, "ASSIGNED", 1, 3L, "07:30:00Z", "07:45:00Z"));
+        jdbc.update("INSERT INTO sla_event (order_id, repair_round, event_key, phase_version, event_type, status, "
+                + "retry_count, next_retry_at, deadline, detected_at, created_at, updated_at) "
+                + "VALUES (805, 1, '805:1:3:ACCEPT_TIMEOUT', 3, 'ACCEPT_TIMEOUT', 'PENDING', 0, ?, ?, ?, ?, ?)",
+                ts("2026-12-10T07:59:00Z"), ts("2026-12-10T07:45:00Z"),
+                ts("2026-12-10T07:59:00Z"), ts("2026-12-10T07:59:00Z"), ts("2026-12-10T07:59:00Z"));
+        Long eventId805 = jdbc.queryForObject(
+                "SELECT id FROM sla_event WHERE event_key = '805:1:3:ACCEPT_TIMEOUT'", Long.class);
+        workOrderStub.enqueueDispatchScript(805L, () -> {
+            assertThat(slaEventMapper.claimForProcessing(eventId805, t2, t2.minus(Duration.ofMinutes(5)))).isEqualTo(1);
+            return new DispatchResult(true, 102L, 4L, "ASSIGNED");
+        });
+
+        slaEventService.processDueEvents(T0);
+
+        assertThat(statusOf("805:1:3:ACCEPT_TIMEOUT")).isEqualTo("PROCESSING");
+    }
+
     private StubOrder candidate(long id, long campusId, String status, int round, long version, String startTime, String deadlineTime) {
         StubOrder o = new StubOrder(id, 2001L, 101L, status, version, round);
         o.campusId = campusId;
