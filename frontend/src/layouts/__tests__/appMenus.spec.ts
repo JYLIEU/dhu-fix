@@ -80,7 +80,7 @@ describe('统一外壳菜单按角色聚合过滤', () => {
   })
 
   it.each([
-    ['REPORTER', '我的工单'],
+    ['REPORTER', '我的报修'],
     ['WORKER', '维修工单'],
     ['LOGISTICS_ADMIN', '工单管理'],
     ['SYS_ADMIN', '工单管理']

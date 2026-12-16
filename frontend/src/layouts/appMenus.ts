@@ -35,7 +35,7 @@ export const appMenus: AppMenuGroup[] = [
   {
     title: '报修与工单（M2）',
     items: [
-      { path: '/m2/orders', title: '我的工单', roles: ['REPORTER'] },
+      { path: '/m2/orders', title: '我的报修', roles: ['REPORTER'] },
       { path: '/m2/orders', title: '维修工单', roles: ['WORKER'] },
       { path: '/m2/orders', title: '工单管理', roles: ['LOGISTICS_ADMIN', 'SYS_ADMIN'] },
       { path: '/m2/orders/create', title: '在线报修', roles: ['REPORTER', 'WORKER', 'LOGISTICS_ADMIN', 'SYS_ADMIN'] },
