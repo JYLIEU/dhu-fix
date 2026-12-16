@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatShanghaiTime as formatTime } from '@/utils/m4Formatters'
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -57,9 +58,6 @@ function openWorkspace(task: MaintenanceTaskView) {
   router.push({ name: 'repair-workspace', params: { orderId: task.orderId } })
 }
 
-function formatTime(value?: string) {
-  return value ? new Date(value).toLocaleString() : '-'
-}
 
 onMounted(load)
 </script>

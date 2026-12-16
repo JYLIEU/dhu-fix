@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { listSlaEvents, type SlaEventItem } from '@/api/sla'
 import {
@@ -9,13 +9,15 @@ import {
   SLA_EVENT_STATUS_OPTIONS,
   SLA_EVENT_TYPE_OPTIONS
 } from '@/utils/m4Formatters'
-import { optionQueryValue, positiveQueryInteger } from '@/utils/m4Navigation'
+import { businessReturnPath, optionQueryValue, positiveQueryInteger } from '@/utils/m4Navigation'
+import { useAuthStore } from '@/stores/auth'
 import CampusScopeSelect from './CampusScopeSelect.vue'
 import LocalSlaAcceptancePanel from './LocalSlaAcceptancePanel.vue'
 import { useSlaEventFilters } from './useSlaEventFilters'
 
 const router = useRouter()
 const route = useRoute()
+const auth = useAuthStore()
 const loading = ref(false)
 const loadError = ref<string | null>(null)
 const localAcceptanceEnabled = ref(false)
@@ -24,15 +26,22 @@ const total = ref(0)
 const records = ref<SlaEventItem[]>([])
 const drawerVisible = ref(false)
 const activeEvent = ref<SlaEventItem | null>(null)
+const selectedEventId = ref(positiveQueryInteger(route.query.selectedEventId))
+const notificationOrigin = computed(() => businessReturnPath(router, route.query.returnTo, auth.currentUser?.roles ?? [],
+  ['notification-center'], 'sla-events'))
 let loadSeq = 0
+let pendingEventKey: string | undefined
 
-const { filters, query, sourceCampusUnavailable, markUnavailableCampus, applyFilters, clearCampusScope } = useSlaEventFilters({
+const routeFilters = () => ({
   orderId: positiveQueryInteger(route.query.orderId),
   keyword: typeof route.query.keyword === 'string' ? route.query.keyword.slice(0, 255) : '',
   campusId: positiveQueryInteger(route.query.campusId),
   eventType: optionQueryValue(route.query.eventType, SLA_EVENT_TYPE_OPTIONS),
   status: optionQueryValue(route.query.status, SLA_EVENT_STATUS_OPTIONS)
-}, positiveQueryInteger(route.query.page) ?? 1)
+})
+const { filters, query, sourceCampusUnavailable, markUnavailableCampus, applyFilters, clearCampusScope } = useSlaEventFilters(
+  routeFilters(), positiveQueryInteger(route.query.page) ?? 1
+)
 
 async function fetchEvents() {
   const seq = ++loadSeq
@@ -53,6 +62,11 @@ async function fetchEvents() {
     total.value = res.total
     schedulingEnabled.value = res.schedulingEnabled ?? null
     localAcceptanceEnabled.value = res.localAcceptanceEnabled === true
+    if (pendingEventKey) {
+      const event = res.records.find((row) => row.eventKey === pendingEventKey)
+      pendingEventKey = undefined
+      if (event) openDetail(event)
+    }
   } catch {
     if (seq !== loadSeq) return
     records.value = []
@@ -89,6 +103,7 @@ function goToPage(page: number) {
 }
 
 function openDetail(row: SlaEventItem) {
+  selectedEventId.value = row.id
   activeEvent.value = row
   drawerVisible.value = true
 }
@@ -98,15 +113,35 @@ function goToOrder(event: SlaEventItem) {
     name: 'sla-events',
     query: {
       ...query,
+      selectedEventId: event.id,
+      returnTo: notificationOrigin.value,
       keyword: query.keyword.trim() || undefined,
       eventType: query.eventType || undefined,
       status: query.status || undefined
     }
   }).fullPath
-  router.push({ name: 'quality-workbench', query: { orderId: event.orderId, repairRound: event.repairRound, returnTo } })
+  router.push({
+    name: 'm2-order-detail', params: { orderId: event.orderId }, query: { repairRound: event.repairRound, returnTo }
+  })
 }
 
-onMounted(fetchEvents)
+function loadFromRoute() {
+  pendingEventKey = notificationOrigin.value && typeof route.query.eventKey === 'string' ? route.query.eventKey : undefined
+  fetchEvents()
+}
+
+watch(() => route.query, () => {
+  if (route.name !== 'sla-events') return
+  drawerVisible.value = false
+  activeEvent.value = null
+  selectedEventId.value = positiveQueryInteger(route.query.selectedEventId)
+  clearCampusScope()
+  const next = routeFilters()
+  Object.assign(filters, next)
+  Object.assign(query, next, { page: positiveQueryInteger(route.query.page) ?? 1 })
+  loadFromRoute()
+})
+onMounted(loadFromRoute)
 </script>
 
 <template>
@@ -114,6 +149,7 @@ onMounted(fetchEvents)
     <template #header>
       <div class="header-row">
         <span>超时预警与处置</span>
+        <el-button v-if="notificationOrigin" link type="primary" @click="router.push(notificationOrigin)">返回消息中心</el-button>
         <el-tag v-if="schedulingEnabled !== null" :type="schedulingEnabled ? 'success' : 'warning'" effect="plain">
           {{ schedulingEnabled ? '自动调度已启用' : '自动调度已关闭' }}
         </el-tag>
@@ -167,7 +203,8 @@ onMounted(fetchEvents)
       :description="query.keyword.trim() || query.orderId || query.campusId || query.eventType || query.status
         ? '暂无符合筛选条件的超时预警记录' : '暂无超时预警记录'"
     />
-    <el-table v-else v-loading="loading" :data="records" stripe>
+    <el-table v-else v-loading="loading" :data="records" row-key="id" highlight-current-row
+      :current-row-key="selectedEventId" stripe>
       <el-table-column label="工单编号" min-width="165">
         <template #default="{ row }">{{ row.orderNo || '编号不可用' }}</template>
       </el-table-column>

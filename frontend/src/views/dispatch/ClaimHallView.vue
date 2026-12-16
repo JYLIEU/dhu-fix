@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { claimOrder, listClaimableOrders, type ClaimableOrder } from '@/api/dispatch'
+import { formatTime } from '@/utils/m2Formatters'
 
 const loading = ref(false)
 const claiming = ref<number | null>(null)
@@ -75,8 +76,8 @@ onMounted(load)
         </el-table-column>
         <el-table-column prop="categoryId" label="类别ID" width="90" />
         <el-table-column prop="locationId" label="位置ID" width="90" />
-        <el-table-column label="截止时间" width="180">
-          <template #default="{ row }">{{ row.deadline ?? '未设置' }}</template>
+        <el-table-column label="截止时间" width="225">
+          <template #default="{ row }">{{ row.deadline ? formatTime(row.deadline) : '未设置' }}</template>
         </el-table-column>
         <el-table-column label="操作" width="110" fixed="right">
           <template #default="{ row }">

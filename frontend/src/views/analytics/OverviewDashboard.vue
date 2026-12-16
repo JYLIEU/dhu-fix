@@ -287,8 +287,8 @@ onBeforeUnmount(() => {
             value-format="YYYY-MM-DD"
             :clearable="false"
             range-separator="至"
-            start-placeholder="开始日期"
-            end-placeholder="结束日期"
+            start-placeholder="开始日期（北京时间）"
+            end-placeholder="结束日期（北京时间）"
           />
           <CampusScopeSelect v-model="filters.campusId" />
           <el-select

@@ -23,7 +23,7 @@ import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * 基于单调递增 flow_id 水位线 + 30 秒安全滞后窗口 + 50 ID 重叠回看 + 定期全窗口复核的 order_flow 通知补扫器。
- * 实时 AFTER_COMMIT 与本补偿器共用统一 event_key = order:{orderId}:v{version}:{action}，确保 0 漏发、0 重复。
+ * 实时投递与补偿复用通知事件键及接收人去重。
  */
 @Component
 public class OrderFlowNotificationCompensator {
@@ -150,32 +150,82 @@ public class OrderFlowNotificationCompensator {
         return processSingleFlow(flow, directoryGatewayProvider.getIfAvailable(), true);
     }
 
+    public boolean deliverTimeoutRequeue(long orderId, long releasedVersion, Long campusId, Long oldWorkerId) {
+        return persistTimeoutRequeue(orderId, releasedVersion, campusId, oldWorkerId,
+                directoryGatewayProvider.getIfAvailable(), true);
+    }
+
+    public static NotificationCommand timeoutAssignment(long orderId, String slaEventKey, long receiverUserId) {
+        return new NotificationCommand("sla:reassigned:" + slaEventKey, receiverUserId, orderId, "SLA_ALERT",
+                "工单 #" + orderId + " 因前序接单超时已自动改派给您。若仍为当前维修任务，请及时接单。");
+    }
+
     private boolean processSingleFlow(OrderFlowView flow, IdentityDirectoryGateway directory, boolean requireReceiver) {
+        if ("REQUEUE_TIMEOUT".equals(flow.action())) {
+            return persistTimeoutRequeue(flow.orderId(), flow.version(), flow.campusId(),
+                    flow.oldWorkerId(), directory, requireReceiver);
+        }
         if (requiresDirectory(flow) && directory == null) {
+            return false;
+        }
+        Set<Long> receivers = resolveReceiversForFlow(flow, directory);
+        if (requireReceiver && receivers.isEmpty()) {
             return false;
         }
         String unifiedKey = "order:" + flow.orderId() + ":v" + flow.version() + ":" + flow.action();
         String message = buildFlowMessage(flow);
+        // M2 writes the timeout release followed by the new assignment in the same transaction.
+        // Only that assignment has the system actor and the dedicated reason below.
+        boolean timeoutAssignment = "ASSIGN".equals(flow.action()) && flow.actorUserId() == null
+                && "超时重派".equals(flow.reason()) && flow.repairRound() > 1 && flow.version() > 2;
+        String slaEventKey = flow.orderId() + ":" + (flow.repairRound() - 1) + ":"
+                + (flow.version() - 2) + ":ACCEPT_TIMEOUT";
         boolean allSucceeded = true;
-        for (Long receiverUserId : resolveReceiversForFlow(flow, directory)) {
-            try {
-                notificationService.persistIdempotently(new NotificationCommand(
-                        unifiedKey, receiverUserId, flow.orderId(), "ORDER_PROGRESS", message
-                ));
-            } catch (Exception ex) {
-                allSucceeded = false;
-                log.warn("Failed to compensate notification for flowId={}, eventKey={}, receiverId={}",
-                        flow.id(), unifiedKey, receiverUserId, ex);
-            }
+        for (Long receiverUserId : receivers) {
+            NotificationCommand command = timeoutAssignment
+                    ? timeoutAssignment(flow.orderId(), slaEventKey, receiverUserId)
+                    : new NotificationCommand(unifiedKey, receiverUserId, flow.orderId(), "ORDER_PROGRESS", message);
+            allSucceeded &= persist(command);
         }
         return allSucceeded;
+    }
+
+    private boolean persistTimeoutRequeue(long orderId, long releasedVersion, Long campusId, Long oldWorkerId,
+                                          IdentityDirectoryGateway directory, boolean requireReceiver) {
+        if (directory == null) {
+            return !requireReceiver && campusId == null && oldWorkerId == null;
+        }
+        Set<Long> receivers = new LinkedHashSet<>();
+        addCampusAdmins(campusId, directory, receivers);
+        OptionalLong releasedUser = oldWorkerId == null ? OptionalLong.empty() : directory.findUserIdByWorkerId(oldWorkerId);
+        releasedUser.ifPresent(receivers::add);
+        boolean allSucceeded = (!requireReceiver || !receivers.isEmpty()) && (oldWorkerId == null || releasedUser.isPresent());
+        String key = "order:" + orderId + ":v" + releasedVersion + ":REQUEUE_TIMEOUT";
+        for (long receiver : receivers) {
+            String message = releasedUser.isPresent() && releasedUser.getAsLong() == receiver
+                    ? "工单 #" + orderId + " 因接单超时已解除您的原维修任务，无需继续处理。请以当前维修任务为准。"
+                    : "工单 #" + orderId + " 因超时已重新回到待派单队列，请及时处理。";
+            allSucceeded &= persist(new NotificationCommand(key, receiver, orderId, "ORDER_PROGRESS", message));
+        }
+        return allSucceeded;
+    }
+
+    private boolean persist(NotificationCommand command) {
+        try {
+            notificationService.persistIdempotently(command);
+            return true;
+        } catch (Exception ex) {
+            log.warn("Failed to persist order-flow notification, eventKey={}, receiverId={}",
+                    command.eventKey(), command.receiverId(), ex);
+            return false;
+        }
     }
 
     private boolean requiresDirectory(OrderFlowView flow) {
         return switch (flow.action()) {
             case "ACCEPT_RESULT", "REQUEST_REWORK", "ASSIGN", "CLAIM", "TRANSFER" ->
                     notificationWorkerId(flow) != null;
-            case "DECLINE", "REQUEUE_REWORK", "REQUEUE_TIMEOUT" -> flow.campusId() != null;
+            case "DECLINE", "REQUEUE_REWORK" -> flow.campusId() != null;
             default -> false;
         };
     }
@@ -195,18 +245,7 @@ public class OrderFlowNotificationCompensator {
                     receivers.add(flow.reporterId());
                 }
             }
-            case "DECLINE", "REQUEUE_REWORK", "REQUEUE_TIMEOUT" -> {
-                if (flow.campusId() != null && directory != null) {
-                    List<Long> admins = directory.listAdminUserIdsByCampus(flow.campusId());
-                    if (admins != null) {
-                        for (Long adminId : admins) {
-                            if (adminId != null) {
-                                receivers.add(adminId);
-                            }
-                        }
-                    }
-                }
-            }
+            case "DECLINE", "REQUEUE_REWORK" -> addCampusAdmins(flow.campusId(), directory, receivers);
             default -> {
                 if (flow.reporterId() != null) {
                     receivers.add(flow.reporterId());
@@ -214,6 +253,16 @@ public class OrderFlowNotificationCompensator {
             }
         }
         return receivers;
+    }
+
+    private void addCampusAdmins(Long campusId, IdentityDirectoryGateway directory, Set<Long> receivers) {
+        if (campusId == null || campusId <= 0 || directory == null) {
+            return;
+        }
+        List<Long> admins = directory.listAdminUserIdsByCampus(campusId);
+        if (admins != null) {
+            admins.stream().filter(id -> id != null && id > 0).forEach(receivers::add);
+        }
     }
 
     private Long notificationWorkerId(OrderFlowView flow) {
@@ -234,11 +283,10 @@ public class OrderFlowNotificationCompensator {
                     + (flow.reason() == null ? "请查看工单详情" : flow.reason());
             case "REQUEST_INFO" -> "工单 #" + flow.orderId() + " 需要补充报修资料，说明："
                     + (flow.reason() == null ? "请查看工单详情" : flow.reason());
-            case "ASSIGN", "CLAIM" -> "工单 #" + flow.orderId() + " 已分派维修人员处理，请及时关注。";
+            case "ASSIGN", "CLAIM" -> "工单 #" + flow.orderId() + " 曾分派给您，是否需要接单请以当前维修任务为准。";
             case "TRANSFER" -> "工单 #" + flow.orderId() + " 已转派，您无需继续处理。";
             case "DECLINE" -> "工单 #" + flow.orderId() + " 已被维修人员退回，请及时重新派单。";
             case "REQUEUE_REWORK" -> "工单 #" + flow.orderId() + " 已进入返修重新派单流程，请及时协调分配。";
-            case "REQUEUE_TIMEOUT" -> "工单 #" + flow.orderId() + " 因超时已重新回到待派单队列，请及时处理。";
             default -> "工单 #" + flow.orderId() + " 处理进度已更新，请查看工单详情。";
         };
     }

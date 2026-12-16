@@ -1,5 +1,7 @@
 package com.dhu.fix.modules.sla.service.impl;
 
+import com.dhu.fix.modules.notification.task.OrderFlowNotificationCompensator;
+
 import com.dhu.fix.common.contract.Actor;
 import com.dhu.fix.common.contract.RoleCodes;
 import com.dhu.fix.common.contract.RoleGuard;
@@ -56,19 +58,22 @@ public class SlaEventServiceImpl implements SlaEventService, SlaAdminService {
     private final ObjectProvider<SlaDispatchGateway> dispatchGatewayProvider;
     private final ObjectProvider<IdentityDirectoryGateway> directoryGatewayProvider;
     private final NotificationService notificationService;
+    private final OrderFlowNotificationCompensator flowNotifications;
 
     public SlaEventServiceImpl(SlaEventMapper slaEventMapper,
                                SlaRuleServiceImpl slaRuleService,
                                ObjectProvider<SlaOrderQueryGateway> orderQueryGatewayProvider,
                                ObjectProvider<SlaDispatchGateway> dispatchGatewayProvider,
                                ObjectProvider<IdentityDirectoryGateway> directoryGatewayProvider,
-                               NotificationService notificationService) {
+                               NotificationService notificationService,
+                               OrderFlowNotificationCompensator flowNotifications) {
         this.slaEventMapper = slaEventMapper;
         this.slaRuleService = slaRuleService;
         this.orderQueryGatewayProvider = orderQueryGatewayProvider;
         this.dispatchGatewayProvider = dispatchGatewayProvider;
         this.directoryGatewayProvider = directoryGatewayProvider;
         this.notificationService = notificationService;
+        this.flowNotifications = flowNotifications;
     }
 
     @Override
@@ -300,6 +305,10 @@ public class SlaEventServiceImpl implements SlaEventService, SlaAdminService {
         DispatchResult result = dispatchGateway.reassignExpired(
                 event.getOrderId(), event.getPhaseVersion(), event.getEventKey(), SYSTEM_ACTOR);
 
+        if (order.version() == event.getPhaseVersion()
+                && (result.assigned() || "NO_CANDIDATE".equals(result.outcome()))) {
+            deliverRequeueNotifications(event, order);
+        }
         if (result.assigned()) {
             // 重试复用原调度命令。若接单等动作已推进工单，无需再催原接收人接单。
             if (result.orderVersion() == null || order.version() <= result.orderVersion()) {
@@ -309,13 +318,8 @@ public class SlaEventServiceImpl implements SlaEventService, SlaAdminService {
                 if (workerUserId.isEmpty()) {
                     throw new BusinessException(503, "未解析到有效的超时重派接收人");
                 }
-                notificationService.publish(new NotificationCommand(
-                        "sla:reassigned:" + event.getEventKey(),
-                        workerUserId.getAsLong(),
-                        event.getOrderId(),
-                        "SLA_ALERT",
-                        "工单 #" + event.getOrderId() + " 因前序接单超时已自动改派给您，请及时接单。"
-                ));
+                notificationService.publish(OrderFlowNotificationCompensator.timeoutAssignment(
+                        event.getOrderId(), event.getEventKey(), workerUserId.getAsLong()));
             }
             slaEventMapper.markTerminal(event.getId(), SlaEventStatus.REASSIGNED.name(), now);
         } else if ("MAX_RETRY_EXCEEDED".equals(result.outcome())) {
@@ -348,6 +352,20 @@ public class SlaEventServiceImpl implements SlaEventService, SlaAdminService {
                     now);
         } else {
             throw new IllegalStateException("未知超时重派结果：" + result.outcome());
+        }
+    }
+
+    private void deliverRequeueNotifications(SlaEvent event, SlaOrderCandidate order) {
+        // M2 validated this version and wrote the release at the following version.
+        // For a replay after the version advanced, compensation uses the committed old_worker_id.
+        try {
+            if (!flowNotifications.deliverTimeoutRequeue(
+                    event.getOrderId(), event.getPhaseVersion() + 1, order.campusId(), order.workerId())) {
+                log.warn("SLA requeue notifications incomplete; order-flow compensation can retry, eventKey={}",
+                        event.getEventKey());
+            }
+        } catch (Exception ex) {
+            log.warn("SLA requeue notifications deferred to order-flow compensation, eventKey={}", event.getEventKey(), ex);
         }
     }
 

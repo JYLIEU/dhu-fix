@@ -19,6 +19,7 @@ import {
 } from '@/api/inventory'
 import { useAuthStore } from '@/stores/auth'
 import { safeRedirect } from '@/router/authGuard'
+import { formatShanghaiTime as formatTime } from '@/utils/m4Formatters'
 
 const route = useRoute()
 const router = useRouter()
@@ -140,9 +141,6 @@ async function submitMaterialRequest() {
   await loadRequests()
 }
 
-function formatTime(value?: string) {
-  return value ? new Date(value).toLocaleString() : '-'
-}
 
 function statusText(status: string) {
   const map: Record<string, string> = {

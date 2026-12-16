@@ -38,6 +38,7 @@ import com.dhu.fix.modules.notification.service.UrgeService;
 import com.dhu.fix.modules.notification.service.impl.NotificationPersistenceWriter;
 import com.dhu.fix.modules.notification.service.impl.NotificationServiceImpl;
 import com.dhu.fix.modules.notification.spi.IdentityDirectoryGateway;
+import com.dhu.fix.modules.notification.vo.NotificationBatchReadVO;
 import com.dhu.fix.modules.notification.vo.NotificationVO;
 import com.dhu.fix.modules.sla.contracts.SlaDeadline;
 import com.dhu.fix.modules.sla.contracts.SlaRuleService;
@@ -307,6 +308,63 @@ class M4ContractsAndWebMvcTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(200))
                 .andExpect(jsonPath("$.data.read").value(true));
+
+        when(notificationQueryService.markBatchRead(eq(List.of(10L, 11L)), any()))
+                .thenReturn(new NotificationBatchReadVO(2, 1L));
+        when(notificationQueryService.markAllRead(any()))
+                .thenReturn(new NotificationBatchReadVO(1, 0L));
+
+        mockMvc.perform(patch("/api/notifications/read-batch")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"ids\":[]}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(400));
+
+        mockMvc.perform(patch("/api/notifications/read-batch")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"ids\":[10,11]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.updatedCount").value(2))
+                .andExpect(jsonPath("$.data.unreadCount").value(1));
+
+        mockMvc.perform(patch("/api/notifications/read-all"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.updatedCount").value(1))
+                .andExpect(jsonPath("$.data.unreadCount").value(0));
+    }
+
+    @Test
+    void notificationCreatedAtSerializesAsUtcIsoAcrossJvmTimeZones() throws Exception {
+        Instant releaseUtc = Instant.parse("2026-12-16T09:26:56Z");
+        Instant reassignUtc = Instant.parse("2026-12-16T07:11:31Z");
+        when(notificationQueryService.listMyNotifications(any(), any())).thenReturn(PageResult.of(List.of(
+                new NotificationVO(1L, 4L, 34L, "order:34:v3:REQUEUE_TIMEOUT", "ORDER_PROGRESS",
+                        "原任务解除", false, null, releaseUtc, false, null, false),
+                new NotificationVO(2L, 4L, 34L, "sla:reassigned:34:2:4:ACCEPT_TIMEOUT", "SLA_ALERT",
+                        "自动改派", false, null, reassignUtc, true, "ASSIGNED", true)
+        ), 2L, 1, 20));
+
+        java.util.TimeZone originalTz = java.util.TimeZone.getDefault();
+        try {
+            for (String tzId : List.of("America/Los_Angeles", "UTC", "Asia/Shanghai")) {
+                java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone(tzId));
+                ObjectMapper mapper = new ObjectMapper().findAndRegisterModules()
+                        .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+                mapper.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+                MockMvc tzMvc = MockMvcBuilders.standaloneSetup(
+                                new NotificationController(actorAccessor, notificationQueryService, urgeService))
+                        .setMessageConverters(new MappingJackson2HttpMessageConverter(mapper))
+                        .build();
+                tzMvc.perform(get("/api/notifications"))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.data.records[0].createdAt").value("2026-12-16T09:26:56Z"))
+                        .andExpect(jsonPath("$.data.records[1].createdAt").value("2026-12-16T07:11:31Z"));
+            }
+        } finally {
+            java.util.TimeZone.setDefault(originalTz);
+        }
     }
 
     @Test

@@ -154,33 +154,12 @@ describe('M4 质量工作台、时间线与 SLA 权限视图', () => {
     expect(template).toContain('由我提交')
   })
 
-  it('从 M2 详情的全局入口携带同一工单、现行来源与既有回链', async () => {
+  it('顶栏统一移除验收与评价快捷入口且保留消息提醒', async () => {
     const path = '/m2/orders/33?repairRound=2&returnTo=%2Fm2%2Forders%3Fpage%3D2'
     const html = await renderComponent(M4BusinessNavigation, { roles: ['SYS_ADMIN'], path })
-    expect(html).toContain('orderId=33')
-    expect(html).toContain('source=m2-order-detail')
-    expect(html).toContain('repairRound=2')
-    const href = /href="([^"]*quality\/workbench[^"]*)"/.exec(html)?.[1]
-    expect(new URL(href?.replaceAll('&amp;', '&') ?? '', 'http://localhost').searchParams.get('returnTo')).toBe(path)
-  })
-
-  it('M2 详情的全局入口复用当前工单的质量工作台快照', async () => {
-    const original = '/m2/orders/33?returnTo=%2Fm2%2Forders%3Fpage%3D2'
-    const origin = '/quality/workbench?' + new URLSearchParams({
-      orderId: '33', page: '3', size: '10', status: 'COMPLETED', keyword: '测试',
-      source: 'm2-order-detail', returnTo: original
-    })
-    const html = await renderComponent(M4BusinessNavigation, {
-      roles: ['SYS_ADMIN'],
-      path: '/m2/orders/33?returnTo=' + encodeURIComponent(origin)
-    })
-    const href = /href="([^"]*quality\/workbench[^"]*)"/.exec(html)?.[1]
-    const target = new URL(href?.replaceAll('&amp;', '&') ?? '', 'http://localhost')
-    expect(target.searchParams.get('page')).toBe('3')
-    expect(target.searchParams.get('size')).toBe('10')
-    expect(target.searchParams.get('status')).toBe('COMPLETED')
-    expect(target.searchParams.get('keyword')).toBe('测试')
-    expect(target.searchParams.get('returnTo')).toBe(original)
+    expect(html).toContain('消息提醒')
+    expect(html).not.toContain('验收与评价')
+    expect(html).not.toContain('/quality/workbench')
   })
 
   it('QualityActionPanel 隐藏内部版本号且未加载完评价时不开放评价按钮', async () => {

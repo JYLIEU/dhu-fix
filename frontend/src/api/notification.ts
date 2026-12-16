@@ -11,6 +11,14 @@ export interface NotificationItem {
   read: boolean
   readAt: string | null
   createdAt: string
+  orderAccessible?: boolean | null
+  orderStatus?: string | null
+  workerTaskAccessible?: boolean | null
+}
+
+export interface NotificationBatchReadResult {
+  updatedCount: number
+  unreadCount: number
 }
 
 export interface PageResult<T> {
@@ -36,8 +44,8 @@ export async function checkNotificationOrderAccess(orderId: number): Promise<voi
     method: 'GET',
     errorMessageByStatus: {
       ...M4_ERROR_MESSAGES,
-      403: '当前工单已无法访问，可查看原返修通知',
-      404: '当前工单已无法访问，可查看原返修通知'
+      403: '当前工单已无法访问，可查看历史通知',
+      404: '当前工单已无法访问，可查看历史通知'
     }
   })
 }
@@ -57,7 +65,10 @@ export async function listNotifications(
           content: '工单 #1024 因前序接单超时已自动改派给您，请及时接单。',
           read: false,
           readAt: null,
-          createdAt: '2026-12-10T08:00:00Z'
+          createdAt: '2026-12-10T08:00:00Z',
+          orderAccessible: true,
+          orderStatus: 'ASSIGNED',
+          workerTaskAccessible: true
         },
         {
           id: 2,
@@ -68,7 +79,10 @@ export async function listNotifications(
           content: '工单 #1019 第 1 轮维修已验收通过。',
           read: true,
           readAt: '2026-12-10T07:10:00Z',
-          createdAt: '2026-12-10T06:00:00Z'
+          createdAt: '2026-12-10T06:00:00Z',
+          orderAccessible: true,
+          orderStatus: 'COMPLETED',
+          workerTaskAccessible: false
         }
       ],
       total: 2,
@@ -113,6 +127,33 @@ export async function markNotificationRead(id: number): Promise<NotificationItem
     url: `/notifications/${id}/read`,
     method: 'PATCH',
     errorMessageByStatus: { ...M4_ERROR_MESSAGES, 404: '找不到该消息，请刷新消息列表' }
+  })
+}
+
+export async function markNotificationsBatchRead(ids: number[]): Promise<NotificationBatchReadResult> {
+  if (USE_MOCK) {
+    return { updatedCount: ids.length, unreadCount: 0 }
+  }
+  return request<NotificationBatchReadResult>({
+    url: '/notifications/read-batch',
+    method: 'PATCH',
+    data: { ids },
+    errorMessageByStatus: {
+      ...M4_ERROR_MESSAGES,
+      400: '请选择有效的未读消息后再操作',
+      404: '部分消息不存在或无权操作，请刷新消息列表'
+    }
+  })
+}
+
+export async function markAllNotificationsRead(): Promise<NotificationBatchReadResult> {
+  if (USE_MOCK) {
+    return { updatedCount: 1, unreadCount: 0 }
+  }
+  return request<NotificationBatchReadResult>({
+    url: '/notifications/read-all',
+    method: 'PATCH',
+    errorMessageByStatus: M4_ERROR_MESSAGES
   })
 }
 

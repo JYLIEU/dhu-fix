@@ -133,7 +133,11 @@ class SlaRealSchedulingIT {
 
         assertThat(jdbc.queryForObject("SELECT COUNT(1) FROM sla_event WHERE order_id = 901", Long.class)).isEqualTo(1L);
         assertThat(jdbc.queryForObject("SELECT COUNT(1) FROM sla_event WHERE order_id = 902", Long.class)).isEqualTo(1L);
-        assertThat(jdbc.queryForObject("SELECT COUNT(1) FROM notification WHERE order_id = 901", Long.class)).isEqualTo(1L);
+        assertThat(jdbc.queryForObject("SELECT COUNT(1) FROM notification WHERE order_id = 901", Long.class)).isEqualTo(2L);
+        assertThat(jdbc.queryForList("SELECT receiver_id FROM notification WHERE order_id = 901 "
+                + "AND event_key = 'order:901:v3:REQUEUE_TIMEOUT'", Long.class)).containsExactly(201L);
+        assertThat(jdbc.queryForList("SELECT receiver_id FROM notification WHERE order_id = 901 "
+                + "AND event_key = 'sla:reassigned:901:1:2:ACCEPT_TIMEOUT'", Long.class)).containsExactly(202L);
         assertThat(jdbc.queryForObject("SELECT COUNT(1) FROM notification WHERE order_id = 902", Long.class)).isEqualTo(1L);
         assertThat(jdbc.queryForObject("SELECT worker_id FROM repair_order WHERE id = 901", Long.class)).isEqualTo(1002L);
 

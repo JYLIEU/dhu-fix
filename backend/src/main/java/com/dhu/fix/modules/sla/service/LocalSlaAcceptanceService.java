@@ -11,6 +11,7 @@ import com.dhu.fix.modules.sla.service.impl.SlaEventServiceImpl;
 import com.dhu.fix.modules.sla.spi.SlaOrderCandidate;
 import com.dhu.fix.modules.sla.vo.SlaEventVO;
 import com.dhu.fix.modules.workorder.contracts.WorkOrderQueryService;
+import com.dhu.fix.modules.workorder.vo.OrderFlowView;
 import com.dhu.fix.modules.workorder.vo.OrderView;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.core.env.Environment;
@@ -29,6 +30,8 @@ public class LocalSlaAcceptanceService {
     private static final Map<Long, String> ALLOWED_ORDERS = Map.of(
             34L, "M4-TEST-TIMEOUT", 35L, "M4-TEST-REPAIR-TIMEOUT");
     private static final int FLOW_PAGE_SIZE = 100;
+    // M2-C caps consecutive timeout reassignments at two.
+    private static final int MAX_TIMEOUT_REASSIGNS = 2;
 
     private final Environment environment;
     private final ObjectProvider<WorkOrderQueryService> orders;
@@ -56,7 +59,8 @@ public class LocalSlaAcceptanceService {
     }
 
     public Preview preview(long orderId, String orderNo, Actor actor) {
-        return preview(checkedOrder(orderId, orderNo, actor), clock.instant());
+        OrderView order = checkedOrder(orderId, orderNo, actor);
+        return preview(order, clock.instant(), consecutiveTimeoutReassigns(order, actor));
     }
 
     @OperationLog(action = "SLA_LOCAL_EXECUTE", targetType = "REPAIR_ORDER", targetIdSpel = "#orderId")
@@ -69,7 +73,7 @@ public class LocalSlaAcceptanceService {
                 || !Objects.equals(order.getDeadline(), confirmation.deadline())) {
             throw new BusinessException(409, "工单阶段或截止时间已变化，请重新预览");
         }
-        Preview preview = preview(order, now);
+        Preview preview = preview(order, now, null);
         if (!preview.eligible()) {
             throw new BusinessException(409, "当前工单不符合超时处置条件，请重新预览");
         }
@@ -122,19 +126,45 @@ public class LocalSlaAcceptanceService {
         return order;
     }
 
-    private Preview preview(OrderView order, Instant now) {
+    private int consecutiveTimeoutReassigns(OrderView order, Actor actor) {
+        WorkOrderQueryService query = orders.getIfAvailable();
+        int consecutive = 0;
+        for (int page = 1; ; page++) {
+            var flows = query.listFlows(order.getId(), page, FLOW_PAGE_SIZE, actor);
+            for (OrderFlowView flow : flows.records()) {
+                if (flow.getVersion() == null || flow.getVersion() > order.getVersion()) {
+                    continue;
+                }
+                switch (flow.getAction()) {
+                    case "ACCEPT", "REQUEST_REWORK" -> consecutive = 0;
+                    case "REQUEUE_TIMEOUT" -> consecutive++;
+                    default -> { }
+                }
+            }
+            if ((long) page * FLOW_PAGE_SIZE >= flows.total()) {
+                return consecutive;
+            }
+        }
+    }
+
+    private Preview preview(OrderView order, Instant now, Integer consecutiveTimeoutReassigns) {
         SlaEventType type = switch (order.getStatus()) {
             case "ASSIGNED" -> SlaEventType.ACCEPT_TIMEOUT;
             case "PROCESSING" -> SlaEventType.REPAIR_TIMEOUT;
             default -> null;
         };
         boolean eligible = type != null && order.getDeadline() != null && !order.getDeadline().isAfter(now);
-        String action = !eligible ? "当前阶段不支持处置或截止时间未到"
+        SlaEventVO event = type == null ? null : events.deadlineEvent(candidate(order), type);
+        String action = type == null ? "当前工单阶段不支持超时处置"
+                : order.getDeadline() == null ? "当前阶段没有截止时间"
+                : !eligible ? "尚未超时，截止后可预览并执行"
                 : type == SlaEventType.REPAIR_TIMEOUT ? "发送维修超时提醒，继续维修"
-                : "按正式派单结果重派、转人工处理或升级告警";
+                : consecutiveTimeoutReassigns != null && consecutiveTimeoutReassigns >= MAX_TIMEOUT_REASSIGNS
+                        ? "已达连续改派上限，升级给校区后勤管理员"
+                        : "尝试自动改派，候选人不足时转待派单并通知校区后勤管理员";
         return new Preview(order.getId(), order.getOrderNo(), order.getStatus(), order.getWorkerId(),
                 order.getRepairRound(), order.getVersion(), order.getDeadline(), eligible, type, action,
-                type == null ? null : events.deadlineEvent(candidate(order), type));
+                event, consecutiveTimeoutReassigns);
     }
 
     private SlaOrderCandidate candidate(OrderView order) {
@@ -146,7 +176,8 @@ public class LocalSlaAcceptanceService {
     public record Confirmation(String orderNo, long version, int repairRound, String status, Instant deadline) {}
 
     public record Preview(long orderId, String orderNo, String status, Long workerId, int repairRound, long version,
-                          Instant deadline, boolean eligible, SlaEventType eventType, String action, SlaEventVO event) {}
+                          Instant deadline, boolean eligible, SlaEventType eventType, String action, SlaEventVO event,
+                          Integer consecutiveTimeoutReassigns) {}
 
     public record Compensation(int checkedFlows, List<Long> failedFlowIds) {}
 }

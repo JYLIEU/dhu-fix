@@ -38,12 +38,20 @@ describe('m4Formatters', () => {
   })
 
   it('converts UTC ISO string to Asia/Shanghai time and computes Shanghai date ranges', () => {
-    expect(formatShanghaiTime('2026-12-10T00:30:00Z')).toBe('2026-12-10 08:30:00')
+    expect(formatShanghaiTime('2026-12-10T00:30:00Z')).toBe('2026-12-10 08:30:00（北京时间）')
+    expect(formatShanghaiTime('2026-12-09T16:00:00.123Z')).toBe('2026-12-10 00:00:00（北京时间）')
+    expect(formatShanghaiTime('2026-12-16T09:26:56Z')).toBe('2026-12-16 17:26:56（北京时间）')
+    expect(formatShanghaiTime('2026-12-16T07:11:31Z')).toBe('2026-12-16 15:11:31（北京时间）')
+    expect(formatShanghaiTime('2026-12-15T16:00:00Z')).toBe('2026-12-16 00:00:00（北京时间）')
+    expect(formatShanghaiTime('2026-12-15T23:30:00+00:00')).toBe('2026-12-16 07:30:00（北京时间）')
+    expect(formatShanghaiTime('2026-12-09T16:00:00')).toBe('--')
     expect(formatShanghaiTime(null)).toBe('--')
     // 18:30 UTC is already the next day (02:30+08:00) in Asia/Shanghai
     const boundary = new Date('2026-12-01T18:30:00Z')
     expect(formatShanghaiDate(boundary)).toBe('2026-12-02')
     expect(getDefaultShanghaiDateRange(30, boundary)).toEqual(['2026-11-03', '2026-12-02'])
+    expect(shanghaiPickerTimeToUtc('2026-12-16T00:00:00')).toBe('2026-12-15T16:00:00.000Z')
+    expect(shanghaiPickerTimeToUtc('2026-12-16T07:59:59')).toBe('2026-12-15T23:59:59.000Z')
   })
 
   it('handles zero-denominator null values gracefully', () => {
