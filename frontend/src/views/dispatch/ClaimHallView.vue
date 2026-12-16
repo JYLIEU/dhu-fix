@@ -2,6 +2,9 @@
 import { onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { claimOrder, listClaimableOrders, type ClaimableOrder } from '@/api/dispatch'
+import { useDictionaryNames } from '@/composables/useDictionaryNames'
+
+const { categoryName, locationName } = useDictionaryNames()
 
 const loading = ref(false)
 const claiming = ref<number | null>(null)
@@ -73,8 +76,12 @@ onMounted(load)
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="categoryId" label="类别ID" width="90" />
-        <el-table-column prop="locationId" label="位置ID" width="90" />
+        <el-table-column label="故障类别" width="120">
+          <template #default="{ row }">{{ categoryName(row.categoryId) }}</template>
+        </el-table-column>
+        <el-table-column label="位置" min-width="120">
+          <template #default="{ row }">{{ locationName(row.locationId) }}</template>
+        </el-table-column>
         <el-table-column label="截止时间" width="180">
           <template #default="{ row }">{{ row.deadline ?? '未设置' }}</template>
         </el-table-column>

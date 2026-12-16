@@ -18,12 +18,14 @@ import { listDispatchRecords, redispatchAfterRework, transferOrder, type Dispatc
 import QualityActionPanel from '@/views/quality/QualityActionPanel.vue'
 import { useAuthStore } from '@/stores/auth'
 import { businessReturnPath, m2DetailReturnPath, positiveQueryInteger } from '@/utils/m4Navigation'
+import { useDictionaryNames } from '@/composables/useDictionaryNames'
 import { flowActionText, formatTime, priorityText, statusTag, statusText } from '@/utils/m2Formatters'
 
 const route = useRoute()
 const router = useRouter()
 const entryQuery = computed(() => ({ ...route.query }))
 const authStore = useAuthStore()
+const { categoryName, locationName, campusName } = useDictionaryNames()
 const orderId = computed(() => positiveQueryInteger(route.params.orderId) ?? 0)
 const detailError = ref('')
 let detailSequence = 0
@@ -328,9 +330,9 @@ watch(orderId, () => {
         <el-descriptions-item label="报修人ID">{{ order.reporterId }}</el-descriptions-item>
         <el-descriptions-item label="维修人员ID">{{ order.workerId ?? '-' }}</el-descriptions-item>
         <el-descriptions-item label="维修轮次">第 {{ order.repairRound }} 轮</el-descriptions-item>
-        <el-descriptions-item label="故障类别ID">{{ order.categoryId }}</el-descriptions-item>
-        <el-descriptions-item label="位置ID">{{ order.locationId }}</el-descriptions-item>
-        <el-descriptions-item label="校区ID">{{ order.campusId ?? '-' }}</el-descriptions-item>
+        <el-descriptions-item label="故障类别">{{ categoryName(order.categoryId) }}</el-descriptions-item>
+        <el-descriptions-item label="位置">{{ locationName(order.locationId) }}</el-descriptions-item>
+        <el-descriptions-item label="校区">{{ order.campusId == null ? '-' : campusName(order.campusId) }}</el-descriptions-item>
         <el-descriptions-item label="创建时间">{{ formatTime(order.createdAt) }}</el-descriptions-item>
         <el-descriptions-item label="阶段开始">{{ formatTime(order.phaseStartedAt) }}</el-descriptions-item>
         <el-descriptions-item label="SLA 截止">{{ formatTime(order.deadline) }}</el-descriptions-item>
