@@ -13,8 +13,8 @@ export interface AppMenuItem {
   path: string
   title: string
   /** 可见角色；不填表示所有已登录用户可见。 */
-  children?: AppMenuItem[]
   roles?: string[]
+  tabs?: { path: string; title: string }[]
 }
 
 export interface AppMenuGroup {
@@ -55,11 +55,14 @@ export const appMenus: AppMenuGroup[] = [
   {
     title: '账号与系统（M1）',
     items: [
-      { path: '/admin/system/directory', title: '字典与人员目录', roles: ['SYS_ADMIN'] },
-      { path: '/admin/system/users', title: '账号管理', roles: ['SYS_ADMIN'] },
-      { path: '/m1', title: '基础服务' },
-      { path: '/account/profile', title: '个人信息' },
-      { path: '/account/security', title: '账号安全' }
+      { path: '/account/profile', title: '个人账户', tabs: [
+        { path: '/account/profile', title: '个人信息' },
+        { path: '/account/security', title: '账号安全' }
+      ] },
+      { path: '/admin/system/users', title: '系统管理', roles: ['SYS_ADMIN'], tabs: [
+        { path: '/admin/system/users', title: '账号管理' },
+        { path: '/admin/system/directory', title: '字典与人员目录' }
+      ] }
     ]
   }
 ]
@@ -81,4 +84,8 @@ export function filterMenus(roles: string[]): AppMenuGroup[] {
         .map(item => item.path === '/m1' ? { ...item, children } : item) }
     })
     .filter((group) => group.items.length > 0)
+}
+
+export function activeM1Section(menus: AppMenuGroup[], path: string) {
+  return menus.flatMap(group => group.items).find(item => item.tabs?.some(tab => tab.path === path))
 }

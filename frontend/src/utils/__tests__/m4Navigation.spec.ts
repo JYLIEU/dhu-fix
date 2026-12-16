@@ -5,10 +5,23 @@ import type { NotificationItem } from '@/api/notification'
 import { installAuthGuard } from '@/router/authGuard'
 import m4Routes from '@/router/modules/m4-quality'
 import { useAuthStore } from '@/stores/auth'
-import { businessReturnPath, m2DetailReturnPath, notificationOrderLocation, positiveQueryInteger, qualityOrderDetailLocation, qualityReturnPath, resolveNotificationOrder } from '../m4Navigation'
+import {
+  businessReturnPath,
+  extractNotificationRepairRound,
+  isHistoricalReleaseNotification,
+  m2DetailReturnPath,
+  notificationBusinessAction,
+  notificationOrderDetailLocation,
+  positiveQueryInteger,
+  qualityOrderDetailLocation,
+  qualityReturnPath,
+  resolveNotificationAccess
+} from '../m4Navigation'
 
 const { checkNotificationOrderAccess } = vi.hoisted(() => ({ checkNotificationOrderAccess: vi.fn() }))
 vi.mock('@/api/notification', () => ({ checkNotificationOrderAccess }))
+const { getMyTask } = vi.hoisted(() => ({ getMyTask: vi.fn() }))
+vi.mock('@/api/maintenance', () => ({ getMyTask }))
 
 vi.mock('element-plus', async (importOriginal) => ({
   ...await importOriginal<typeof import('element-plus')>(),
@@ -97,19 +110,81 @@ describe('M4 业务关联导航', () => {
     expect(businessReturnPath(router, '//external.example/notifications', ['SYS_ADMIN'], sources)).toBeUndefined()
   })
 
-  it('消息只在事件键明确指向同一张工单时传入维修轮次', () => {
+  it('所有角色查看相关工单均统一进入 M2 工单详情且只在事件键明确匹配时携带轮次', () => {
     const base: NotificationItem = {
       id: 10, receiverId: 2, orderId: 15, eventKey: 'sla:reassigned:15:3:7:ACCEPT_TIMEOUT',
       type: 'SLA_ALERT', content: '', read: true, readAt: null, createdAt: ''
     }
-    expect(notificationOrderLocation(base, '/notifications?unreadOnly=1')).toEqual({
-      name: 'quality-workbench',
-      query: { orderId: 15, repairRound: 3, returnTo: '/notifications?unreadOnly=1' }
-    })
-    expect(notificationOrderLocation({ ...base, orderId: 13 }, '/notifications').query?.repairRound).toBeUndefined()
-    expect(notificationOrderLocation({ ...base, orderId: null }, '/notifications')).toEqual({ name: 'notification-center' })
+    for (const role of [['REPORTER'], ['WORKER'], ['LOGISTICS_ADMIN'], ['SYS_ADMIN']]) {
+      expect(role.length).toBeGreaterThan(0)
+      expect(notificationOrderDetailLocation(base, '/notifications?unreadOnly=1')).toEqual({
+        name: 'm2-order-detail',
+        params: { orderId: 15 },
+        query: { repairRound: 3, returnTo: '/notifications?unreadOnly=1' }
+      })
+    }
+    expect(extractNotificationRepairRound({ ...base, orderId: 13 })).toBeUndefined()
+    expect(notificationOrderDetailLocation({ ...base, orderId: null }, '/notifications')).toEqual({ name: 'notification-center' })
     expect(positiveQueryInteger(['15'])).toBeUndefined()
     expect(positiveQueryInteger('9007199254740992')).toBeUndefined()
+  })
+
+  it('区分查看相关工单与角色专属前往业务处理入口，并严格隔离历史与失权通知', async () => {
+    const returnTo = '/notifications?type=SLA_ALERT&page=2&selectedId=11'
+    const repairTimeout: NotificationItem = {
+      id: 11, receiverId: 5, orderId: 35, eventKey: 'sla:remind:35:1:3:REPAIR_TIMEOUT',
+      type: 'SLA_ALERT', content: '工单 #35 已超过维修截止时间', read: true, readAt: null, createdAt: '2026-12-15T01:00:00Z'
+    }
+    getMyTask.mockResolvedValueOnce({ orderId: 35 })
+    checkNotificationOrderAccess.mockResolvedValueOnce(undefined)
+    await expect(resolveNotificationAccess(repairTimeout, returnTo, ['WORKER'])).resolves.toEqual({
+      orderAccessible: true,
+      orderLocation: { name: 'm2-order-detail', params: { orderId: 35 }, query: { repairRound: 1, returnTo } },
+      businessAction: {
+        label: '前往维修任务',
+        location: { name: 'repair-workspace', params: { orderId: 35 }, query: { repairRound: 1, returnTo } }
+      }
+    })
+
+    // 维修员失去该单访问权时，orderAccessible=false 且不返回业务处理入口
+    checkNotificationOrderAccess.mockRejectedValueOnce({ response: { status: 404 } })
+    await expect(resolveNotificationAccess(repairTimeout, returnTo, ['WORKER'])).resolves.toEqual({
+      orderAccessible: false,
+      orderLocation: { name: 'm2-order-detail', params: { orderId: 35 }, query: { repairRound: 1, returnTo } },
+      businessAction: null
+    })
+
+    // 历史任务解除通知即使同一维修员后续又接手该单，也不生成“前往维修任务”避免歧义
+    const releaseNotice: NotificationItem = {
+      id: 12, receiverId: 4, orderId: 34, eventKey: 'order:34:v3:REQUEUE_TIMEOUT', type: 'ORDER_PROGRESS',
+      content: '原任务已解除', read: true, readAt: null, createdAt: '2026-12-16T09:26:56Z',
+      orderAccessible: true, workerTaskAccessible: true
+    }
+    expect(isHistoricalReleaseNotification(releaseNotice)).toBe(true)
+    expect(notificationBusinessAction(releaseNotice, '/notifications', ['WORKER'])).toBeNull()
+
+    // 管理员升级通知 -> 前往超时预警；报修人待验收 -> 前往验收；报修人已完成 -> 前往评价
+    expect(notificationBusinessAction({
+      ...releaseNotice, type: 'SLA_ALERT', eventKey: 'sla:escalate:34:3:6:ACCEPT_TIMEOUT'
+    }, '/notifications', ['LOGISTICS_ADMIN'])).toEqual({
+      label: '前往超时预警',
+      location: {
+        name: 'sla-events',
+        query: { orderId: 34, eventType: 'ACCEPT_TIMEOUT', eventKey: '34:3:6:ACCEPT_TIMEOUT', returnTo: '/notifications' }
+      }
+    })
+    expect(notificationBusinessAction({
+      ...releaseNotice, eventKey: 'order:34:v8:COMPLETE_REPAIR', orderStatus: 'TO_ACCEPT'
+    }, '/notifications', ['REPORTER'])).toEqual({
+      label: '前往验收',
+      location: { name: 'quality-workbench', query: { orderId: 34, repairRound: undefined, returnTo: '/notifications' } }
+    })
+    expect(notificationBusinessAction({
+      ...releaseNotice, eventKey: 'order:34:v9:ACCEPT_RESULT', content: '工单 #34 第 1 轮维修已验收通过。', orderStatus: 'COMPLETED'
+    }, '/notifications', ['REPORTER'])).toEqual({
+      label: '前往评价',
+      location: { name: 'quality-workbench', query: { orderId: 34, repairRound: 1, returnTo: '/notifications' } }
+    })
   })
 
   it('返修通知携带验收轮次，来源保持消息筛选', () => {
@@ -118,39 +193,45 @@ describe('M4 业务关联导航', () => {
       type: 'ORDER_PROGRESS', content: '工单 #31 第 1 轮验收未通过，原因：第 9 轮为备注内容',
       read: false, readAt: null, createdAt: ''
     }
-    expect(notificationOrderLocation(item, '/notifications?type=ORDER_PROGRESS&page=1').query).toEqual({
-      orderId: 31, repairRound: 1, returnTo: '/notifications?type=ORDER_PROGRESS&page=1'
+    expect(notificationOrderDetailLocation(item, '/notifications?type=ORDER_PROGRESS&page=1').query).toEqual({
+      repairRound: 1, returnTo: '/notifications?type=ORDER_PROGRESS&page=1'
     })
-    expect(notificationOrderLocation({ ...item, content: '工单 #30 第 1 轮验收未通过' }, '/notifications').query?.repairRound)
-      .toBeUndefined()
+    expect(extractNotificationRepairRound({ ...item, content: '工单 #30 第 1 轮验收未通过' })).toBeUndefined()
   })
 
-  it.each([403, 404])('当前工单返回 %i 时只保留原返修消息快照', async (status) => {
+  it.each([403, 404])('当前工单返回 %i 时隐藏后续入口并保留历史消息查看', async (status) => {
     const item: NotificationItem = {
       id: 21, receiverId: 5, orderId: 31, eventKey: 'order:31:v5:REQUEST_REWORK', type: 'ORDER_PROGRESS',
       content: '工单 #31 第 1 轮验收未通过', read: true, readAt: null, createdAt: '2026-12-10T08:00:00Z'
     }
     checkNotificationOrderAccess.mockRejectedValueOnce({ response: { status } })
-    await expect(resolveNotificationOrder(item, '/notifications?page=2')).resolves.toEqual({
-      history: { orderId: 31, repairRound: 1, content: item.content, createdAt: item.createdAt }
+    await expect(resolveNotificationAccess(item, '/notifications?page=2', ['WORKER'])).resolves.toEqual({
+      orderAccessible: false,
+      businessAction: null,
+      orderLocation: { name: 'm2-order-detail', params: { orderId: 31 }, query: { repairRound: 1, returnTo: '/notifications?page=2' } }
     })
     expect(checkNotificationOrderAccess).toHaveBeenLastCalledWith(31)
   })
 
-  it('有权访问时保留跳转，其他错误保持现有异常语义，普通通知无需预检', async () => {
+  it('有权访问时允许后续入口，其他错误保持现有异常语义', async () => {
     const item: NotificationItem = {
       id: 21, receiverId: 5, orderId: 31, eventKey: 'order:31:v5:REQUEST_REWORK', type: 'ORDER_PROGRESS',
       content: '工单 #31 第 1 轮验收未通过', read: true, readAt: null, createdAt: ''
     }
     const returnTo = '/notifications?page=2'
-    checkNotificationOrderAccess.mockClear().mockResolvedValueOnce(undefined)
-    await expect(resolveNotificationOrder(item, returnTo)).resolves.toEqual({ location: notificationOrderLocation(item, returnTo) })
+    checkNotificationOrderAccess.mockClear().mockResolvedValue(undefined)
+    getMyTask.mockClear().mockResolvedValueOnce({ orderId: 31 })
+    await expect(resolveNotificationAccess(item, returnTo, ['WORKER'])).resolves.toEqual({
+      orderAccessible: true,
+      businessAction: {
+        label: '前往维修任务',
+        location: { name: 'repair-workspace', params: { orderId: 31 }, query: { repairRound: 1, returnTo } }
+      },
+      orderLocation: { name: 'm2-order-detail', params: { orderId: 31 }, query: { repairRound: 1, returnTo } }
+    })
     const failure = { response: { status: 503 } }
     checkNotificationOrderAccess.mockRejectedValueOnce(failure)
-    await expect(resolveNotificationOrder(item, returnTo)).rejects.toBe(failure)
-    const unrelated = { ...item, eventKey: 'order:32:v5:REQUEST_REWORK' }
-    await expect(resolveNotificationOrder(unrelated, returnTo)).resolves.toEqual({ location: notificationOrderLocation(unrelated, returnTo) })
-    expect(checkNotificationOrderAccess).toHaveBeenCalledTimes(2)
+    await expect(resolveNotificationAccess(item, returnTo, ['WORKER'])).rejects.toBe(failure)
   })
 })
 

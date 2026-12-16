@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { getCurrentUser, login as loginRequest, logout as logoutRequest, changePassword as changePasswordRequest } from '../api/auth'
+import { cancelAccount as cancelRequest, getCurrentUser, login as loginRequest, logout as logoutRequest, changePassword as changePasswordRequest } from '../api/auth'
 import type { CurrentUser, LoginRequest } from '../types/auth'
 
 let onSessionEnd: (() => void | Promise<void>) | undefined
@@ -32,6 +32,11 @@ export const useAuthStore = defineStore('auth', {
         // 撤销失败仍完成本地退出，但不清除请求期间新建立的会话。
         if (this.clearAuth(version)) await onSessionEnd?.()
       }
+    },
+    async cancelAccount(currentPassword: string) {
+      const version = this.sessionVersion
+      await cancelRequest(currentPassword)
+      if (this.clearAuth(version)) await onSessionEnd?.()
     },
     async changePassword(data: { oldPassword: string; newPassword: string }) {
       const version = this.sessionVersion

@@ -73,4 +73,11 @@ public class WorkerProfileCreationService {
             if(cause instanceof SQLException sql && (sql.getErrorCode()==1213 || "40001".equals(sql.getSQLState()))) return true;
         return false;
     }
+
+    // 由账号管理事务调用，角色与档案一起提交或回滚。
+    @org.springframework.transaction.annotation.Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public long attachNewAccount(WorkerProfileCreate request, Actor actor) {
+        DictionaryCatalogService.requireAdmin(actor);
+        return createLocked(request);
+    }
 }

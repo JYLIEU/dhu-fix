@@ -54,6 +54,7 @@ import java.util.concurrent.Future;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -257,6 +258,19 @@ class M4RealSlaAndAnalyticsIT {
         assertThat(jdbc.queryForObject(
                 "SELECT COUNT(1) FROM notification WHERE order_id = ? AND type = 'SLA_ALERT' AND receiver_id = 302",
                 Long.class, capOrderId)).isEqualTo(1L);
+
+        for (int minute = 1; minute <= 2; minute++) {
+            Instant repeat = now.plusSeconds(60L * minute);
+            slaEventService.scanAcceptTimeouts(repeat);
+            slaEventService.processDueEvents(repeat);
+        }
+        assertThat(jdbc.queryForList("SELECT status FROM sla_event WHERE order_id = ? ORDER BY id",
+                String.class, capOrderId)).containsExactly("REASSIGNED", "REASSIGNED", "ESCALATED");
+        assertThat(jdbc.queryForObject("SELECT version FROM repair_order WHERE id = ?", Long.class, capOrderId))
+                .isEqualTo(verBeforeCap);
+        assertThat(timeoutReassigns(capOrderId)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notification WHERE order_id = ? "
+                + "AND event_key LIKE 'sla:escalate:%'", Long.class, capOrderId)).isEqualTo(1L);
 
         // 2. commandId 重放与参数冲突 409
         long replayOrderId = insertOrder("WX-REAL-E11-REPLAY", 101L, 1001L, "ASSIGNED", 2L, 1,
@@ -695,6 +709,134 @@ class M4RealSlaAndAnalyticsIT {
                 .isEqualTo("PROCESSING");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM order_attachment WHERE order_id = ?", Long.class, orderId))
                 .isZero();
+    }
+
+    @Test
+    void notificationCenterShouldExposeOrderAccessScopeAndSupportBatchAndAllReadWithCrossAccountGuard() throws Exception {
+        Instant now = clock.instant();
+        Instant pastDeadline = now.minusSeconds(120);
+        jdbc.update("UPDATE worker_profile SET active_count = 1 WHERE id = 1001");
+        long orderId = insertOrder("WX-NOTIF-SCOPE", 101L, 1001L, "ASSIGNED", 2L, 1,
+                now.minusSeconds(1200), pastDeadline, 0);
+
+        slaEventService.scanAcceptTimeouts(now);
+        slaEventService.processDueEvents(now);
+
+        String worker1Token = login("worker-1");
+        String worker2Token = login("worker-2");
+        String adminC3Token = login("logistics-c3");
+        String adminNoneToken = login("logistics-none");
+
+        // 1. 原维修人员 201 失去工单访问权：通知可见但 orderAccessible=false, orderStatus=null, workerTaskAccessible=false
+        String w1Body = mvc.perform(get("/api/notifications")
+                        .header("Authorization", "Bearer " + worker1Token))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        JsonNode w1Records = json.readTree(w1Body).path("data").path("records");
+        assertThat(w1Records).isNotEmpty();
+        JsonNode w1Release = w1Records.get(0);
+        assertThat(w1Release.path("orderId").asLong()).isEqualTo(orderId);
+        assertThat(w1Release.has("orderAccessible")).isTrue();
+        assertThat(w1Release.path("orderAccessible").asBoolean()).isFalse();
+        assertThat(w1Release.path("orderStatus").isNull()).isTrue();
+        assertThat(w1Release.path("workerTaskAccessible").asBoolean()).isFalse();
+
+        // 2. 新维修人员 202 拥有当前工单访问权和维修任务权
+        String w2Body = mvc.perform(get("/api/notifications")
+                        .header("Authorization", "Bearer " + worker2Token))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        JsonNode w2Notice = json.readTree(w2Body).path("data").path("records").get(0);
+        assertThat(w2Notice.path("orderId").asLong()).isEqualTo(orderId);
+        assertThat(w2Notice.path("orderAccessible").asBoolean()).isTrue();
+        assertThat(w2Notice.path("orderStatus").asText()).isEqualTo("ASSIGNED");
+        assertThat(w2Notice.path("workerTaskAccessible").asBoolean()).isTrue();
+
+        // 3. 授权校区管理员 302 拥有工单访问权；无校区管理员 304 即使有本人历史通知也不可越权访问工单
+        String c3Body = mvc.perform(get("/api/notifications")
+                        .header("Authorization", "Bearer " + adminC3Token))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        JsonNode c3Notice = json.readTree(c3Body).path("data").path("records").get(0);
+        assertThat(c3Notice.path("orderAccessible").asBoolean()).isTrue();
+        assertThat(c3Notice.path("workerTaskAccessible").asBoolean()).isFalse();
+
+        jdbc.update("INSERT INTO notification (receiver_id, order_id, event_key, type, content, read_at, created_at, updated_at) "
+                        + "VALUES (304, ?, ?, 'SLA_ALERT', '无权校区管理员测试历史消息', NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+                orderId, "sys:test:none:" + orderId);
+        String noneBody = mvc.perform(get("/api/notifications")
+                        .header("Authorization", "Bearer " + adminNoneToken))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        JsonNode noneNotice = json.readTree(noneBody).path("data").path("records").get(0);
+        assertThat(noneNotice.has("orderAccessible")).isTrue();
+        assertThat(noneNotice.path("orderAccessible").asBoolean()).isFalse();
+        assertThat(noneNotice.path("orderStatus").isNull()).isTrue();
+
+        // 4. 为 worker-1 额外写入 25 条跨分页未读消息，验证批量已读、跨账号越权拒绝、幂等与一键已阅
+        for (int i = 1; i <= 25; i++) {
+            jdbc.update("INSERT INTO notification (receiver_id, order_id, event_key, type, content, read_at, created_at, updated_at) "
+                            + "VALUES (201, NULL, ?, 'SYSTEM', ?, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+                    "sys:batch:" + i, "批量已读测试消息-" + i);
+        }
+        List<Long> w1Ids = jdbc.queryForList(
+                "SELECT id FROM notification WHERE receiver_id = 201 ORDER BY id ASC", Long.class);
+        long w2Id = w2Notice.path("id").asLong();
+
+        // 空数组与非法 ID -> 400
+        mvc.perform(patch("/api/notifications/read-batch")
+                        .header("Authorization", "Bearer " + worker1Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"ids\":[]}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(400));
+
+        // 混入他人通知 ID -> 整批 404 且双方均不更新
+        mvc.perform(patch("/api/notifications/read-batch")
+                        .header("Authorization", "Bearer " + worker1Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("ids", List.of(w1Ids.get(0), w2Id)))))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value(404));
+        assertThat(jdbc.queryForObject("SELECT read_at FROM notification WHERE id = ?", Timestamp.class, w1Ids.get(0))).isNull();
+        assertThat(jdbc.queryForObject("SELECT read_at FROM notification WHERE id = ?", Timestamp.class, w2Id)).isNull();
+
+        // 本人批量已读 2 条，再次重复同一批保持幂等
+        mvc.perform(patch("/api/notifications/read-batch")
+                        .header("Authorization", "Bearer " + worker1Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("ids", List.of(w1Ids.get(0), w1Ids.get(1))))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.updatedCount").value(2))
+                .andExpect(jsonPath("$.data.unreadCount").value(w1Ids.size() - 2));
+
+        mvc.perform(patch("/api/notifications/read-batch")
+                        .header("Authorization", "Bearer " + worker1Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("ids", List.of(w1Ids.get(0), w1Ids.get(1))))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.updatedCount").value(0))
+                .andExpect(jsonPath("$.data.unreadCount").value(w1Ids.size() - 2));
+
+        // 一键已阅将 worker-1 跨分页全部剩余未读标为已读，不影响 worker-2 与 admin_none
+        mvc.perform(patch("/api/notifications/read-all")
+                        .header("Authorization", "Bearer " + worker1Token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.updatedCount").value(w1Ids.size() - 2))
+                .andExpect(jsonPath("$.data.unreadCount").value(0));
+
+        // 重复一键已阅幂等返回 0
+        mvc.perform(patch("/api/notifications/read-all")
+                        .header("Authorization", "Bearer " + worker1Token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.updatedCount").value(0))
+                .andExpect(jsonPath("$.data.unreadCount").value(0));
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notification WHERE receiver_id = 201 AND read_at IS NULL", Long.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notification WHERE receiver_id = 201", Long.class)).isEqualTo((long) w1Ids.size());
+        assertThat(jdbc.queryForObject("SELECT read_at FROM notification WHERE id = ?", Timestamp.class, w2Id)).isNull();
     }
 
     private int timeoutReassigns(long orderId) {

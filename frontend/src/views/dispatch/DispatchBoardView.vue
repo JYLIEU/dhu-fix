@@ -14,8 +14,8 @@ import {
   type DispatchResult,
   type WorkerCandidate
 } from '@/api/dispatch'
-import { formatTime, priorityText } from '@/utils/m2Formatters'
-import { useDictionaryNames } from '@/composables/useDictionaryNames'
+import { useOrderDirectoryLabels } from '@/composables/useOrderDirectoryLabels'
+import { formatOrderDeadline, formatTime, priorityText } from '@/utils/m2Formatters'
 
 type DispatchFilter = 'TO_ASSIGN' | 'REWORK'
 
@@ -34,7 +34,12 @@ const manualVisible = ref(false)
 const candidates = ref<WorkerCandidate[]>([])
 const candidatesLoading = ref(false)
 const targetWorkerId = ref<number>()
-const { categoryName, locationName } = useDictionaryNames()
+const {
+  ensureLoaded: ensureDirectoryLoaded,
+  categoryLabel,
+  locationLabel,
+  workerLabel
+} = useOrderDirectoryLabels()
 
 const strategyTips: Record<DispatchConfig['strategy'], { title: string; desc: string }> = {
   ROUND_ROBIN: {
@@ -86,12 +91,6 @@ function switchFilter(value: DispatchFilter) {
   statusFilter.value = value
   page.value = 1
   load()
-}
-
-function workerLabel(workerId?: number) {
-  if (workerId == null) return '-'
-  const hit = candidates.value.find((item) => item.workerId === workerId)
-  return hit?.displayName ?? `维修员 #${workerId}`
 }
 
 const outcomeTexts: Record<string, string> = {
@@ -187,7 +186,7 @@ async function saveStrategy() {
   }
 }
 
-onMounted(() => Promise.all([load(), loadConfig()]))
+onMounted(() => Promise.all([ensureDirectoryLoaded(), load(), loadConfig()]))
 </script>
 
 <template>
@@ -276,16 +275,16 @@ onMounted(() => Promise.all([load(), loadConfig()]))
         <el-table-column label="优先级" width="90">
           <template #default="{ row }">{{ priorityText(row.priority) }}</template>
         </el-table-column>
-        <el-table-column label="类别" min-width="120">
-          <template #default="{ row }">{{ categoryName(row.categoryId) }}</template>
+        <el-table-column label="故障类别" min-width="120">
+          <template #default="{ row }">{{ categoryLabel(row.categoryId) }}</template>
         </el-table-column>
-        <el-table-column label="位置" min-width="140">
-          <template #default="{ row }">{{ locationName(row.locationId) }}</template>
+        <el-table-column label="报修位置" min-width="180" show-overflow-tooltip>
+          <template #default="{ row }">{{ locationLabel(row.locationId) }}</template>
         </el-table-column>
         <el-table-column prop="repairRound" label="轮次" width="70" />
         <el-table-column prop="version" label="版本" width="70" />
-        <el-table-column label="SLA 截止" min-width="165">
-          <template #default="{ row }">{{ formatTime(row.deadline) }}</template>
+        <el-table-column label="当前阶段截止时间" min-width="190">
+          <template #default="{ row }">{{ formatOrderDeadline(row.deadline, row.status) }}</template>
         </el-table-column>
       </el-table>
 
@@ -307,8 +306,8 @@ onMounted(() => Promise.all([load(), loadConfig()]))
             <el-radio v-model="targetWorkerId" :value="row.workerId"><span /></el-radio>
           </template>
         </el-table-column>
-        <el-table-column label="维修人员" min-width="140">
-          <template #default="{ row }">{{ row.displayName ?? `维修员 #${row.workerId}` }}</template>
+        <el-table-column label="维修人员" min-width="150">
+          <template #default="{ row }">{{ row.displayName ?? workerLabel(row.workerId) }}</template>
         </el-table-column>
         <el-table-column label="负载" width="100">
           <template #default="{ row }">{{ row.activeCount }} / {{ row.capacity }}</template>

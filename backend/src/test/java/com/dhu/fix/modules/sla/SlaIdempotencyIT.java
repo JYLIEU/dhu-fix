@@ -107,11 +107,15 @@ class SlaIdempotencyIT {
         assertThat(v1.ruleVersion()).isEqualTo(1);
         assertThat(v1.deadline()).isEqualTo(T0.plus(Duration.ofMinutes(15)));
 
-        // LOGISTICS_ADMIN 不可修改全局 SLA 规则 -> 403
+        // LOGISTICS_ADMIN 不可修改全局服务时限规则 -> 403
         identityStub.setActor(9001L, RoleCodes.LOGISTICS_ADMIN);
         assertThatThrownBy(() -> slaAdminController.publishRule(new SlaRuleUpdateRequest("URGENT", 20, 100)))
                 .isInstanceOf(BusinessException.class)
-                .extracting("code").isEqualTo(403);
+                .satisfies(ex -> {
+                    BusinessException biz = (BusinessException) ex;
+                    assertThat(biz.getCode()).isEqualTo(403);
+                    assertThat(biz.getMessage()).isEqualTo("仅系统管理员可修改全局服务时限规则");
+                });
 
         // SYS_ADMIN 发布 v2，停用 v1
         identityStub.setActor(1L, RoleCodes.SYS_ADMIN);
@@ -373,7 +377,8 @@ class SlaIdempotencyIT {
                 org.mockito.Mockito.mock(org.springframework.beans.factory.ObjectProvider.class);
         org.mockito.Mockito.when(failingProvider.getIfAvailable()).thenReturn(failingGateway);
         SlaEventServiceImpl isolatedSla = new SlaEventServiceImpl(
-                slaEventMapper, slaRuleServiceImpl, failingProvider, dispatchGatewayProvider, directoryGatewayProvider, notificationService);
+                slaEventMapper, slaRuleServiceImpl, failingProvider, dispatchGatewayProvider, directoryGatewayProvider, notificationService,
+                org.mockito.Mockito.mock(com.dhu.fix.modules.notification.task.OrderFlowNotificationCompensator.class));
         jdbc.update("INSERT INTO sla_event (order_id, repair_round, event_key, phase_version, event_type, status, "
                 + "retry_count, next_retry_at, deadline, detected_at, created_at, updated_at) "
                 + "VALUES (803, 1, '803:1:v2:w1:TO_ACCEPT_REMIND', 1, 'TO_ACCEPT_REMIND', 'PENDING', 0, ?, ?, ?, ?, ?)",
@@ -381,6 +386,55 @@ class SlaIdempotencyIT {
                 ts("2026-12-10T07:59:00Z"), ts("2026-12-10T07:59:00Z"), ts("2026-12-10T07:59:00Z"));
         isolatedSla.processDueEvents(T0);
         assertThat(statusOf("803:1:v2:w1:TO_ACCEPT_REMIND")).isEqualTo("RETRY_WAIT");
+    }
+
+    @Test
+    void staleExecutorMustNotOverwriteReclaimedEventOrSendDuplicateFailureAlert() {
+        // 1. 事件被执行者 A 在 T0 抢占（updated_at = T0）
+        workOrderStub.saveOrder(candidate(804L, 1L, "ASSIGNED", 1, 3L, "07:30:00Z", "07:45:00Z"));
+        jdbc.update("INSERT INTO sla_event (order_id, repair_round, event_key, phase_version, event_type, status, "
+                + "retry_count, next_retry_at, deadline, detected_at, created_at, updated_at) "
+                + "VALUES (804, 1, '804:1:3:ACCEPT_TIMEOUT', 3, 'ACCEPT_TIMEOUT', 'PENDING', 2, ?, ?, ?, ?, ?)",
+                ts("2026-12-10T07:59:00Z"), ts("2026-12-10T07:45:00Z"),
+                ts("2026-12-10T07:59:00Z"), ts("2026-12-10T07:59:00Z"), ts("2026-12-10T07:59:00Z"));
+        Long eventId = jdbc.queryForObject(
+                "SELECT id FROM sla_event WHERE event_key = '804:1:3:ACCEPT_TIMEOUT'", Long.class);
+        Instant t2 = T0.plus(Duration.ofMinutes(6));
+
+        // 模拟执行者 A 在调用 M2 期间阻塞超过 5 分钟，执行者 B 在 T0+6m 回收了同一 PROCESSING 租约
+        workOrderStub.enqueueDispatchScript(804L, () -> {
+            int reclaimed = slaEventMapper.claimForProcessing(eventId, t2, t2.minus(Duration.ofMinutes(5)));
+            assertThat(reclaimed).isEqualTo(1);
+            throw new BusinessException(503, "stale worker A timed out");
+        });
+
+        slaEventService.processDueEvents(T0);
+
+        // 租约已归属 B（updated_at = T0+6m, status = PROCESSING），过期的 A 不得写回 FAILED 或发送失败告警
+        assertThat(statusOf("804:1:3:ACCEPT_TIMEOUT")).isEqualTo("PROCESSING");
+        assertThat(retryCountOf("804:1:3:ACCEPT_TIMEOUT")).isEqualTo(2);
+        Long failedAlertCount = jdbc.queryForObject(
+                "SELECT COUNT(1) FROM notification WHERE event_key = 'sla:failed:804:1:3:ACCEPT_TIMEOUT'",
+                Long.class);
+        assertThat(failedAlertCount).isZero();
+
+        // 2. 执行者 A 在被回收后即使返回正常分配结果，也不得把 B 持有的 PROCESSING 改写为 REASSIGNED
+        workOrderStub.saveOrder(candidate(805L, 1L, "ASSIGNED", 1, 3L, "07:30:00Z", "07:45:00Z"));
+        jdbc.update("INSERT INTO sla_event (order_id, repair_round, event_key, phase_version, event_type, status, "
+                + "retry_count, next_retry_at, deadline, detected_at, created_at, updated_at) "
+                + "VALUES (805, 1, '805:1:3:ACCEPT_TIMEOUT', 3, 'ACCEPT_TIMEOUT', 'PENDING', 0, ?, ?, ?, ?, ?)",
+                ts("2026-12-10T07:59:00Z"), ts("2026-12-10T07:45:00Z"),
+                ts("2026-12-10T07:59:00Z"), ts("2026-12-10T07:59:00Z"), ts("2026-12-10T07:59:00Z"));
+        Long eventId805 = jdbc.queryForObject(
+                "SELECT id FROM sla_event WHERE event_key = '805:1:3:ACCEPT_TIMEOUT'", Long.class);
+        workOrderStub.enqueueDispatchScript(805L, () -> {
+            assertThat(slaEventMapper.claimForProcessing(eventId805, t2, t2.minus(Duration.ofMinutes(5)))).isEqualTo(1);
+            return new DispatchResult(true, 102L, 4L, "ASSIGNED");
+        });
+
+        slaEventService.processDueEvents(T0);
+
+        assertThat(statusOf("805:1:3:ACCEPT_TIMEOUT")).isEqualTo("PROCESSING");
     }
 
     private StubOrder candidate(long id, long campusId, String status, int round, long version, String startTime, String deadlineTime) {

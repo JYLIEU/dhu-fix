@@ -2,9 +2,9 @@
 import { onMounted, reactive, ref, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { listOrders, type OrderView } from '@/api/orders'
-import { listActiveSkillCategories, type DictionaryItem } from '@/api/system'
 import { useAuthStore } from '@/stores/auth'
-import { formatTime, priorityText, statusTag, statusText } from '@/utils/m2Formatters'
+import { useOrderDirectoryLabels } from '@/composables/useOrderDirectoryLabels'
+import { formatOrderDeadline, formatTime, priorityText, statusTag, statusText } from '@/utils/m2Formatters'
 import { optionQueryValue, positiveQueryInteger } from '@/utils/m4Navigation'
 
 const route = useRoute()
@@ -14,6 +14,13 @@ const currentUserId = computed(() => authStore.currentUser?.userId ?? 0)
 const loading = ref(false)
 const orders = ref<OrderView[]>([])
 const total = ref(0)
+const {
+  categoryOptions,
+  categoryLabel,
+  ensureLoaded: ensureDirectoryLoaded,
+  registerOrderWorker,
+  workerLabel
+} = useOrderDirectoryLabels()
 
 const STATUS_FILTER_OPTIONS = [
   { label: '待审核', value: 'PENDING_REVIEW' },
@@ -37,12 +44,7 @@ const PRIORITY_FILTER_OPTIONS = [
 const page = ref(positiveQueryInteger(route.query.page) ?? 1)
 const size = ref(positiveQueryInteger(route.query.size) ?? 10)
 
-// 故障类别来自 M1 字典（仅启用项），用于按类别名称筛选与展示。
-const categoryOptions = ref<DictionaryItem[]>([])
-const categoryName = computed(() => {
-  const names = new Map(categoryOptions.value.map((item) => [item.id, item.name]))
-  return (id: number) => names.get(id) ?? `类别#${id}`
-})
+// 故障类别与维修人员标签统一由 useOrderDirectoryLabels 解析（字典 + 人员目录）。
 const filters = reactive({
   status: optionQueryValue(route.query.status, STATUS_FILTER_OPTIONS),
   priority: optionQueryValue(route.query.priority, PRIORITY_FILTER_OPTIONS),
@@ -78,6 +80,9 @@ async function load() {
     })
     orders.value = result.records
     total.value = result.total
+    for (const row of result.records) {
+      registerOrderWorker(row)
+    }
   } finally {
     loading.value = false
   }
@@ -118,16 +123,9 @@ function openQualityWorkbench(row: OrderView) {
   })
 }
 
-async function loadCategories() {
-  try {
-    const result = await listActiveSkillCategories(1)
-    categoryOptions.value = result.records
-  } catch { /* 公共HTTP提示，筛选能力降级为编号兜底。 */ }
-}
-
 onMounted(() => {
-  load()
-  loadCategories()
+  void ensureDirectoryLoaded()
+  void load()
 })
 </script>
 
@@ -140,7 +138,7 @@ onMounted(() => {
       <el-select v-model="filters.priority" placeholder="全部优先级" clearable style="width: 130px">
         <el-option v-for="option in PRIORITY_FILTER_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
       </el-select>
-      <el-select v-model="filters.categoryId" filterable clearable placeholder="全部类别" style="width: 150px">
+      <el-select v-model="filters.categoryId" placeholder="全部故障类别" clearable filterable style="width: 160px">
         <el-option v-for="item in categoryOptions" :key="item.id" :label="item.name" :value="item.id" />
       </el-select>
       <el-input v-model="filters.keyword" placeholder="工单号 / 标题" clearable style="width: 200px" @keyup.enter="search" />
@@ -153,7 +151,7 @@ onMounted(() => {
       <el-table-column prop="orderNo" label="工单号" min-width="190" />
       <el-table-column prop="title" label="故障标题" min-width="180" show-overflow-tooltip />
       <el-table-column label="故障类别" width="110">
-        <template #default="{ row }">{{ categoryName(row.categoryId) }}</template>
+        <template #default="{ row }">{{ categoryLabel(row.categoryId) }}</template>
       </el-table-column>
       <el-table-column label="优先级" width="90">
         <template #default="{ row }">{{ priorityText(row.priority) }}</template>
@@ -164,11 +162,11 @@ onMounted(() => {
         </template>
       </el-table-column>
       <el-table-column prop="repairRound" label="轮次" width="70" />
-      <el-table-column label="维修人员" width="120">
-        <template #default="{ row }">{{ row.worker?.displayName ?? (row.workerId ? `维修员 #${row.workerId}` : '-') }}</template>
+      <el-table-column label="维修人员" min-width="130">
+        <template #default="{ row }">{{ row.worker?.displayName ?? workerLabel(row.workerId, row.worker?.userId) }}</template>
       </el-table-column>
-      <el-table-column label="SLA 截止" min-width="165">
-        <template #default="{ row }">{{ formatTime(row.deadline) }}</template>
+      <el-table-column label="当前阶段截止时间" min-width="190">
+        <template #default="{ row }">{{ formatOrderDeadline(row.deadline, row.status) }}</template>
       </el-table-column>
       <el-table-column label="创建时间" min-width="165">
         <template #default="{ row }">{{ formatTime(row.createdAt) }}</template>

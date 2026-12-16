@@ -26,5 +26,9 @@ public interface NotificationMapper {
 
     int markReadIfUnread(@Param("id") long id, @Param("receiverId") long receiverId, @Param("now") Instant now);
 
+    long countOwnedByIds(@Param("receiverId") long receiverId, @Param("ids") List<Long> ids);
+
     int markBatchRead(@Param("receiverId") long receiverId, @Param("ids") List<Long> ids, @Param("now") Instant now);
+
+    int markAllRead(@Param("receiverId") long receiverId, @Param("now") Instant now);
 }

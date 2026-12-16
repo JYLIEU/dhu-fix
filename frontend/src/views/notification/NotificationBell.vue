@@ -1,17 +1,30 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { getUnreadCount, listNotifications, markNotificationRead, type NotificationItem } from '@/api/notification'
 import { useAuthStore } from '@/stores/auth'
 import { emitNotificationSync, onNotificationSync } from '@/utils/m4NotificationSync'
-import ReworkNotificationDialog from './ReworkNotificationDialog.vue'
+import NotificationDetailDialog from './NotificationDetailDialog.vue'
 import { useNotificationOrder } from './useNotificationOrder'
 import { formatNotificationContent, formatNotificationType, formatShanghaiTime } from '@/utils/m4Formatters'
 
+const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
-const { history, openNotificationOrder, clearNotificationOrder, returnToNotifications } = useNotificationOrder()
+const {
+  activeNotification,
+  canAccessOrder,
+  checkingAccess,
+  historicalRelease,
+  businessAction,
+  openNotificationDetail,
+  navigateToRelatedOrder,
+  navigateToBusinessAction,
+  clearNotificationDetail,
+  returnToNotifications
+} = useNotificationOrder()
+
 const unreadCount = ref(0)
 const recentItems = ref<NotificationItem[]>([])
 const loadError = ref<string | null>(null)
@@ -53,7 +66,8 @@ async function loadRecent() {
 }
 
 async function handleItemClick(item: NotificationItem) {
-  await openNotificationOrder(item, '/notifications', async () => {
+  const returnTo = router.resolve({ name: 'notification-center', query: { selectedId: item.id } }).fullPath
+  await openNotificationDetail(item, returnTo, async () => {
     if (!item.read) {
       const session = authStore.sessionVersion
       try {
@@ -167,15 +181,21 @@ onBeforeUnmount(() => {
             </el-tag>
             <span class="time">{{ formatShanghaiTime(item.createdAt) }}</span>
           </div>
-          <div class="content">{{ formatNotificationContent(item.type, item.content) }}</div>
+          <div class="content">{{ formatNotificationContent(item.type, item.content, item.eventKey) }}</div>
         </div>
       </div>
     </div>
   </el-popover>
-  <ReworkNotificationDialog
-    v-if="history"
-    :history="history"
-    @close="clearNotificationOrder"
+  <NotificationDetailDialog
+    :notification="activeNotification"
+    :can-access-order="canAccessOrder"
+    :checking-access="checkingAccess"
+    :historical-release="historicalRelease"
+    :business-action="businessAction"
+    :show-return-to-center="route.name !== 'notification-center'"
+    @close="clearNotificationDetail"
+    @view-order="() => navigateToRelatedOrder()"
+    @open-business-action="() => navigateToBusinessAction()"
     @return-to-notifications="returnToNotifications"
   />
 </template>

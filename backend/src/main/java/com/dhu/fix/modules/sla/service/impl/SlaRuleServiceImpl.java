@@ -65,7 +65,7 @@ public class SlaRuleServiceImpl implements SlaRuleService {
     @Transactional(rollbackFor = Exception.class)
     public SlaRuleVO publishNewVersion(SlaRuleUpdateRequest req, Actor actor) {
         if (!RoleGuard.hasAny(actor, RoleCodes.SYS_ADMIN)) {
-            throw new BusinessException(403, "仅系统管理员可修改全局 SLA 规则");
+            throw new BusinessException(403, "仅系统管理员可修改全局服务时限规则");
         }
         Instant now = clock.instant();
         Integer maxVersion = slaRuleMapper.selectMaxVersionForUpdate(req.priority());
@@ -84,7 +84,7 @@ public class SlaRuleServiceImpl implements SlaRuleService {
         try {
             slaRuleMapper.insert(next);
         } catch (DuplicateKeyException ex) {
-            throw new BusinessException(409, "SLA 规则版本并发冲突，请刷新重试");
+            throw new BusinessException(409, "服务时限规则版本并发冲突，请刷新重试");
         }
         return SlaRuleVO.from(next);
     }

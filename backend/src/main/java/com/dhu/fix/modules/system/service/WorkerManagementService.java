@@ -120,13 +120,51 @@ public class WorkerManagementService {
     @Transactional
     @OperationLog(action = "WORKER_AREA_ADD", targetType = "WORKER_AREA", targetIdSpel = "#workerId")
     public void addArea(long workerId,long locationId,Actor actor) {
-        lockAreaOwner(workerId,locationId,actor);
-        if(mapper.lockValidAreaLocation(locationId)==null) throw new BusinessException(400,"服务区域必须是层级关系正确且全部启用的位置");
-        if(mapper.lockArea(workerId,locationId)!=null) throw new BusinessException(409,"已存在该服务区域");
+        applyArea(workerId, locationId, java.util.Set.of(), actor);
+    }
+
+    public record AreaPlan(String name, java.util.List<Area> covered, boolean registered) {}
+
+    @Transactional
+    public AreaPlan previewArea(long workerId, long locationId, Actor actor) {
+        lockAreaOwner(workerId, locationId, actor);
+        if (mapper.lockValidAreaLocation(locationId) == null)
+            throw new BusinessException(400,"该位置或上级位置已停用或设置有误，请先检查位置字典");
+        var target = mapper.areaTarget(locationId);
+        var related = mapper.lockRelatedAreas(workerId,locationId);
+        boolean registered = false;
+        var covered = new java.util.ArrayList<Area>();
+        for (Area area : related) {
+            if (area.locationId() == locationId) registered = true;
+            else if (area.level() < target.level())
+                throw new BusinessException(409,"已登记的“" + area.name() + "”包含该位置，无需重复添加");
+            else covered.add(area);
+        }
+        if (registered && covered.isEmpty()) throw new BusinessException(409,"该服务区域已登记，无需再次添加");
+        return new AreaPlan(target.name(), covered, registered);
+    }
+
+    @Transactional
+    @OperationLog(action = "WORKER_AREA_ADD", targetType = "WORKER_AREA", targetIdSpel = "#workerId")
+    public void adjustArea(long workerId, long locationId, java.util.Set<Long> confirmed, Actor actor) {
+        applyArea(workerId,locationId,confirmed,actor);
+    }
+
+    private void applyArea(long workerId,long locationId,java.util.Set<Long> confirmed,Actor actor) {
+        // 同一人员的增删都先锁档案。预览不跨请求持锁，写入必须重新计算。
+        var plan = previewArea(workerId,locationId,actor);
+        var ids = plan.covered().stream().map(Area::locationId).collect(java.util.stream.Collectors.toSet());
+        if (!ids.equals(confirmed))
+            throw new BusinessException(409,"请重新选择服务区域，核对并确认需要整理的地点");
         try {
-            if(mapper.insertArea(workerId,locationId)!=1) throw new BusinessException(409,"服务区域添加冲突");
+            if (!plan.registered() && mapper.insertArea(workerId,locationId)!=1)
+                throw new BusinessException(409,"添加失败，请刷新后重试");
         } catch(org.springframework.dao.DuplicateKeyException duplicate) {
-            throw new BusinessException(409,"已存在该服务区域");
+            throw new BusinessException(409,"该服务区域已登记，请刷新后查看");
+        }
+        for (Area area : plan.covered()) {
+            if (mapper.deleteArea(workerId,area.locationId()) != 1)
+                throw new BusinessException(409,"服务范围已变化，请重新查询并确认");
         }
     }
     @Transactional

@@ -57,8 +57,13 @@ export interface WorkerAreaItem { locationId: number; name: string | null; level
 export function listWorkerAreas(workerId: number) {
   return request<WorkerAreaItem[]>({ url: `/admin/workers/${workerId}/areas` })
 }
-export function addWorkerArea(workerId: number, locationId: number) {
-  return request<void>({ url: `/admin/workers/${workerId}/areas`, method: 'post', data: { locationId } })
+export function previewWorkerArea(workerId: number, locationId: number) {
+  return request<{ name: string; registered: boolean; covered: WorkerAreaItem[] }>({
+    url: `/admin/workers/${workerId}/areas/preview`, method: 'post', data: { locationId }
+  })
+}
+export function addWorkerArea(workerId: number, locationId: number, confirmedLocationIds: number[] = []) {
+  return request<void>({ url: `/admin/workers/${workerId}/areas`, method: 'post', data: confirmedLocationIds.length ? { locationId, confirmedLocationIds } : { locationId } })
 }
 export function deleteWorkerArea(workerId: number, locationId: number) {
   return request<void>({ url: `/admin/workers/${workerId}/areas/${locationId}`, method: 'delete' })

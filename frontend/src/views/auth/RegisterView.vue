@@ -30,7 +30,7 @@ const rules: FormRules = {
         !value.trim() ||
         value.length < 8 ||
         new TextEncoder().encode(value).length > 72
-            ? new Error('密码至少8位且UTF-8长度不超过72字节')
+            ? new Error('密码至少 8 个字符，最多 72 字节，中文通常占 3 字节')
             : undefined
     ),
     trigger: 'blur'
@@ -71,7 +71,7 @@ async function submit() {
   <main class="register-page">
     <el-card shadow="never" class="register-card">
       <h1>创建报修账号</h1>
-      <p>DHU Fix · 校园报修与工单协同管理系统</p>
+      <p>注册后请用新账号登录。提交报修时，请选好故障类别和具体地点，方便维修人员找到现场。</p>
 
       <el-form
           ref="formRef"
@@ -144,7 +144,6 @@ async function submit() {
         </el-button>
       </el-form>
 
-      <p class="hint">普通注册仅授予报修用户（REPORTER）角色。</p>
       <router-link to="/login">已有账号，返回登录</router-link>
     </el-card>
   </main>
@@ -200,12 +199,6 @@ p {
 
 .submit {
   width: 100%;
-}
-
-.hint {
-  margin: 16px 0;
-  font-size: 13px;
-  color: var(--el-text-color-secondary);
 }
 
 a {

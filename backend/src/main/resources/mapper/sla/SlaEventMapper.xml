@@ -57,7 +57,7 @@
     <update id="markEscalated">
         UPDATE sla_event
         SET status = 'ESCALATED', next_retry_at = NULL, last_error = #{lastError,jdbcType=VARCHAR}, updated_at = #{now}
-        WHERE id = #{id} AND status = 'PROCESSING'
+        WHERE id = #{id} AND status = 'PROCESSING' AND updated_at = #{claimedAt}
     </update>
 
     <select id="selectDueOrStuckEvents" resultType="com.dhu.fix.modules.sla.entity.SlaEvent">
@@ -90,6 +90,7 @@
             updated_at = #{now}
         WHERE id = #{id}
           AND status = 'PROCESSING'
+          AND updated_at = #{claimedAt}
     </update>
 
     <update id="markFailed">
@@ -101,6 +102,7 @@
             updated_at = #{now}
         WHERE id = #{id}
           AND status = 'PROCESSING'
+          AND updated_at = #{claimedAt}
     </update>
 
     <update id="markTerminal">
@@ -111,6 +113,7 @@
             updated_at = #{now}
         WHERE id = #{id}
           AND status = 'PROCESSING'
+          AND updated_at = #{claimedAt}
     </update>
 
     <!-- 统计最近一次返修验收失败之后、当前交付周期跨轮次连续 ACCEPT_TIMEOUT + REASSIGNED 次数 -->

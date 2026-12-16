@@ -19,6 +19,8 @@ import {
 } from '@/api/inventory'
 import { useAuthStore } from '@/stores/auth'
 import { safeRedirect } from '@/router/authGuard'
+import { deadlineLabelForStatus, formatOrderDeadline } from '@/utils/m2Formatters'
+import { formatShanghaiTime as formatTime } from '@/utils/m4Formatters'
 
 const route = useRoute()
 const router = useRouter()
@@ -140,9 +142,6 @@ async function submitMaterialRequest() {
   await loadRequests()
 }
 
-function formatTime(value?: string) {
-  return value ? new Date(value).toLocaleString() : '-'
-}
 
 function statusText(status: string) {
   const map: Record<string, string> = {
@@ -171,7 +170,7 @@ onMounted(async () => {
         <el-descriptions-item label="优先级">{{ task.priority }}</el-descriptions-item>
         <el-descriptions-item label="状态">{{ task.status }}</el-descriptions-item>
         <el-descriptions-item label="维修轮次">{{ task.repairRound }}</el-descriptions-item>
-        <el-descriptions-item label="SLA 截止">{{ formatTime(task.deadline) }}</el-descriptions-item>
+        <el-descriptions-item :label="deadlineLabelForStatus(task.status)">{{ formatOrderDeadline(task.deadline, task.status) }}</el-descriptions-item>
       </el-descriptions>
 
       <div class="actions">

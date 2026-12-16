@@ -175,6 +175,7 @@ export interface SlaLocalPreview {
   eventType: string | null
   action: string
   event: SlaEventItem | null
+  consecutiveTimeoutReassigns?: number
 }
 
 export function previewLocalSla(orderId: number, orderNo: string) {

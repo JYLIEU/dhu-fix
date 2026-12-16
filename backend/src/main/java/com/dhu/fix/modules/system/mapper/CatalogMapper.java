@@ -45,6 +45,8 @@ public interface CatalogMapper {
     int changeSkill(@Param("workerId") long workerId,@Param("categoryId") long categoryId,@Param("proficiency") int proficiency);
     int deleteSkill(@Param("workerId") long workerId,@Param("categoryId") long categoryId);
     List<Area> workerAreas(@Param("workerId") long workerId);
+    Area areaTarget(@Param("locationId") long locationId);
+    List<Area> lockRelatedAreas(@Param("workerId") long workerId, @Param("locationId") long locationId);
     Long lockValidAreaLocation(@Param("locationId") long locationId);
     Long lockArea(@Param("workerId") long workerId,@Param("locationId") long locationId);
     int insertArea(@Param("workerId") long workerId,@Param("locationId") long locationId);

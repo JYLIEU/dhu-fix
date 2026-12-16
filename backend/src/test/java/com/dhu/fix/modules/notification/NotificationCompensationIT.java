@@ -283,4 +283,49 @@ class NotificationCompensationIT {
                 "SELECT COUNT(1) FROM notification WHERE order_id = ?", Long.class, 8000L + 3002L);
         assertThat(lateCount).isEqualTo(1L);
     }
+
+    @Test
+    void shouldPersistBatchAndAllReadAcrossPagesWithoutTouchingOtherUsersOrEventKeys() {
+        identityStub.setActor(2001L, RoleCodes.REPORTER);
+        for (int i = 1; i <= 25; i++) {
+            notificationService.persistIdempotently(new com.dhu.fix.modules.notification.contracts.NotificationCommand(
+                    "sys:page:" + i, 2001L, null, "SYSTEM", "分页消息-" + i));
+        }
+        notificationService.persistIdempotently(new com.dhu.fix.modules.notification.contracts.NotificationCommand(
+                "sys:other:1", 3001L, null, "SYSTEM", "其他账号消息"));
+
+        var page1 = notificationController.list(new NotificationQuery(null, null, 1, 20)).data();
+        var page2 = notificationController.list(new NotificationQuery(null, null, 2, 20)).data();
+        assertThat(page1.total()).isEqualTo(25L);
+        assertThat(page1.records()).hasSize(20);
+        assertThat(page2.records()).hasSize(5);
+
+        List<Long> batchIds = List.of(page1.records().get(0).id(), page1.records().get(1).id());
+        var batchRes = notificationController.markBatchRead(
+                new com.dhu.fix.modules.notification.dto.NotificationBatchReadRequest(batchIds)).data();
+        assertThat(batchRes.updatedCount()).isEqualTo(2);
+        assertThat(batchRes.unreadCount()).isEqualTo(23L);
+
+        // 跨账号混入他人通知 ID -> 整批拒绝，不修改任何记录
+        identityStub.setActor(3001L, RoleCodes.WORKER);
+        long otherId = notificationController.list(new NotificationQuery(null, null, 1, 20)).data().records().get(0).id();
+        identityStub.setActor(2001L, RoleCodes.REPORTER);
+        long thirdId = page1.records().get(2).id();
+        assertThatThrownBy(() -> notificationController.markBatchRead(
+                new com.dhu.fix.modules.notification.dto.NotificationBatchReadRequest(List.of(thirdId, otherId))))
+                .isInstanceOf(BusinessException.class)
+                .extracting("code").isEqualTo(404);
+        assertThat(jdbc.queryForObject("SELECT read_at FROM notification WHERE id = ?", java.sql.Timestamp.class, thirdId))
+                .isNull();
+
+        // 一键已阅清理第 1 页和第 2 页剩余全部 23 条，且不影响 3001 的未读消息和 event_key
+        var allRes = notificationController.markAllRead().data();
+        assertThat(allRes.updatedCount()).isEqualTo(23);
+        assertThat(allRes.unreadCount()).isZero();
+        assertThat(notificationController.markAllRead().data().updatedCount()).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(1) FROM notification WHERE receiver_id = 2001", Long.class))
+                .isEqualTo(25L);
+        assertThat(jdbc.queryForObject("SELECT COUNT(1) FROM notification WHERE receiver_id = 3001 AND read_at IS NULL", Long.class))
+                .isEqualTo(1L);
+    }
 }

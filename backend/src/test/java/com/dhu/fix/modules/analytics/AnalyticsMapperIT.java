@@ -214,7 +214,8 @@ class AnalyticsMapperIT {
         assertThat(csvBytes).isNotNull();
         String csv = new String(csvBytes, StandardCharsets.UTF_8);
         assertThat(csv).startsWith("\uFEFF");
-        assertThat(csv).contains("报修总量").contains("\"待处理工单数\",\"1\"").contains("175.00")
+        assertThat(csv).contains("报修总量").contains("\"服务时限达标率(%)\"").doesNotContain("SLA达标率")
+                .contains("\"待处理工单数\",\"1\"").contains("175.00")
                 .contains("\"'=水,管\"\"A\"\"\n二行\"");
     }
 

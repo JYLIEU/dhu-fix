@@ -3,14 +3,18 @@ package com.dhu.fix.modules.notification.controller;
 import com.dhu.fix.common.actor.ActorAccessor;
 import com.dhu.fix.common.result.ApiResponse;
 import com.dhu.fix.common.result.PageResult;
+import com.dhu.fix.modules.notification.dto.NotificationBatchReadRequest;
 import com.dhu.fix.modules.notification.dto.NotificationQuery;
 import com.dhu.fix.modules.notification.service.NotificationQueryService;
 import com.dhu.fix.modules.notification.service.UrgeService;
+import com.dhu.fix.modules.notification.vo.NotificationBatchReadVO;
 import com.dhu.fix.modules.notification.vo.NotificationVO;
+import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -47,6 +51,18 @@ public class NotificationController {
     @PatchMapping("/notifications/{id}/read")
     public ApiResponse<NotificationVO> markRead(@PathVariable("id") long id) {
         return ApiResponse.success(notificationQueryService.markRead(id, actorAccessor.requireActor()));
+    }
+
+    @PatchMapping("/notifications/read-batch")
+    public ApiResponse<NotificationBatchReadVO> markBatchRead(
+            @Valid @RequestBody NotificationBatchReadRequest request) {
+        return ApiResponse.success(
+                notificationQueryService.markBatchRead(request.ids(), actorAccessor.requireActor()));
+    }
+
+    @PatchMapping("/notifications/read-all")
+    public ApiResponse<NotificationBatchReadVO> markAllRead() {
+        return ApiResponse.success(notificationQueryService.markAllRead(actorAccessor.requireActor()));
     }
 
     @GetMapping("/orders/{id}/urge-availability")

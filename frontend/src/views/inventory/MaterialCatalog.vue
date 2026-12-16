@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
+import { useAuthStore } from '@/stores/auth'
 import {
   createCategory,
   createMaterial,
@@ -11,6 +12,13 @@ import {
   type Material,
   type MaterialCategory
 } from '@/api/inventory'
+
+const auth = useAuthStore()
+// 物料与分类维护仅后勤管理员、系统管理员可见/可操作，维修人员只读查询。
+const canManage = computed(() => {
+  const roles = auth.currentUser?.roles ?? []
+  return roles.includes('LOGISTICS_ADMIN') || roles.includes('SYS_ADMIN')
+})
 
 const loading = ref(false)
 const materials = ref<Material[]>([])
@@ -158,8 +166,8 @@ onMounted(async () => {
       </el-select>
       <el-checkbox v-model="lowStockOnly" @change="load">仅低库存</el-checkbox>
       <el-button type="primary" @click="load">查询</el-button>
-      <el-button type="primary" plain @click="openCreate">新建物料</el-button>
-      <el-button @click="categoryDialog = true">分类管理</el-button>
+      <el-button v-if="canManage" type="primary" plain @click="openCreate">新建物料</el-button>
+      <el-button v-if="canManage" @click="categoryDialog = true">分类管理</el-button>
     </div>
 
     <el-table v-loading="loading" :data="materials" border>
@@ -183,7 +191,7 @@ onMounted(async () => {
           <el-tag :type="row.status === 1 ? 'success' : 'info'">{{ row.status === 1 ? '启用' : '停用' }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="100">
+      <el-table-column v-if="canManage" label="操作" width="100">
         <template #default="{ row }">
           <el-button size="small" text type="primary" @click="openEdit(row)">编辑</el-button>
         </template>
@@ -199,7 +207,7 @@ onMounted(async () => {
       @current-change="load"
     />
 
-    <el-dialog v-model="dialogVisible" :title="editingId ? '编辑物料' : '新建物料'" width="560px">
+    <el-dialog v-if="canManage" v-model="dialogVisible" :title="editingId ? '编辑物料' : '新建物料'" width="560px">
       <el-form label-width="100px">
         <el-form-item label="物料编码">
           <el-input v-model="form.sku" :disabled="editingId !== null" maxlength="64" />
@@ -237,7 +245,7 @@ onMounted(async () => {
       </template>
     </el-dialog>
 
-    <el-dialog v-model="categoryDialog" title="物料分类" width="520px">
+    <el-dialog v-if="canManage" v-model="categoryDialog" title="物料分类" width="520px">
       <div class="category-add">
         <el-input v-model="newCategoryName" placeholder="新分类名称" maxlength="64" />
         <el-button type="primary" @click="addCategory">添加</el-button>

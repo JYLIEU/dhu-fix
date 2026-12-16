@@ -15,7 +15,10 @@ public interface SlaEventMapper {
 
     SlaEvent findByEventKey(@Param("eventKey") String eventKey);
 
-    int markEscalated(@Param("id") long id, @Param("lastError") String lastError, @Param("now") Instant now);
+    int markEscalated(@Param("id") long id,
+                      @Param("lastError") String lastError,
+                      @Param("now") Instant now,
+                      @Param("claimedAt") Instant claimedAt);
 
     List<SlaEvent> selectDueOrStuckEvents(@Param("now") Instant now,
                                           @Param("stuckBefore") Instant stuckBefore,
@@ -29,16 +32,19 @@ public interface SlaEventMapper {
                       @Param("retryCount") int retryCount,
                       @Param("nextRetryAt") Instant nextRetryAt,
                       @Param("lastError") String lastError,
-                      @Param("now") Instant now);
+                      @Param("now") Instant now,
+                      @Param("claimedAt") Instant claimedAt);
 
     int markFailed(@Param("id") long id,
                    @Param("retryCount") int retryCount,
                    @Param("lastError") String lastError,
-                   @Param("now") Instant now);
+                   @Param("now") Instant now,
+                   @Param("claimedAt") Instant claimedAt);
 
     int markTerminal(@Param("id") long id,
                      @Param("status") String status,
-                     @Param("now") Instant now);
+                     @Param("now") Instant now,
+                     @Param("claimedAt") Instant claimedAt);
 
     int countConsecutiveAcceptReassignsSinceLastCycle(@Param("orderId") long orderId);
 

@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import { formatShanghaiTime as formatTime } from '@/utils/m4Formatters'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { useAuthStore } from '@/stores/auth'
 import {
   createMaterialRequest,
   listMaterialRequests,
@@ -15,6 +17,9 @@ import {
 } from '@/api/inventory'
 
 const route = useRoute()
+const auth = useAuthStore()
+// 领用物料后端仅限维修人员（RoleGuard.requireWorker），非维修人员不显示新建领用单入口。
+const canRequest = computed(() => (auth.currentUser?.roles ?? []).includes('WORKER'))
 const loading = ref(false)
 const requests = ref<MaterialRequestView[]>([])
 const materials = ref<Material[]>([])
@@ -162,9 +167,6 @@ async function submitCreate() {
   await load()
 }
 
-function formatTime(value?: string) {
-  return value ? new Date(value).toLocaleString() : '-'
-}
 
 onMounted(async () => {
   await Promise.all([load(), loadMaterials()])
@@ -182,7 +184,7 @@ onMounted(async () => {
       </el-select>
       <el-input-number v-model="orderId" :min="1" :controls="false" placeholder="工单 ID" />
       <el-button type="primary" @click="load">查询</el-button>
-      <el-button type="primary" plain @click="createDialog = true">新建领用单</el-button>
+      <el-button type="primary" plain v-if="canRequest" @click="createDialog = true">新建领用单</el-button>
     </div>
 
     <el-table v-loading="loading" :data="requests" border>
@@ -237,7 +239,7 @@ onMounted(async () => {
       @current-change="load"
     />
 
-    <el-dialog v-model="createDialog" title="新建领用单" width="720px">
+    <el-dialog v-if="canRequest" v-model="createDialog" title="新建领用单" width="720px">
       <el-form label-width="110px">
         <el-form-item label="维修记录 ID">
           <el-input-number v-model="createForm.repairRecordId" :min="1" :controls="false" />

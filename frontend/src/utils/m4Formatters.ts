@@ -77,7 +77,11 @@ export function formatNotificationType(type: string): DisplayMeta {
   return NOTIFICATION_TYPE_META[type] ?? { label: '系统消息', tagType: 'info' }
 }
 
-export function formatNotificationContent(type: string, content: string): string {
+export function formatNotificationContent(type: string, content: string, eventKey = ''): string {
+  if ((/^order:\d+:v\d+:(ASSIGN|CLAIM)$/.test(eventKey) || eventKey.startsWith('sla:reassigned:'))
+      && !content.includes('以当前维修任务为准')) {
+    return `${content} 请以当前维修任务为准。`
+  }
   if (type !== 'URGE') return content
   return content.replace(/（当前状态：([A-Z_]+)）/, (_, status: string) => `（当前状态：${formatOrderStatus(status).label}）`)
 }
@@ -183,7 +187,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   ORDER_CLAIM: '维修抢单',
   ORDER_TRANSFER: '维修转派',
   ORDER_REASSIGN_EXPIRED: '超时自动重派',
-  SLA_LOCAL_EXECUTE: '单工单 SLA 验收处置',
+  SLA_LOCAL_EXECUTE: '单工单超时验收处置',
   NOTIFICATION_LOCAL_COMPENSATE: '单工单通知补偿',
   ORDER_REDISPATCH_REWORK: '返修重新派单',
   ORDER_BATCH_DISPATCH: '批量自动派单',
@@ -213,7 +217,7 @@ export function formatAuditAction(action: string): string {
 export const AUDIT_TARGET_TYPE_LABELS: Record<string, string> = {
   REPAIR_ORDER: '报修工单',
   SLA_RULE: '服务时限标准',
-  SLA_EVENT: '超时预警事件',
+  SLA_EVENT: '超时处置记录',
   NOTIFICATION: '站内消息',
   FILE_METADATA: '附件',
   MATERIAL: '维修物料',
@@ -288,10 +292,10 @@ export function formatRuleDuration(minutes: number | null | undefined): string {
  * 将后端返回的 UTC ISO 时间转为 Asia/Shanghai (UTC+8) 展示文本。
  */
 export function formatShanghaiTime(utcIso?: string | null): string {
-  if (!utcIso) return '--'
+  if (!utcIso || !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(utcIso)) return '--'
   const d = new Date(utcIso)
   if (Number.isNaN(d.getTime())) return '--'
-  return new Intl.DateTimeFormat('zh-CN', {
+  const parts = new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Asia/Shanghai',
     year: 'numeric',
     month: '2-digit',
@@ -299,10 +303,11 @@ export function formatShanghaiTime(utcIso?: string | null): string {
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
-    hour12: false
-  })
-    .format(d)
-    .replace(/\//g, '-')
+    hourCycle: 'h23'
+  }).formatToParts(d)
+  const map = Object.fromEntries(parts.map((part) => [part.type, part.value]))
+  const hour = map.hour === '24' ? '00' : map.hour
+  return `${map.year}-${map.month}-${map.day} ${hour}:${map.minute}:${map.second}（北京时间）`
 }
 
 /**

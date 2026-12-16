@@ -65,6 +65,20 @@ export function flowActionText(action?: string) {
   return action ? (FLOW_ACTION_TEXT[action] ?? action) : '-'
 }
 
-export function formatTime(value?: string) {
-  return value ? new Date(value).toLocaleString() : '-'
+export { formatShanghaiTime as formatTime } from './m4Formatters'
+
+import { formatShanghaiTime } from './m4Formatters'
+
+const DEADLINE_NOT_APPLICABLE_STATUSES = new Set(['COMPLETED', 'CANCELLED', 'REJECTED'])
+
+export function formatOrderDeadline(deadline?: string | null, status?: string): string {
+  const formatted = formatShanghaiTime(deadline)
+  if (formatted !== '--') return formatted
+  return status && DEADLINE_NOT_APPLICABLE_STATUSES.has(status) ? '不适用' : '未设置时限'
+}
+
+export function deadlineLabelForStatus(status?: string): string {
+  if (status === 'ASSIGNED') return '接单截止时间'
+  if (status === 'PROCESSING') return '维修截止时间'
+  return '当前阶段截止时间'
 }

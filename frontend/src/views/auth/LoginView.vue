@@ -43,7 +43,7 @@ async function submit() {
         </el-form-item>
         <el-button class="login-button" type="primary" native-type="submit" :loading="auth.isLoading">登录</el-button>
       </el-form>
-      <p class="session-hint">刷新或关闭页面后需要重新登录。</p>
+      <p class="session-hint">刷新或关闭页面后需要重新登录。使用公共电脑时，请在离开前退出登录。</p>
       <router-link to="/register">没有账号，注册报修账号</router-link>
     </el-card>
   </main>

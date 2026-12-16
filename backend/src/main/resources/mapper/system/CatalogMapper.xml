@@ -124,6 +124,21 @@
     FROM worker_area a LEFT JOIN campus_location l ON l.id=a.location_id <include refid="AreaLocationJoins"/>
     WHERE a.worker_id=#{workerId} ORDER BY a.location_id
   </select>
+  <select id="areaTarget" useCache="false" flushCache="true" resultType="com.dhu.fix.modules.system.dto.CatalogModels$Area">
+    SELECT id AS location_id,name,level,parent_id,status,TRUE AS valid FROM campus_location WHERE id=#{locationId} FOR UPDATE
+  </select>
+  <!-- Target chain has already been validated and locked. Only valid descendants may be removed. -->
+  <select id="lockRelatedAreas" useCache="false" flushCache="true" resultType="com.dhu.fix.modules.system.dto.CatalogModels$Area">
+    SELECT a.location_id,l.name,l.level,l.parent_id,l.status,TRUE AS valid
+    FROM worker_area a JOIN campus_location l ON l.id=a.location_id
+    <include refid="AreaLocationJoins"/>
+    JOIN campus_location target ON target.id=#{locationId}
+    LEFT JOIN campus_location upper_loc ON upper_loc.id=target.parent_id
+    WHERE a.worker_id=#{workerId} AND <include refid="ValidAreaLocation"/>
+      AND (l.id IN (target.id,target.parent_id,upper_loc.parent_id)
+           OR target.id IN (l.parent_id,p.parent_id))
+    ORDER BY a.location_id FOR UPDATE
+  </select>
   <select id="lockValidAreaLocation" useCache="false" resultType="java.lang.Long">
     SELECT l.id FROM campus_location l <include refid="AreaLocationJoins"/>
     WHERE l.id=#{locationId} AND <include refid="ValidAreaLocation"/> FOR UPDATE

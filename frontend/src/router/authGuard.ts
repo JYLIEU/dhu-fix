@@ -64,6 +64,14 @@ export function installAuthGuard(router: Router, auth: AuthStore) {
 
     if (!auth.isAuthenticated) return { path: LOGIN_PATH, query: { redirect: to.fullPath } }
 
+    if (to.name === 'm1-entry') {
+      const roles = auth.currentUser?.roles ?? []
+      const manage = !roles.includes('WORKER') && roles.includes('SYS_ADMIN')
+      const path = manage && safeRedirect(router, '/admin/system/users', roles)
+        ? '/admin/system/users' : '/account/profile'
+      return { path, query: to.query, hash: to.hash }
+    }
+
     if (!hasRouteAccess(to, auth.currentUser?.roles ?? [])) {
       ElMessage.error('无权限访问此页面')
       return authenticatedDestination(router, undefined, auth.currentUser?.roles ?? [])

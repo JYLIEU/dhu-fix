@@ -93,7 +93,18 @@ async function rejectRequest(error: HttpError): Promise<never> {
   const message = contextualMessage ?? (error.response?.status === 403
     ? body?.message || '无权限执行此操作'
     : body?.message || error.message || '网络异常')
-  ElMessage.error(message.replace(/^用户名/, '登录账号'))
+  const m1Hints: Record<string, string> = {
+    '容量不能低于当前负载': '容量不能低于正在处理的工单数，请重新查询后调整。',
+    '人员容量更新冲突': '人员信息已变化，请重新查询后再保存。',
+    '原密码不正确': '原密码不正确，请检查后重新输入。',
+    '当前密码不正确': '当前密码不正确，请重新输入后再确认注销。',
+    '凭证更新冲突，请重新登录': '登录信息已变化，请重新登录后再试。',
+    '服务区域位置不存在、已停用或层级关系不合法': '该位置或上级已停用或设置有误，请先检查位置字典。',
+    '技能类别不存在或已停用': '该故障类别已停用或不存在，请检查故障类别后再维护技能。',
+    '同一范围内已有该名称（包含停用项）': '该名称已被使用，请换一个名称，或查找并启用原记录。'
+  }
+  const isM1 = /^\/(admin\/(workers|users|dictionaries)|users\/me)\//.test(config?.url ?? '')
+  ElMessage.error(isM1 && Object.prototype.hasOwnProperty.call(m1Hints, message) ? m1Hints[message] : message.replace(/^用户名/, '登录账号'))
   return Promise.reject(error)
 }
 

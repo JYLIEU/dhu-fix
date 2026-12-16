@@ -13,9 +13,31 @@ public record NotificationVO(
         String content,
         boolean read,
         Instant readAt,
-        Instant createdAt
+        Instant createdAt,
+        Boolean orderAccessible,
+        String orderStatus,
+        Boolean workerTaskAccessible
 ) {
+    public NotificationVO(long id,
+                          long receiverId,
+                          Long orderId,
+                          String eventKey,
+                          String type,
+                          String content,
+                          boolean read,
+                          Instant readAt,
+                          Instant createdAt) {
+        this(id, receiverId, orderId, eventKey, type, content, read, readAt, createdAt, null, null, null);
+    }
+
     public static NotificationVO from(Notification n) {
+        return from(n, null, null, null);
+    }
+
+    public static NotificationVO from(Notification n,
+                                      Boolean orderAccessible,
+                                      String orderStatus,
+                                      Boolean workerTaskAccessible) {
         return new NotificationVO(
                 n.getId(),
                 n.getReceiverId(),
@@ -25,7 +47,10 @@ public record NotificationVO(
                 n.getContent(),
                 n.getReadAt() != null,
                 n.getReadAt(),
-                n.getCreatedAt()
+                n.getCreatedAt(),
+                orderAccessible,
+                orderStatus,
+                workerTaskAccessible
         );
     }
 }

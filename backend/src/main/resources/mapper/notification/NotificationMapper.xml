@@ -60,6 +60,16 @@
           AND read_at IS NULL
     </update>
 
+    <select id="countOwnedByIds" resultType="long">
+        SELECT COUNT(1)
+        FROM notification
+        WHERE receiver_id = #{receiverId}
+          AND id IN
+        <foreach collection="ids" item="nid" open="(" separator="," close=")">
+            #{nid}
+        </foreach>
+    </select>
+
     <update id="markBatchRead">
         UPDATE notification
         SET read_at = #{now},
@@ -70,5 +80,13 @@
         <foreach collection="ids" item="nid" open="(" separator="," close=")">
             #{nid}
         </foreach>
+    </update>
+
+    <update id="markAllRead">
+        UPDATE notification
+        SET read_at = #{now},
+            updated_at = #{now}
+        WHERE receiver_id = #{receiverId}
+          AND read_at IS NULL
     </update>
 </mapper>
