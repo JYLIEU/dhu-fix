@@ -13,6 +13,7 @@ import com.dhu.fix.modules.files.contracts.FileStorageService;
 import com.dhu.fix.modules.sla.contracts.SlaDeadline;
 import com.dhu.fix.modules.workorder.contracts.WorkOrderService;
 import com.dhu.fix.modules.workorder.dto.CreateOrderDTO;
+import com.dhu.fix.modules.workorder.dto.UpdateOrderDTO;
 import com.dhu.fix.modules.workorder.entity.OrderAttachment;
 import com.dhu.fix.modules.workorder.entity.RepairOrder;
 import com.dhu.fix.modules.workorder.enums.OrderStatus;
@@ -125,28 +126,91 @@ public class WorkOrderServiceImpl implements WorkOrderService, WorkOrderCommandS
         order.setUpdatedAt(now);
         repairOrderMapper.insert(order);
 
-        List<Long> fileIds = dto.getFileIds();
-        if (fileIds != null && !fileIds.isEmpty()) {
-            FileStorageService fileStorageService = fileStorageServiceProvider.getIfAvailable();
-            if (fileStorageService == null) {
-                throw new BusinessException(503, "文件服务未启用，无法关联报修附件");
-            }
-            for (Long fileId : fileIds) {
-                if (fileId == null || orderAttachmentMapper.countByOrderFileType(order.getId(), fileId, "REPORT") > 0) {
-                    continue;
-                }
-                // 文件绑定与附件关联同事务提交/回滚，避免附件已写入而文件仍为 UNBOUND
-                fileStorageService.bind(fileId, order.getId(), actor);
-                OrderAttachment attachment = new OrderAttachment();
-                attachment.setOrderId(order.getId());
-                attachment.setFileId(fileId);
-                attachment.setRepairRound(1);
-                attachment.setType("REPORT");
-                attachment.setCreatedAt(now);
-                orderAttachmentMapper.insert(attachment);
-            }
-        }
+        bindReportAttachments(order.getId(), dto.getFileIds(), actor, 1, now);
         return OrderStateWriter.toSnapshot(order);
+    }
+
+    /**
+     * 报修人补充编辑被退回（NEED_INFO）工单的内容。只更新内容字段，不改状态、不写流转记录；
+     * 位置变更后按新位置重算校区。保存与重新提交分开，编辑后仍需另行 resubmit。
+     */
+    @Override
+    @OperationLog(action = "ORDER_EDIT", targetType = "REPAIR_ORDER", targetIdSpel = "#orderId")
+    @Transactional(rollbackFor = Exception.class)
+    public OrderSnapshot updateOrder(long orderId, UpdateOrderDTO dto, Actor actor) {
+        if (actor == null || actor.userId() == null) {
+            throw new BusinessException(401, "未认证");
+        }
+        RepairOrder order = repairOrderMapper.selectByIdForUpdate(orderId);
+        if (order == null) {
+            throw new BusinessException(404, "工单不存在");
+        }
+        if (!actor.userId().equals(order.getReporterId())) {
+            throw new BusinessException(403, "仅报修人本人可编辑工单");
+        }
+        if (OrderStatus.of(order.getStatus()) != OrderStatus.NEED_INFO) {
+            throw new BusinessException(409, "仅被退回补充资料的工单可编辑，请刷新后重试");
+        }
+        requireVersion(order, dto.getExpectedVersion());
+
+        Instant now = Instant.now(clock);
+        Priority priority = Priority.of(dto.getPriority());
+        Long campusId = campusResolverPort.resolveCampusId(dto.getLocationId()).orElse(null);
+        String title = dto.getTitle().trim();
+        int affected = repairOrderMapper.updateContent(
+                orderId,
+                dto.getExpectedVersion(),
+                dto.getCategoryId(),
+                dto.getLocationId(),
+                campusId,
+                title,
+                dto.getDescription(),
+                priority.name(),
+                now);
+        if (affected != 1) {
+            throw new BusinessException(409, "工单已被其他操作修改，请刷新后重试");
+        }
+
+        bindReportAttachments(orderId, dto.getFileIds(), actor,
+                order.getRepairRound() == null ? 1 : order.getRepairRound(), now);
+
+        order.setCategoryId(dto.getCategoryId());
+        order.setLocationId(dto.getLocationId());
+        order.setCampusId(campusId);
+        order.setTitle(title);
+        order.setDescription(dto.getDescription());
+        order.setPriority(priority.name());
+        order.setVersion(dto.getExpectedVersion() + 1);
+        order.setUpdatedAt(now);
+        return OrderStateWriter.toSnapshot(order);
+    }
+
+    /**
+     * 绑定报修附件：文件绑定与附件关联同事务提交/回滚，避免附件已写入而文件仍为 UNBOUND。
+     * 已存在的 (order, file, REPORT) 关联跳过，保证重复提交幂等。
+     */
+    private void bindReportAttachments(long orderId, List<Long> fileIds, Actor actor,
+                                       int repairRound, Instant now) {
+        if (fileIds == null || fileIds.isEmpty()) {
+            return;
+        }
+        FileStorageService fileStorageService = fileStorageServiceProvider.getIfAvailable();
+        if (fileStorageService == null) {
+            throw new BusinessException(503, "文件服务未启用，无法关联报修附件");
+        }
+        for (Long fileId : fileIds) {
+            if (fileId == null || orderAttachmentMapper.countByOrderFileType(orderId, fileId, "REPORT") > 0) {
+                continue;
+            }
+            fileStorageService.bind(fileId, orderId, actor);
+            OrderAttachment attachment = new OrderAttachment();
+            attachment.setOrderId(orderId);
+            attachment.setFileId(fileId);
+            attachment.setRepairRound(repairRound);
+            attachment.setType("REPORT");
+            attachment.setCreatedAt(now);
+            orderAttachmentMapper.insert(attachment);
+        }
     }
 
     @Override

@@ -44,6 +44,22 @@ public interface RepairOrderMapper {
                      @Param("completedAt") Instant completedAt,
                      @Param("updatedAt") Instant updatedAt);
 
+    /**
+     * 报修人补充编辑工单内容（标题/描述/类别/位置/优先级），不改状态。
+     * 位置变更后校区由服务层重算传入；version 不匹配返回 0 行，调用方回滚并返回 409。
+     *
+     * @return 影响行数，必须为 1，否则调用方回滚并返回 409
+     */
+    int updateContent(@Param("id") long id,
+                      @Param("expectedVersion") long expectedVersion,
+                      @Param("categoryId") long categoryId,
+                      @Param("locationId") long locationId,
+                      @Param("campusId") Long campusId,
+                      @Param("title") String title,
+                      @Param("description") String description,
+                      @Param("priority") String priority,
+                      @Param("updatedAt") Instant updatedAt);
+
     /** 审核/补充/驳回等只改非状态字段的场景（如记录原因）。 */
     int updateReviewReason(@Param("id") long id,
                            @Param("expectedVersion") long expectedVersion,

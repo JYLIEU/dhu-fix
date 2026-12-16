@@ -31,6 +31,12 @@ const m2Routes: RouteRecordRaw[] = [
         meta: { title: '工单详情' }
       },
       {
+        path: 'orders/:orderId/edit',
+        name: 'm2-order-edit',
+        component: () => import('@/views/workorder/EditOrderView.vue'),
+        meta: { title: '编辑工单' }
+      },
+      {
         path: 'review',
         name: 'm2-order-review',
         component: () => import('@/views/workorder/OrderReviewView.vue'),

@@ -14,6 +14,7 @@ import com.dhu.fix.modules.workorder.contracts.WorkOrderQueryService;
 import com.dhu.fix.modules.workorder.contracts.WorkOrderService;
 import com.dhu.fix.modules.workorder.dto.CreateOrderDTO;
 import com.dhu.fix.modules.workorder.dto.OrderActionDTO;
+import com.dhu.fix.modules.workorder.dto.UpdateOrderDTO;
 import com.dhu.fix.modules.workorder.dto.OrderQuery;
 import com.dhu.fix.modules.workorder.dto.ReviewOrderDTO;
 import com.dhu.fix.modules.workorder.service.CampusBackfillResult;
@@ -29,6 +30,7 @@ import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -83,6 +85,16 @@ public class WorkOrderController {
     @GetMapping("/orders/{id}")
     public ApiResponse<OrderView> detail(@PathVariable long id) {
         return ApiResponse.success(queryService.getDetail(id, actorAccessor.requireActor()));
+    }
+
+    /**
+     * 报修人补充编辑被退回（NEED_INFO）工单的内容，不改状态。
+     * 编辑保存后仍处 NEED_INFO，重新提交审核需另行调用 resubmit。
+     */
+    @PutMapping("/orders/{id}")
+    public ApiResponse<OrderSnapshot> update(@PathVariable long id,
+                                             @Valid @RequestBody UpdateOrderDTO dto) {
+        return ApiResponse.success(commandService.updateOrder(id, dto, actorAccessor.requireActor()));
     }
 
     @GetMapping("/orders/{id}/flows")

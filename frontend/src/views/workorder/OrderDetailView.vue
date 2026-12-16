@@ -247,6 +247,14 @@ async function cancel() {
   await refresh()
 }
 
+function goEdit() {
+  if (!order.value) return
+  router.push({
+    path: `/m2/orders/${order.value.id}/edit`,
+    query: { returnTo: router.resolve({ path: `/m2/orders/${order.value.id}`, query: entryQuery.value }).fullPath }
+  })
+}
+
 async function resubmit() {
   if (!order.value) return
   const { value } = await ElMessageBox.prompt('请说明本次补充或修改的内容', '重新提交审核', {
@@ -367,6 +375,7 @@ watch(orderId, () => {
           plain
           @click="cancel"
         >撤销工单</el-button>
+        <el-button v-if="isReporterOwner && order.status === 'NEED_INFO'" type="primary" plain @click="goEdit">编辑工单</el-button>
         <el-button v-if="isReporterOwner && order.status === 'NEED_INFO'" type="primary" @click="resubmit">补充资料并重新提交</el-button>
         <el-button v-if="isAdmin && order.status === 'PENDING_REVIEW'" type="warning" plain @click="router.push('/m2/review')">前往审核</el-button>
         <el-button v-if="isAdmin && order.status === 'TO_ASSIGN'" type="primary" @click="router.push('/m2/dispatch')">前往派单</el-button>

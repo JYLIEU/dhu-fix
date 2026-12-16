@@ -94,6 +94,16 @@ export interface CreateOrderPayload {
   requestKey?: string
 }
 
+export interface UpdateOrderPayload {
+  title: string
+  description?: string
+  categoryId: number
+  locationId: number
+  priority: string
+  fileIds?: number[]
+  expectedVersion: number
+}
+
 export interface OrderActionPayload {
   expectedVersion: number
   reason?: string
@@ -128,6 +138,10 @@ export function listOrders(params: OrderQuery) {
 
 export function getOrder(orderId: number) {
   return request<OrderView>({ url: `/orders/${orderId}`, method: 'get' })
+}
+
+export function updateOrder(orderId: number, payload: UpdateOrderPayload) {
+  return request<OrderSnapshot>({ url: `/orders/${orderId}`, method: 'put', data: payload })
 }
 
 export function listOrderFlows(orderId: number, params?: { page?: number; size?: number }) {

@@ -181,6 +181,21 @@
           AND version = #{expectedVersion}
     </update>
 
+    <!-- 报修人补充编辑工单内容：不改状态，version 不匹配则影响 0 行，调用方必须校验并回滚 -->
+    <update id="updateContent">
+        UPDATE repair_order
+        SET category_id = #{categoryId},
+            location_id = #{locationId},
+            campus_id = #{campusId},
+            title = #{title},
+            description = #{description},
+            priority = #{priority},
+            version = version + 1,
+            updated_at = #{updatedAt}
+        WHERE id = #{id}
+          AND version = #{expectedVersion}
+    </update>
+
     <update id="updateReviewReason">
         UPDATE repair_order
         SET review_reason = #{reviewReason},
