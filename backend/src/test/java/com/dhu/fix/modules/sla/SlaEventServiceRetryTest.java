@@ -83,8 +83,8 @@ class SlaEventServiceRetryTest {
                 .doNothing().when(notifications).publish(any());
 
         service.executeClaimedEvent(event, NOW);
-        verify(mapper).markRetryWait(eq(41L), eq(1), eq(NOW.plusSeconds(120)), anyString(), eq(NOW));
-        verify(mapper, never()).markTerminal(eq(41L), anyString(), any());
+        verify(mapper).markRetryWait(eq(41L), eq(1), eq(NOW.plusSeconds(120)), anyString(), eq(NOW), eq(NOW));
+        verify(mapper, never()).markTerminal(eq(41L), anyString(), any(), any());
 
         event.setRetryCount(1);
         service.executeClaimedEvent(event, NOW.plusSeconds(120));
@@ -93,10 +93,10 @@ class SlaEventServiceRetryTest {
         InOrder steps = inOrder(dispatch, notifications, mapper);
         steps.verify(dispatch).reassignExpired(eq(701L), eq(8L), eq(ACCEPT_KEY), any(Actor.class));
         steps.verify(notifications).publish(commands.capture());
-        steps.verify(mapper).markRetryWait(eq(41L), eq(1), any(), anyString(), eq(NOW));
+        steps.verify(mapper).markRetryWait(eq(41L), eq(1), any(), anyString(), eq(NOW), eq(NOW));
         steps.verify(dispatch).reassignExpired(eq(701L), eq(8L), eq(ACCEPT_KEY), any(Actor.class));
         steps.verify(notifications).publish(commands.capture());
-        steps.verify(mapper).markTerminal(41L, "REASSIGNED", NOW.plusSeconds(120));
+        steps.verify(mapper).markTerminal(41L, "REASSIGNED", NOW.plusSeconds(120), NOW.plusSeconds(120));
         verify(dispatch, times(2)).reassignExpired(eq(701L), eq(8L), eq(ACCEPT_KEY), any(Actor.class));
         assertThat(commands.getAllValues()).hasSize(2).allSatisfy(command -> {
             assertThat(command.eventKey()).isEqualTo("sla:reassigned:" + ACCEPT_KEY);
@@ -118,10 +118,10 @@ class SlaEventServiceRetryTest {
         SlaEvent event = event("ACCEPT_TIMEOUT");
 
         service.executeClaimedEvent(event, NOW);
-        verify(mapper).markRetryWait(eq(41L), eq(1), any(), anyString(), eq(NOW));
-        verify(mapper, never()).markTerminal(eq(41L), anyString(), any());
+        verify(mapper).markRetryWait(eq(41L), eq(1), any(), anyString(), eq(NOW), eq(NOW));
+        verify(mapper, never()).markTerminal(eq(41L), anyString(), any(), any());
         service.executeClaimedEvent(event, NOW.plusSeconds(120));
-        verify(mapper).markTerminal(41L, "ESCALATED", NOW.plusSeconds(120));
+        verify(mapper).markTerminal(41L, "ESCALATED", NOW.plusSeconds(120), NOW.plusSeconds(120));
         verify(directory, times(2)).listAdminUserIdsByCampus(7L);
         ArgumentCaptor<NotificationCommand> sent = ArgumentCaptor.forClass(NotificationCommand.class);
         verify(notifications, times(2)).publish(sent.capture());
@@ -142,7 +142,7 @@ class SlaEventServiceRetryTest {
 
         service.executeClaimedEvent(event("ACCEPT_TIMEOUT"), NOW);
 
-        verify(mapper).markEscalated(41L, "通知未投递：该校区无有效后勤管理员", NOW);
+        verify(mapper).markEscalated(41L, "通知未投递：该校区无有效后勤管理员", NOW, NOW);
         verifyNoInteractions(notifications);
     }
 
@@ -155,7 +155,7 @@ class SlaEventServiceRetryTest {
 
         service.executeClaimedEvent(event("ACCEPT_TIMEOUT"), NOW);
 
-        verify(mapper).markTerminal(41L, "SKIPPED_CONFLICT", NOW);
+        verify(mapper).markTerminal(41L, "SKIPPED_CONFLICT", NOW, NOW);
         verifyNoInteractions(notifications, directory);
     }
 
@@ -168,7 +168,7 @@ class SlaEventServiceRetryTest {
 
         service.executeClaimedEvent(event("ACCEPT_TIMEOUT"), NOW);
 
-        verify(mapper).markTerminal(41L, "REASSIGNED", NOW);
+        verify(mapper).markTerminal(41L, "REASSIGNED", NOW, NOW);
         verifyNoInteractions(notifications, directory);
     }
 
@@ -185,10 +185,10 @@ class SlaEventServiceRetryTest {
         SlaEvent event = event("ACCEPT_TIMEOUT");
 
         service.executeClaimedEvent(event, NOW);
-        verify(mapper).markRetryWait(eq(41L), eq(1), any(), anyString(), eq(NOW));
-        verify(mapper, never()).markTerminal(eq(41L), anyString(), any());
+        verify(mapper).markRetryWait(eq(41L), eq(1), any(), anyString(), eq(NOW), eq(NOW));
+        verify(mapper, never()).markTerminal(eq(41L), anyString(), any(), any());
         service.executeClaimedEvent(event, NOW.plusSeconds(120));
-        verify(mapper).markTerminal(41L, "NOTIFIED", NOW.plusSeconds(120));
+        verify(mapper).markTerminal(41L, "NOTIFIED", NOW.plusSeconds(120), NOW.plusSeconds(120));
         ArgumentCaptor<NotificationCommand> sent = ArgumentCaptor.forClass(NotificationCommand.class);
         verify(notifications, times(2)).publish(sent.capture());
         assertThat(sent.getAllValues()).extracting(NotificationCommand::eventKey)
@@ -209,8 +209,45 @@ class SlaEventServiceRetryTest {
         assertThat(sent.getAllValues()).extracting(NotificationCommand::receiverId).containsExactly(104L, 207L);
         assertThat(sent.getAllValues()).extracting(NotificationCommand::eventKey)
                 .containsOnly("sla:remind:701:1:8:REPAIR_TIMEOUT");
-        verify(mapper).markTerminal(41L, "NOTIFIED", NOW);
+        verify(mapper).markTerminal(41L, "NOTIFIED", NOW, NOW);
         verifyNoInteractions(dispatchProvider);
+    }
+
+    @Test
+    void staleLeaseSkipsAdminFailureNotificationWhenMarkFailedUpdatesZeroRows() {
+        when(mapper.claimForProcessing(eq(41L), eq(NOW), any())).thenReturn(1);
+        when(orderProvider.getIfAvailable()).thenReturn(orders);
+        when(orders.findByOrderId(701L)).thenThrow(new IllegalStateException("transient failure"));
+        when(mapper.markFailed(eq(41L), eq(3), anyString(), eq(NOW), eq(NOW))).thenReturn(0);
+        SlaEvent event = event("ACCEPT_TIMEOUT");
+        event.setRetryCount(2);
+
+        service.executeClaimedEvent(event, NOW);
+
+        verify(mapper).markFailed(eq(41L), eq(3), anyString(), eq(NOW), eq(NOW));
+        verifyNoInteractions(notifications);
+    }
+
+    @Test
+    void activeLeaseSendsAdminFailureNotificationWhenMarkFailedUpdatesOneRow() {
+        when(mapper.claimForProcessing(eq(41L), eq(NOW), any())).thenReturn(1);
+        when(orderProvider.getIfAvailable()).thenReturn(orders);
+        when(orders.findByOrderId(701L)).thenReturn(Optional.of(order("ASSIGNED", 8, 1, 4)));
+        when(dispatchProvider.getIfAvailable()).thenReturn(dispatch);
+        when(dispatch.reassignExpired(eq(701L), eq(8L), eq(ACCEPT_KEY), any()))
+                .thenThrow(new IllegalStateException("persistent failure"));
+        when(mapper.markFailed(eq(41L), eq(3), anyString(), eq(NOW), eq(NOW))).thenReturn(1);
+        when(directoryProvider.getIfAvailable()).thenReturn(directory);
+        when(directory.listAdminUserIdsByCampus(7L)).thenReturn(List.of(207L));
+        SlaEvent event = event("ACCEPT_TIMEOUT");
+        event.setRetryCount(2);
+
+        service.executeClaimedEvent(event, NOW);
+
+        ArgumentCaptor<NotificationCommand> sent = ArgumentCaptor.forClass(NotificationCommand.class);
+        verify(notifications).publish(sent.capture());
+        assertThat(sent.getValue().eventKey()).isEqualTo("sla:failed:" + ACCEPT_KEY);
+        assertThat(sent.getValue().receiverId()).isEqualTo(207L);
     }
 
     @Test
