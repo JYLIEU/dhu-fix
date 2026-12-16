@@ -22,8 +22,6 @@ export interface AppMenuGroup {
   items: AppMenuItem[]
 }
 
-const WORK_ORDER_ROLES = ['REPORTER', 'WORKER', 'LOGISTICS_ADMIN', 'SYS_ADMIN']
-
 export const appMenus: AppMenuGroup[] = [
   {
     title: '维修执行（M3）',
@@ -37,8 +35,10 @@ export const appMenus: AppMenuGroup[] = [
   {
     title: '报修与工单（M2）',
     items: [
-      { path: '/m2/orders', title: '我的工单', roles: WORK_ORDER_ROLES },
-      { path: '/m2/orders/create', title: '在线报修', roles: WORK_ORDER_ROLES },
+      { path: '/m2/orders', title: '我的工单', roles: ['REPORTER'] },
+      { path: '/m2/orders', title: '维修工单', roles: ['WORKER'] },
+      { path: '/m2/orders', title: '工单管理', roles: ['LOGISTICS_ADMIN', 'SYS_ADMIN'] },
+      { path: '/m2/orders/create', title: '在线报修', roles: ['REPORTER', 'WORKER', 'LOGISTICS_ADMIN', 'SYS_ADMIN'] },
       { path: '/m2/review', title: '工单审核', roles: ['LOGISTICS_ADMIN', 'SYS_ADMIN'] },
       { path: '/m2/dispatch', title: '调度中心', roles: ['LOGISTICS_ADMIN', 'SYS_ADMIN'] },
       { path: '/m2/claim', title: '抢单大厅', roles: ['WORKER'] }
@@ -64,12 +64,17 @@ export const appMenus: AppMenuGroup[] = [
   }
 ]
 
-/** 按角色过滤菜单：返回不含空分组的菜单副本。 */
+/** 按角色过滤菜单：返回不含空分组的菜单副本；同一 path 只保留首个可见项，避免侧栏重复入口。 */
 export function filterMenus(roles: string[]): AppMenuGroup[] {
   const visible = (item: AppMenuItem) => !item.roles || item.roles.some((r) => roles.includes(r))
+  const seenPaths = new Set<string>()
   return appMenus
     .map((group) => {
-      const items = group.items.filter(visible)
+      const items = group.items.filter((item) => {
+        if (!visible(item) || seenPaths.has(item.path)) return false
+        seenPaths.add(item.path)
+        return true
+      })
       if (!roles.includes('WORKER') || !items.some(item => item.path === '/m1')) return { ...group, items }
       const children = items.filter(item => item.path.startsWith('/account/'))
       return { ...group, items: items.filter(item => !children.includes(item))

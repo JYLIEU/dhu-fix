@@ -72,9 +72,21 @@ describe('统一外壳菜单按角色聚合过滤', () => {
     expect(items).toContain('/inventory/materials')
   })
 
-  it('每个菜单项 path 唯一，避免侧栏出现重复入口', () => {
-    const paths = appMenus.flatMap((g) => g.items.map((i) => i.path))
-    expect(new Set(paths).size).toBe(paths.length)
+  it('每个角色过滤后菜单项 path 唯一，避免侧栏出现重复入口', () => {
+    for (const roles of [['REPORTER'], ['WORKER'], ['LOGISTICS_ADMIN'], ['SYS_ADMIN'], ['WORKER', 'LOGISTICS_ADMIN']]) {
+      const paths = pathsOf(roles)
+      expect(new Set(paths).size).toBe(paths.length)
+    }
+  })
+
+  it.each([
+    ['REPORTER', '我的工单'],
+    ['WORKER', '维修工单'],
+    ['LOGISTICS_ADMIN', '工单管理'],
+    ['SYS_ADMIN', '工单管理']
+  ])('%s 的工单列表菜单标题为「%s」', (role, title) => {
+    const item = filterMenus([role]).flatMap((group) => group.items).find((i) => i.path === '/m2/orders')
+    expect(item?.title).toBe(title)
   })
 })
 
