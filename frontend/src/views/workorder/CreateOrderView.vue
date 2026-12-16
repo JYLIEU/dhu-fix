@@ -305,13 +305,6 @@ function resetForm() {
           >{{ item.name }}（#{{ item.fileId }}）</el-tag>
         </div>
       </el-form-item>
-      <el-form-item label="幂等键">
-        <el-input v-model="form.requestKey" disabled>
-          <template #append>
-            <el-button @click="form.requestKey = newRequestKey()">重新生成</el-button>
-          </template>
-        </el-input>
-      </el-form-item>
       <el-form-item v-if="duplicates.length" label="重复提醒">
         <el-alert title="发现相似未结工单，请确认是否重复报修" type="warning" :closable="false">
           <div v-for="item in duplicates" :key="item.id" class="duplicate-item">
