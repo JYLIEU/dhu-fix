@@ -39,7 +39,9 @@ export const appMenus: AppMenuGroup[] = [
       ] },
       { path: '/maintenance/tasks', title: '维修工作', roles: ['WORKER'], tabs: [
         { path: '/maintenance/tasks', title: '维修任务' },
+        { path: '/m2/orders', title: '维修工单' },
         { path: '/m2/claim', title: '抢单大厅' },
+        { path: '/inventory/materials', title: '物料目录' },
         { path: '/m2/orders/create', title: '在线报修' }
       ] },
       { path: '/m2/orders', title: '工单管理', roles: ['LOGISTICS_ADMIN', 'SYS_ADMIN'], tabs: [
@@ -48,10 +50,10 @@ export const appMenus: AppMenuGroup[] = [
         { path: '/m2/dispatch', title: '调度中心' },
         { path: '/m2/orders/create', title: '在线报修' }
       ] },
-      { path: '/inventory/materials', title: '物料管理', roles: ['WORKER', 'LOGISTICS_ADMIN', 'SYS_ADMIN'], tabs: [
+      { path: '/inventory/materials', title: '物料管理', roles: ['LOGISTICS_ADMIN', 'SYS_ADMIN'], tabs: [
         { path: '/inventory/materials', title: '物料目录' },
-        { path: '/inventory/requests', title: '领用与库存', roles: ['LOGISTICS_ADMIN', 'SYS_ADMIN'] },
-        { path: '/inventory/stock', title: '入库与库存流水', roles: ['LOGISTICS_ADMIN', 'SYS_ADMIN'] }
+        { path: '/inventory/requests', title: '领用与库存' },
+        { path: '/inventory/stock', title: '入库与库存流水' }
       ] }
     ]
   },

@@ -15,15 +15,14 @@ describe('统一外壳菜单按角色聚合过滤', () => {
     expect(pathsOf([])).toEqual(['/account/profile'])
   })
 
-  it('WORKER 看到维修工作与物料管理入口，看不到领用单管理与入库流水，也看不到管理员统计菜单', () => {
+  it('WORKER 只有维修工作入口，二级含维修工单、抢单大厅与物料目录，看不到管理页面', () => {
     expect(groupsOf(['WORKER'])).toEqual(['维修服务（M2/M3）', '验收与统计（M4）', '账号与系统（M1）'])
     const items = pathsOf(['WORKER'])
-    expect(items).toEqual(expect.arrayContaining(['/maintenance/tasks', '/inventory/materials']))
-    expect(items).not.toContain('/inventory/requests')
-    expect(items).not.toContain('/inventory/stock')
+    expect(items).toContain('/maintenance/tasks')
+    expect(items).not.toContain('/inventory/materials')
     expect(items).not.toContain('/statistics/overview')
     const tabs = serviceTabs(['WORKER'])
-    expect(tabs).toContain('/m2/claim')
+    expect(tabs).toEqual(expect.arrayContaining(['/maintenance/tasks', '/m2/orders', '/m2/claim', '/inventory/materials', '/m2/orders/create']))
     expect(tabs).not.toContain('/inventory/requests')
     expect(tabs).not.toContain('/inventory/stock')
     expect(tabs).not.toContain('/m2/review')
