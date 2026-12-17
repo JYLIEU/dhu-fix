@@ -140,10 +140,10 @@ describe('M4 统一外壳角色菜单与通知同步', () => {
     expect(html).not.toContain('href="/admin/sla-rules"')
     expect(html).not.toContain('href="/admin/operation-logs"')
     expect(html).not.toContain('href="/admin/performance"')
-    expect(html).not.toMatch(/数据统计|服务时限管理|系统运维/)
+    expect(html).not.toMatch(/数据概览|系统管理/)
   })
 
-  it('维修人员额外可见维修任务，不可见管理员统计、时限管理与系统运维', async () => {
+  it('维修人员额外可见维修任务，不可见管理员统计与系统管理', async () => {
     const html = await renderLayoutForRoles(['WORKER'])
     expect(html).toContain('href="/maintenance/tasks"')
     expect(html).toContain('href="/quality/workbench"')
@@ -152,31 +152,45 @@ describe('M4 统一外壳角色菜单与通知同步', () => {
     expect(html).not.toContain('href="/admin/sla-rules"')
     expect(html).not.toContain('href="/admin/operation-logs"')
     expect(html).not.toContain('href="/admin/performance"')
-    expect(html).not.toMatch(/数据统计|服务时限管理|系统运维/)
+    expect(html).not.toMatch(/数据概览|系统管理/)
   })
 
-  it('后勤管理员可见数据统计与服务时限管理一级菜单，侧栏不平铺二级入口且不可见系统运维', async () => {
+  it('后勤管理员侧栏为数据概览、工单中心、物料管理、服务时限管理，且不平铺二级入口', async () => {
     const html = await renderLayoutForRoles(['LOGISTICS_ADMIN'], '/statistics/workers')
     expect(html).toContain('href="/statistics/overview"')
-    expect(html).toContain('数据统计')
+    expect(html).toContain('数据概览')
+    expect(html).toContain('href="/m2/orders"')
+    expect(html).toContain('工单中心')
+    expect(html).toContain('href="/inventory/materials"')
+    expect(html).toContain('物料管理')
     expect(html).toContain('href="/admin/sla-rules"')
     expect(html).toContain('服务时限管理')
+    expect(html).not.toContain('系统管理')
     expect(html).not.toContain('href="/statistics/workers"')
     expect(html).not.toContain('href="/statistics/materials"')
     expect(html).not.toContain('href="/admin/sla-events"')
+    expect(html).not.toContain('href="/admin/system/users"')
     expect(html).not.toContain('href="/admin/operation-logs"')
     expect(html).not.toContain('href="/admin/performance"')
     expect(html).not.toContain('系统运维')
   })
 
-  it('系统管理员可见全部 5 个 M4 一级菜单且侧栏不平铺二级页面', async () => {
+  it('系统管理员侧栏为数据概览、工单中心、物料管理、规则与运维（可折叠）、系统管理', async () => {
     const html = await renderLayoutForRoles(['SYS_ADMIN'], '/admin/performance')
-    expect(html).toContain('href="/quality/workbench"')
     expect(html).toContain('href="/notifications"')
     expect(html).toContain('href="/statistics/overview"')
+    expect(html).toContain('数据概览')
+    expect(html).toContain('href="/m2/orders"')
+    expect(html).toContain('工单中心')
+    expect(html).toContain('href="/inventory/materials"')
+    expect(html).toContain('规则与运维')
+    expect(html).toContain('服务时限管理')
+    expect(html).toContain('系统运维')
     expect(html).toContain('href="/admin/sla-rules"')
     expect(html).toContain('href="/admin/operation-logs"')
-    expect(html).toContain('系统运维')
+    expect(html).toContain('href="/admin/system/users"')
+    expect(html).toContain('系统管理')
+    expect(html).not.toContain('href="/quality/workbench"')
     expect(html).not.toContain('href="/statistics/workers"')
     expect(html).not.toContain('href="/statistics/materials"')
     expect(html).not.toContain('href="/admin/sla-events"')
@@ -210,8 +224,10 @@ describe('M4 统一外壳角色菜单与通知同步', () => {
     }
 
     const cases: Array<[string[], string, string, string, string[]]> = [
-      [['LOGISTICS_ADMIN'], '/statistics/workers', '数据统计', '维修人员效率排行', ['报修服务总览', '维修人员效率排行', '物料成本分析']],
+      [['LOGISTICS_ADMIN'], '/statistics/workers', '数据概览', '维修人员效率排行', ['报修服务总览', '维修人员效率排行', '物料成本分析']],
       [['LOGISTICS_ADMIN'], '/admin/sla-events', '服务时限管理', '超时预警与处置', ['服务时限标准', '超时预警与处置']],
+      [['LOGISTICS_ADMIN'], '/quality/workbench', '工单中心', '验收与评价', ['报修工单', '工单审核', '派单调度', '验收与评价']],
+      [['SYS_ADMIN'], '/admin/sla-events', '服务时限管理', '超时预警与处置', ['服务时限标准', '超时预警与处置']],
       [['SYS_ADMIN'], '/admin/performance', '系统运维', '接口性能监控', ['系统操作日志', '接口性能监控']]
     ]
 

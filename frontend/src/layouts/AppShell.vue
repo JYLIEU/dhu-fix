@@ -9,6 +9,25 @@ const auth = useAuthStore()
 
 const title = computed(() => (route.meta.title as string | undefined) ?? '东华校园智能报修')
 const menus = computed(() => filterMenus(auth.currentUser?.roles ?? []))
+// 侧栏按扁平列表渲染，避免分组包裹造成行间距不一致；M1 入口保留 returnTo 透传
+// 含 children 的入口（如「规则与运维」）渲染为可折叠子菜单
+const menuItems = computed(() => {
+  const seen = new Set<string>()
+  const items: Array<{ path: string; title: string; isM1: boolean; children?: Array<{ path: string; title: string }> }> = []
+  for (const group of menus.value) {
+    const isM1 = group.title.endsWith('（M1）')
+    for (const item of group.items) {
+      if (item.children?.length) {
+        items.push({ path: item.path, title: item.title, isM1, children: item.children.map((child) => ({ path: child.path, title: child.title })) })
+        continue
+      }
+      if (seen.has(item.path)) continue
+      seen.add(item.path)
+      items.push({ path: item.path, title: item.title, isM1 })
+    }
+  }
+  return items
+})
 // 详情页/工作台等子页面用 meta.sectionTab 指定归属的一级入口，保证侧栏高亮不丢
 const activeMenu = computed(() => {
   const anchored = (route.meta.sectionTab as string | undefined) ?? route.path
@@ -23,12 +42,18 @@ const returnTo = computed(() => route.matched.some(record => record.path === '/m
     <el-aside width="220px" class="app-aside">
       <div class="brand">东华校园智能报修</div>
       <el-menu :default-active="activeMenu" router class="app-menu">
-        <el-menu-item-group v-for="group in menus" :key="group.title">
-          <el-menu-item v-for="item in group.items" :key="item.path" :index="item.path"
-            :route="item.tabs && group.title.endsWith('（M1）') ? { path: item.path, query: { returnTo } } : undefined">
+        <template v-for="item in menuItems" :key="item.path">
+          <el-sub-menu v-if="item.children" :index="`submenu:${item.title}`">
+            <template #title>{{ item.title }}</template>
+            <el-menu-item v-for="child in item.children" :key="child.path" :index="child.path">
+              {{ child.title }}
+            </el-menu-item>
+          </el-sub-menu>
+          <el-menu-item v-else :index="item.path"
+            :route="item.isM1 ? { path: item.path, query: { returnTo } } : undefined">
             {{ item.title }}
           </el-menu-item>
-        </el-menu-item-group>
+        </template>
       </el-menu>
     </el-aside>
     <el-container class="content">
@@ -50,7 +75,12 @@ const returnTo = computed(() => route.matched.some(record => record.path === '/m
 }
 .app-menu { border-right: none; --el-menu-bg-color: #162436; --el-menu-hover-bg-color: #233951; --el-menu-text-color: #c0c4cc; }
 .app-menu :deep(.el-menu-item.is-active) { color: #fff; background: var(--el-color-primary); }
-.app-menu :deep(.el-menu-item-group__title) { color: #8a93a6; font-size: 12px; }
+.app-menu :deep(.el-sub-menu__title) { color: #c0c4cc; }
+.app-menu :deep(.el-sub-menu__title:hover) { background: #233951; }
+.app-menu :deep(.el-sub-menu .el-menu) { background: #162436; }
+.app-menu :deep(.el-sub-menu .el-menu-item) { background: #162436; }
+.app-menu :deep(.el-sub-menu .el-menu-item:hover) { background: #233951; }
+.app-menu :deep(.el-sub-menu .el-menu-item.is-active) { background: var(--el-color-primary); }
 .content { min-width: 0; }
 .app-header {
   display: flex; align-items: center; justify-content: space-between; gap: 14px;

@@ -61,11 +61,12 @@ describe('M2 工单列表在二级导航下仍然可达', () => {
     expect(html).toContain('ORDER_LIST_PAGE')
   })
 
-  it('管理员在 /m2/orders 看到工单列表、审核与调度 tab 及列表页面', async () => {
+  it('管理员在 /m2/orders 看到报修工单、工单审核、派单调度与验收与评价 tab 及列表页面', async () => {
     const html = await renderAt('/m2/orders', ['LOGISTICS_ADMIN'])
-    expect(html).toContain('工单列表')
+    expect(html).toContain('报修工单')
     expect(html).toContain('工单审核')
-    expect(html).toContain('调度中心')
+    expect(html).toContain('派单调度')
+    expect(html).toContain('验收与评价')
     expect(html).toContain('ORDER_LIST_PAGE')
   })
 

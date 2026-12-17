@@ -84,34 +84,3 @@ const m4Routes: RouteRecordRaw[] = [
 export default m4Routes
 
 export const m4Pages = m4LeafRoutes
-
-function menuTab(path: string) {
-  const page = m4Pages.find((item) => item.path === path)
-  if (!page) {
-    throw new Error(`Missing M4 route definition for ${path}`)
-  }
-  return {
-    path: page.path,
-    title: page.meta?.title as string,
-    roles: page.meta?.roles as string[] | undefined
-  }
-}
-
-function groupMenuItem(title: string, paths: string[]) {
-  const tabs = paths.map(menuTab)
-  const roles = Array.from(new Set(tabs.flatMap((tab) => tab.roles ?? [])))
-  return {
-    path: tabs[0].path,
-    title,
-    roles: roles.length > 0 ? roles : undefined,
-    tabs
-  }
-}
-
-export const m4MenuItems = [
-  menuTab('/quality/workbench'),
-  menuTab('/notifications'),
-  groupMenuItem('数据统计', ['/statistics/overview', '/statistics/workers', '/statistics/materials']),
-  groupMenuItem('服务时限管理', ['/admin/sla-rules', '/admin/sla-events']),
-  groupMenuItem('系统运维', ['/admin/operation-logs', '/admin/performance'])
-]

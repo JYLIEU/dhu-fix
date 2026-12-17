@@ -12,8 +12,7 @@ const auth = useAuthStore()
 
 const tabs = computed(() => {
   const menus = filterMenus(auth.currentUser?.roles ?? [])
-  const m4Group = menus.find((group) => group.title === '验收与统计（M4）')
-  return activeMenuSection(m4Group ? [m4Group] : [], route.path)?.tabs ?? []
+  return activeMenuSection(menus, route.path)?.tabs ?? []
 })
 
 function goTab(path: string) {

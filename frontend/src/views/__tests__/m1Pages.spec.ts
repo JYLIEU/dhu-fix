@@ -28,6 +28,7 @@ async function render(component: object, roles = ['REPORTER'], exposeMenuTargets
   } else app.use(ElementPlus)
   // Element菜单本身渲染li而非a；仅此用例以框架替身暴露真实模板传入的index。
   if (exposeMenuTargets) app.component('ElMenuItem', defineComponent({ props: { index: String }, setup: (props, { slots }) => () => h('a', { href: props.index }, slots.default?.()) }))
+  if (exposeMenuTargets) app.component('ElSubMenu', defineComponent({ props: { index: String }, setup: (_, { slots }) => () => h('div', { class: 'el-sub-menu' }, [slots.title?.(), slots.default?.()]) }))
   app.provide(ID_INJECTION_KEY, { prefix: 100, current: 0 })
   app.provide(ZINDEX_INJECTION_KEY, { current: 0 })
   const auth = useAuthStore(pinia)
@@ -45,23 +46,23 @@ describe('M1页面真实组件结构', () => {
   it('公共顶栏只保留真实用户名菜单，没有基础服务顶栏入口', async () => { const html = await render(App); expect(html).not.toContain('基础服务首页'); expect(html).toContain('trusted'); expect(html).not.toContain('账号安全与退出') })
   it('左侧保留业务菜单，M1 仅提供两个直接入口', async () => {
     const html = await render(AppShell, ['WORKER', 'LOGISTICS_ADMIN', 'SYS_ADMIN'], true)
-    for (const title of ['维修工作', '工单管理', '物料管理']) expect(html).toContain(title)
+    for (const title of ['维修工作', '工单中心', '物料管理']) expect(html).toContain(title)
     expect(html).toContain('href="/account/profile"')
     expect(html).toContain('href="/admin/system/users"')
-    expect(html).not.toMatch(/el-sub-menu|个人信息|账号安全|账号管理|字典与人员目录|account\/security|system\/directory/)
+    expect(html).not.toMatch(/个人信息|账号安全|账号与角色|字典与人员目录|account\/security|system\/directory/)
   })
   it.each([
     ['/account/profile', '个人账户', '个人信息', '账号安全'],
     ['/account/security', '个人账户', '账号安全', '个人信息'],
-    ['/admin/system/users', '系统管理', '账号管理', '字典与人员目录'],
-    ['/admin/system/directory', '系统管理', '字典与人员目录', '账号管理']
+    ['/admin/system/users', '系统管理', '账号与角色', '字典与人员目录'],
+    ['/admin/system/directory', '系统管理', '字典与人员目录', '账号与角色']
   ])('直达 %s 左侧选中一级入口，右侧仅显示对应按钮', async (path, section, selected, other) => {
     const shell = await render(AppShell, ['SYS_ADMIN'], false, path)
     expect(shell.replace(/<!--.*?-->/g, "")).toMatch(new RegExp('<li[^>]*is-active[^>]*>\\s*' + section))
-    expect(shell).not.toMatch(/el-sub-menu|个人信息|账号安全|账号管理|字典与人员目录/)
+    expect(shell).not.toMatch(/个人信息|账号安全|账号与角色|字典与人员目录/)
     const html = await render(M1Layout, ['SYS_ADMIN'], false, path)
     expect(html).not.toMatch(/个人账户|系统管理/)
-    expect(html).not.toMatch(section === '个人账户' ? /账号管理|字典与人员目录/ : /个人信息|账号安全/)
+    expect(html).not.toMatch(section === '个人账户' ? /账号与角色|字典与人员目录/ : /个人信息|账号安全/)
     expect(html).toContain(other)
     expect(html.match(/aria-current="page"/g)).toHaveLength(1)
     expect(html.split('aria-current="page"')[1].split('</button>')[0]).toContain(selected)
@@ -74,14 +75,24 @@ describe('M1页面真实组件结构', () => {
   it('注册表单包含真实DTO字段和确认密码，无角色选择器', async () => { const html = await render(RegisterView); for (const label of ['登录账号', 'placeholder="请输入登录账号"', '显示名称', '确认密码']) expect(html).toContain(label); expect(html).not.toMatch(/普通注册仅授予|REPORTER|SYS_ADMIN/) })
   it('个人信息从当前Store显示，不暴露Token', async () => { const html = await render(ProfileView, ['WORKER']); expect(html).toContain('真实显示名'); expect(html).toContain('维修人员'); expect(html).not.toContain('test-memory') })
   it('上传空态不包含可公开访问URL，并说明私有边界', async () => { const html = await render(FileUploadView); expect(html).toContain('尚未选择图片'); expect(html).toContain('未绑定'); expect(html).toContain('accept="image/jpeg,image/png"'); expect(html).not.toContain('accessUrl') })
-  it.each(['REPORTER', 'WORKER', 'LOGISTICS_ADMIN'])('%s 只提供个人账户', async role => {
+  it.each(['REPORTER', 'WORKER'])('%s 只提供个人账户', async role => {
     const shell = await render(AppShell, [role])
     expect(shell).toContain('个人账户')
-    expect(shell).not.toMatch(/系统管理|个人信息|账号安全|账号管理|字典与人员目录|el-sub-menu/)
+    expect(shell).not.toMatch(/系统管理|个人信息|账号安全|账号与角色|字典与人员目录|el-sub-menu/)
     const html = await render(M1Layout, [role])
     expect(html).toContain('个人信息')
     expect(html).toContain('账号安全')
-    expect(html).not.toMatch(/个人账户|系统管理|账号管理|字典与人员目录/)
+    expect(html).not.toMatch(/个人账户|系统管理|账号与角色|字典与人员目录/)
+  })
+  it('后勤管理员可见服务时限管理与个人账户，账户页仅显示个人信息与账号安全', async () => {
+    const shell = await render(AppShell, ['LOGISTICS_ADMIN'])
+    expect(shell).toContain('个人账户')
+    expect(shell).toContain('服务时限管理')
+    expect(shell).not.toMatch(/系统管理|个人信息|账号安全|账号与角色|字典与人员目录|el-sub-menu/)
+    const html = await render(M1Layout, ['LOGISTICS_ADMIN'])
+    expect(html).toContain('个人信息')
+    expect(html).toContain('账号安全')
+    expect(html).not.toMatch(/个人账户|系统管理|账号与角色|字典与人员目录/)
   })
   it('管理员菜单提供系统管理入口', async () => expect(await render(AppShell, ['SYS_ADMIN'])).toContain('系统管理'))
   it.each(['REPORTER','WORKER','LOGISTICS_ADMIN','SYS_ADMIN'])('%s 账户页面无重复导航', async role => {
