@@ -9,12 +9,19 @@ import { m4Pages } from '../router/modules/m4-quality'
  * - 谁的模块谁维护自己分组内的菜单项；新增页面时同步在这里登记。
  * - 最终形态可演进为从各模块路由 meta 自动生成，当前先用显式配置，简单直观。
  */
+export interface AppMenuTab {
+  path: string
+  title: string
+  /** 二级菜单可见角色；不填表示一级入口的可见角色均可访问。 */
+  roles?: string[]
+}
+
 export interface AppMenuItem {
   path: string
   title: string
   /** 可见角色；不填表示所有已登录用户可见。 */
   roles?: string[]
-  tabs?: { path: string; title: string }[]
+  tabs?: AppMenuTab[]
 }
 
 export interface AppMenuGroup {
@@ -24,23 +31,14 @@ export interface AppMenuGroup {
 
 export const appMenus: AppMenuGroup[] = [
   {
-    title: '维修执行（M3）',
+    title: '维修服务（M2/M3）',
     items: [
-      { path: '/maintenance/tasks', title: '维修任务', roles: ['WORKER'] },
-      { path: '/inventory/materials', title: '物料目录', roles: ['WORKER', 'LOGISTICS_ADMIN', 'SYS_ADMIN'] },
-      { path: '/inventory/requests', title: '领用与库存', roles: ['LOGISTICS_ADMIN', 'SYS_ADMIN'] },
-      { path: '/inventory/stock', title: '入库与流水', roles: ['LOGISTICS_ADMIN', 'SYS_ADMIN'] }
-    ]
-  },
-  {
-    title: '报修与工单（M2）',
-    items: [
-      { path: '/m2/orders', title: '我的报修', roles: ['REPORTER'], tabs: [
+      { path: '/m2/orders', title: '报修服务', roles: ['REPORTER'], tabs: [
         { path: '/m2/orders', title: '我的报修' },
         { path: '/m2/orders/create', title: '在线报修' }
       ] },
-      { path: '/m2/orders', title: '维修工单', roles: ['WORKER'], tabs: [
-        { path: '/m2/orders', title: '维修工单' },
+      { path: '/maintenance/tasks', title: '维修工作', roles: ['WORKER'], tabs: [
+        { path: '/maintenance/tasks', title: '维修任务' },
         { path: '/m2/claim', title: '抢单大厅' },
         { path: '/m2/orders/create', title: '在线报修' }
       ] },
@@ -49,6 +47,11 @@ export const appMenus: AppMenuGroup[] = [
         { path: '/m2/review', title: '工单审核' },
         { path: '/m2/dispatch', title: '调度中心' },
         { path: '/m2/orders/create', title: '在线报修' }
+      ] },
+      { path: '/inventory/materials', title: '物料管理', roles: ['WORKER', 'LOGISTICS_ADMIN', 'SYS_ADMIN'], tabs: [
+        { path: '/inventory/materials', title: '物料目录' },
+        { path: '/inventory/requests', title: '领用与库存', roles: ['LOGISTICS_ADMIN', 'SYS_ADMIN'] },
+        { path: '/inventory/stock', title: '入库与库存流水', roles: ['LOGISTICS_ADMIN', 'SYS_ADMIN'] }
       ] }
     ]
   },
@@ -82,6 +85,8 @@ export const appMenus: AppMenuGroup[] = [
  */
 export function filterMenus(roles: string[]): AppMenuGroup[] {
   const visible = (item: AppMenuItem) => !item.roles || item.roles.some((r) => roles.includes(r))
+  const visibleTab = (tab: AppMenuTab) => !tab.roles || tab.roles.some((r) => roles.includes(r))
+  const tabsOf = (item: AppMenuItem) => (item.tabs ?? []).filter(visibleTab)
   return appMenus
     .map((group) => {
       const items: AppMenuItem[] = []
@@ -89,14 +94,12 @@ export function filterMenus(roles: string[]): AppMenuGroup[] {
         if (!visible(item)) continue
         const existing = items.find((menu) => menu.path === item.path)
         if (!existing) {
-          items.push({ ...item, tabs: item.tabs ? [...item.tabs] : undefined })
+          items.push({ ...item, tabs: item.tabs ? tabsOf(item) : undefined })
           continue
         }
-        if (item.tabs?.length) {
+        for (const tab of tabsOf(item)) {
           if (!existing.tabs) existing.tabs = []
-          for (const tab of item.tabs) {
-            if (!existing.tabs.some((current) => current.path === tab.path)) existing.tabs.push(tab)
-          }
+          if (!existing.tabs.some((current) => current.path === tab.path)) existing.tabs.push(tab)
         }
       }
       return { ...group, items }

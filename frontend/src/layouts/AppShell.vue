@@ -9,7 +9,11 @@ const auth = useAuthStore()
 
 const title = computed(() => (route.meta.title as string | undefined) ?? '东华校园智能报修')
 const menus = computed(() => filterMenus(auth.currentUser?.roles ?? []))
-const activeMenu = computed(() => activeSection(menus.value, route.path)?.path ?? route.path)
+// 详情页/工作台等子页面用 meta.sectionTab 指定归属的一级入口，保证侧栏高亮不丢
+const activeMenu = computed(() => {
+  const anchored = (route.meta.sectionTab as string | undefined) ?? route.path
+  return activeSection(menus.value, anchored)?.path ?? anchored
+})
 const returnTo = computed(() => route.matched.some(record => record.path === '/m1')
   ? route.query.returnTo : route.fullPath)
 </script>

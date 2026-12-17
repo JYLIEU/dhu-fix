@@ -33,37 +33,46 @@ const m3Routes: RouteRecordRaw[] = [
   {
     path: '/',
     component: () => import('@/layouts/AppShell.vue'),
-    redirect: () => useAuthStore().isAuthenticated ? defaultHome() : '/login',
     children: [
       {
-        path: 'maintenance/tasks',
-        name: 'maintenance-tasks',
-        component: () => import('@/views/maintenance/TaskList.vue'),
-        meta: { title: '维修任务', roles: ['WORKER'] }
-      },
-      {
-        path: 'maintenance/workspace/:orderId',
-        name: 'repair-workspace',
-        component: () => import('@/views/maintenance/RepairWorkspace.vue'),
-        meta: { title: '维修工作台', roles: ['WORKER'] }
-      },
-      {
-        path: 'inventory/materials',
-        name: 'material-catalog',
-        component: () => import('@/views/inventory/MaterialCatalog.vue'),
-        meta: { title: '物料目录', roles: ['WORKER', 'LOGISTICS_ADMIN', 'SYS_ADMIN'] }
-      },
-      {
-        path: 'inventory/requests',
-        name: 'material-requests',
-        component: () => import('@/views/inventory/MaterialRequests.vue'),
-        meta: { title: '领用与库存', roles: ['LOGISTICS_ADMIN', 'SYS_ADMIN'] }
-      },
-      {
-        path: 'inventory/stock',
-        name: 'stock-records',
-        component: () => import('@/views/inventory/StockRecords.vue'),
-        meta: { title: '入库与库存流水', roles: ['LOGISTICS_ADMIN', 'SYS_ADMIN'] }
+        // 与 M2 共用同一层页内二级导航：侧栏只留一级入口，页面内用 tab 切换
+        path: '',
+        component: () => import('@/layouts/SectionLayout.vue'),
+        // redirect 必须挂在最终匹配的记录上，否则会被空路径子路由遮住而不生效
+        redirect: () => useAuthStore().isAuthenticated ? defaultHome() : '/login',
+        children: [
+          {
+            path: 'maintenance/tasks',
+            name: 'maintenance-tasks',
+            component: () => import('@/views/maintenance/TaskList.vue'),
+            meta: { title: '维修任务', roles: ['WORKER'] }
+          },
+          {
+            path: 'maintenance/workspace/:orderId',
+            name: 'repair-workspace',
+            component: () => import('@/views/maintenance/RepairWorkspace.vue'),
+            // 工作台属于维修任务的下钻页面，二级导航仍高亮「维修任务」
+            meta: { title: '维修工作台', roles: ['WORKER'], sectionTab: '/maintenance/tasks' }
+          },
+          {
+            path: 'inventory/materials',
+            name: 'material-catalog',
+            component: () => import('@/views/inventory/MaterialCatalog.vue'),
+            meta: { title: '物料目录', roles: ['WORKER', 'LOGISTICS_ADMIN', 'SYS_ADMIN'] }
+          },
+          {
+            path: 'inventory/requests',
+            name: 'material-requests',
+            component: () => import('@/views/inventory/MaterialRequests.vue'),
+            meta: { title: '领用与库存', roles: ['LOGISTICS_ADMIN', 'SYS_ADMIN'] }
+          },
+          {
+            path: 'inventory/stock',
+            name: 'stock-records',
+            component: () => import('@/views/inventory/StockRecords.vue'),
+            meta: { title: '入库与库存流水', roles: ['LOGISTICS_ADMIN', 'SYS_ADMIN'] }
+          }
+        ]
       }
     ]
   }

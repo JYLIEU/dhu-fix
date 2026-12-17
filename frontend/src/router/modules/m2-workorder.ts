@@ -5,7 +5,7 @@ import type { RouteRecordRaw } from 'vue-router'
  *
  * 统一应用外壳：所有业务页面挂在 AppShell 下（顶栏=应用名+用户信息，
  * 侧栏=按角色聚合的全站菜单，见 layouts/appMenus.ts）。
- * 二级导航沿用 M1 模式：侧栏一级入口 + M2Layout 渲染的页内 tab。
+ * 二级导航沿用 M1 模式：侧栏一级入口 + SectionLayout 渲染的页内 tab。
  */
 const m2Routes: RouteRecordRaw[] = [
   {
@@ -15,7 +15,7 @@ const m2Routes: RouteRecordRaw[] = [
     children: [
       {
         path: '',
-        component: () => import('@/layouts/M2Layout.vue'),
+        component: () => import('@/layouts/SectionLayout.vue'),
         children: [
           {
             path: 'orders',

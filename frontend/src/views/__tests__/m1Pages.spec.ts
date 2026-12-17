@@ -45,7 +45,7 @@ describe('M1页面真实组件结构', () => {
   it('公共顶栏只保留真实用户名菜单，没有基础服务顶栏入口', async () => { const html = await render(App); expect(html).not.toContain('基础服务首页'); expect(html).toContain('trusted'); expect(html).not.toContain('账号安全与退出') })
   it('左侧保留业务菜单，M1 仅提供两个直接入口', async () => {
     const html = await render(AppShell, ['WORKER', 'LOGISTICS_ADMIN', 'SYS_ADMIN'], true)
-    for (const title of ['维修任务', '物料目录', '领用与库存', '入库与流水']) expect(html).toContain(title)
+    for (const title of ['维修工作', '工单管理', '物料管理']) expect(html).toContain(title)
     expect(html).toContain('href="/account/profile"')
     expect(html).toContain('href="/admin/system/users"')
     expect(html).not.toMatch(/el-sub-menu|个人信息|账号安全|账号管理|字典与人员目录|account\/security|system\/directory/)
