@@ -78,10 +78,7 @@ export function formatNotificationType(type: string): DisplayMeta {
 }
 
 export function formatNotificationContent(type: string, content: string, eventKey = ''): string {
-  if ((/^order:\d+:v\d+:(ASSIGN|CLAIM)$/.test(eventKey) || eventKey.startsWith('sla:reassigned:'))
-      && !content.includes('以当前维修任务为准')) {
-    return `${content} 请以当前维修任务为准。`
-  }
+  void eventKey
   if (type !== 'URGE') return content
   return content.replace(/（当前状态：([A-Z_]+)）/, (_, status: string) => `（当前状态：${formatOrderStatus(status).label}）`)
 }
@@ -307,7 +304,7 @@ export function formatShanghaiTime(utcIso?: string | null): string {
   }).formatToParts(d)
   const map = Object.fromEntries(parts.map((part) => [part.type, part.value]))
   const hour = map.hour === '24' ? '00' : map.hour
-  return `${map.year}-${map.month}-${map.day} ${hour}:${map.minute}:${map.second}（北京时间）`
+  return `${map.year}-${map.month}-${map.day} ${hour}:${map.minute}:${map.second}`
 }
 
 /**

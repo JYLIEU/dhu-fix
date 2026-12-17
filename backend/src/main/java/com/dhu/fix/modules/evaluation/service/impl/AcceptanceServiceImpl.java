@@ -156,8 +156,8 @@ public class AcceptanceServiceImpl implements AcceptanceService {
             OptionalLong workerUserId = directory.findUserIdByWorkerId(snapshot.workerId());
             if (workerUserId.isPresent()) {
                 String msg = Boolean.TRUE.equals(req.passed())
-                        ? "工单 #" + orderId + " 第 " + snapshot.repairRound() + " 轮维修已验收通过。"
-                        : "工单 #" + orderId + " 第 " + snapshot.repairRound() + " 轮验收未通过，原因：" + entity.getReason();
+                        ? "工单#" + orderId + "已验收通过。"
+                        : "工单#" + orderId + "验收未通过，需要重新维修。";
                 notificationService.publish(new NotificationCommand(
                         "order:" + orderId + ":v" + updated.version() + ":" + action.name(),
                         workerUserId.getAsLong(),

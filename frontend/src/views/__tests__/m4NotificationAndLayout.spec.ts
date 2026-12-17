@@ -3,7 +3,7 @@ import { createSSRApp, defineComponent, effectScope, h } from 'vue'
 import { renderToString } from '@vue/server-renderer'
 import { createPinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import {
+import ElementPlus, {
   ID_INJECTION_KEY,
   ZINDEX_INJECTION_KEY,
   ElConfigProvider,
@@ -17,7 +17,8 @@ import {
   ElBadge,
   ElButton,
   ElAlert,
-  ElEmpty
+  ElEmpty,
+  ElMessage
 } from 'element-plus'
 import { AxiosHeaders, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios'
 import http from '@/api/http'
@@ -37,6 +38,8 @@ import { listSlaEvents, listSlaRules, publishSlaRule } from '@/api/sla'
 import { useAuthStore } from '@/stores/auth'
 import { emitNotificationSync, onNotificationSync } from '@/utils/m4NotificationSync'
 import AppShell from '@/layouts/AppShell.vue'
+import M4Layout from '@/layouts/M4Layout.vue'
+import { installAuthGuard } from '@/router/authGuard'
 import m4Routes, { m4Pages } from '@/router/modules/m4-quality'
 import M4BusinessNavigation from '@/views/quality/M4BusinessNavigation.vue'
 import NotificationCenter from '@/views/notification/NotificationCenter.vue'
@@ -123,9 +126,10 @@ describe('M4 统一外壳角色菜单与通知同步', () => {
 
   afterEach(() => {
     http.defaults.adapter = originalAdapter
+    vi.restoreAllMocks()
   })
 
-  it('普通报修用户仅见报修/质量/消息/基础服务，不见维修任务、统计与审计', async () => {
+  it('普通报修用户仅见报修/验收与评价/消息中心/个人账户，不见维修任务与管理员菜单', async () => {
     const html = await renderLayoutForRoles(['REPORTER'])
     expect(html).toContain('东华校园智能报修')
     expect(html).toContain('href="/m2/orders"')
@@ -136,34 +140,129 @@ describe('M4 统一外壳角色菜单与通知同步', () => {
     expect(html).not.toContain('href="/admin/sla-rules"')
     expect(html).not.toContain('href="/admin/operation-logs"')
     expect(html).not.toContain('href="/admin/performance"')
+    expect(html).not.toMatch(/数据统计|服务时限管理|系统运维/)
   })
 
-  it('维修人员额外可见维修任务，不可见统计与系统审计', async () => {
+  it('维修人员额外可见维修任务，不可见管理员统计、时限管理与系统运维', async () => {
     const html = await renderLayoutForRoles(['WORKER'])
     expect(html).toContain('href="/maintenance/tasks"')
+    expect(html).toContain('href="/quality/workbench"')
+    expect(html).toContain('href="/notifications"')
     expect(html).not.toContain('href="/statistics/overview"')
+    expect(html).not.toContain('href="/admin/sla-rules"')
     expect(html).not.toContain('href="/admin/operation-logs"')
     expect(html).not.toContain('href="/admin/performance"')
+    expect(html).not.toMatch(/数据统计|服务时限管理|系统运维/)
   })
 
-  it('后勤管理员可见运营统计与 SLA 菜单，不可见系统操作日志', async () => {
-    const html = await renderLayoutForRoles(['LOGISTICS_ADMIN'], '/statistics/overview')
+  it('后勤管理员可见数据统计与服务时限管理一级菜单，侧栏不平铺二级入口且不可见系统运维', async () => {
+    const html = await renderLayoutForRoles(['LOGISTICS_ADMIN'], '/statistics/workers')
     expect(html).toContain('href="/statistics/overview"')
-    expect(html).toContain('href="/statistics/workers"')
-    expect(html).toContain('href="/statistics/materials"')
+    expect(html).toContain('数据统计')
     expect(html).toContain('href="/admin/sla-rules"')
-    expect(html).toContain('href="/admin/sla-events"')
+    expect(html).toContain('服务时限管理')
+    expect(html).not.toContain('href="/statistics/workers"')
+    expect(html).not.toContain('href="/statistics/materials"')
+    expect(html).not.toContain('href="/admin/sla-events"')
     expect(html).not.toContain('href="/admin/operation-logs"')
     expect(html).not.toContain('href="/admin/performance"')
+    expect(html).not.toContain('系统运维')
   })
 
-  it('系统管理员可见系统操作日志与全部运营菜单', async () => {
-    const html = await renderLayoutForRoles(['SYS_ADMIN'], '/admin/operation-logs')
+  it('系统管理员可见全部 5 个 M4 一级菜单且侧栏不平铺二级页面', async () => {
+    const html = await renderLayoutForRoles(['SYS_ADMIN'], '/admin/performance')
+    expect(html).toContain('href="/quality/workbench"')
+    expect(html).toContain('href="/notifications"')
     expect(html).toContain('href="/statistics/overview"')
     expect(html).toContain('href="/admin/sla-rules"')
     expect(html).toContain('href="/admin/operation-logs"')
-    expect(html).toContain('href="/admin/performance"')
+    expect(html).toContain('系统运维')
+    expect(html).not.toContain('href="/statistics/workers"')
+    expect(html).not.toContain('href="/statistics/materials"')
+    expect(html).not.toContain('href="/admin/sla-events"')
+    expect(html).not.toContain('href="/admin/performance"')
   })
+
+  it('直达 M4 二级路由时左侧一级菜单高亮且 M4Layout 横向二级导航按权限高亮', async () => {
+    const renderReal = async (component: object, roles: string[], path: string) => {
+      const app = createSSRApp(component)
+      const pinia = createPinia()
+      const router = createRouter({
+        history: createMemoryHistory(),
+        routes: [
+          {
+            path: '/m4',
+            component: { render: () => null },
+            children: m4Pages.map(({ path, name, meta }) => ({ path, name, meta, component: { render: () => null } }))
+          },
+          { path: '/m2/orders', name: 'm2-orders', component: { render: () => null } }
+        ]
+      })
+      app.use(pinia).use(router).use(ElementPlus)
+      app.provide(ID_INJECTION_KEY, { prefix: 320, current: 0 })
+      app.provide(ZINDEX_INJECTION_KEY, { current: 0 })
+      const auth = useAuthStore(pinia)
+      auth.currentUser = { userId: 1, username: 'admin', displayName: '管理员', roles }
+      auth.accessToken = 'jwt'
+      await router.push(path)
+      await router.isReady()
+      return renderToString(app)
+    }
+
+    const cases: Array<[string[], string, string, string, string[]]> = [
+      [['LOGISTICS_ADMIN'], '/statistics/workers', '数据统计', '维修人员效率排行', ['报修服务总览', '维修人员效率排行', '物料成本分析']],
+      [['LOGISTICS_ADMIN'], '/admin/sla-events', '服务时限管理', '超时预警与处置', ['服务时限标准', '超时预警与处置']],
+      [['SYS_ADMIN'], '/admin/performance', '系统运维', '接口性能监控', ['系统操作日志', '接口性能监控']]
+    ]
+
+    for (const [roles, path, primaryTitle, activeTab, allTabs] of cases) {
+      const shellHtml = await renderReal(AppShell, roles, path)
+      expect(shellHtml.replace(/<!--.*?-->/g, '')).toMatch(new RegExp(`<li[^>]*is-active[^>]*>\\s*${primaryTitle}`))
+
+      const navHtml = await renderReal(M4Layout, roles, path)
+      expect(navHtml).toContain('aria-label="页面导航"')
+      for (const tabTitle of allTabs) {
+        expect(navHtml).toContain(tabTitle)
+      }
+      expect(navHtml.match(/aria-current="page"/g)).toHaveLength(1)
+      expect(navHtml.split('aria-current="page"')[1].split('</button>')[0]).toContain(activeTab)
+    }
+
+    const workbenchNav = await renderReal(M4Layout, ['REPORTER'], '/quality/workbench')
+    expect(workbenchNav).not.toContain('aria-label="页面导航"')
+    const noticeNav = await renderReal(M4Layout, ['WORKER'], '/notifications')
+    expect(noticeNav).not.toContain('aria-label="页面导航"')
+  })
+
+  it('M4 路由守卫保留四类角色权限隔离且默认进入有权限页面', async () => {
+    vi.spyOn(ElMessage, 'error').mockImplementation(() => ({ close: () => undefined }) as never)
+    const placeholder = { render: () => null }
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        ...m4Routes,
+        { path: '/login', name: 'login', component: placeholder },
+        { path: '/m2/orders', name: 'm2-orders', component: placeholder },
+        { path: '/maintenance/tasks', name: 'maintenance-tasks', component: placeholder }
+      ]
+    })
+    const auth = useAuthStore(createPinia())
+    auth.accessToken = 'jwt'
+    installAuthGuard(router, auth)
+
+    auth.currentUser = { userId: 2, username: 'r1', displayName: '报修人', roles: ['REPORTER'] }
+    await router.push('/statistics/overview')
+    expect(router.currentRoute.value.path).toBe('/m2/orders')
+    await router.push('/m4')
+    expect(router.currentRoute.value.name).toBe('quality-workbench')
+
+    auth.currentUser = { userId: 6, username: 'c1', displayName: '后勤', roles: ['LOGISTICS_ADMIN'] }
+    await router.push('/admin/operation-logs')
+    expect(router.currentRoute.value.path).toBe('/statistics/overview')
+    await router.push('/admin/sla-events')
+    expect(router.currentRoute.value.name).toBe('sla-events')
+    expect(router.currentRoute.value.matched.map((r) => r.name)).toContain('m4-entry')
+  }, 20_000)
 
   it('M4 使用统一 AppShell，各模块顶栏均移除验收与评价快捷入口并保留唯一消息角标', async () => {
     const router = createRouter({ history: createMemoryHistory(), routes: m4Routes })
@@ -221,7 +320,7 @@ describe('M4 统一外壳角色菜单与通知同步', () => {
     ])
   })
 
-  it('NotificationCenter 布局移除逐行标为已读并新增勾选框、确定与一键已阅', async () => {
+  it('NotificationCenter 区分筛选区与处理区，使用标为已读/全部已读并展示已选数量', async () => {
     const source = readFileSync(resolve('src/views/notification/NotificationCenter.vue'), 'utf8')
     const selectionPos = source.indexOf('type="selection"')
     const readStatusPos = source.indexOf('label="阅读状态"')
@@ -229,9 +328,18 @@ describe('M4 统一外壳角色菜单与通知同步', () => {
     expect(readStatusPos).toBeGreaterThan(selectionPos)
     expect(source).toContain(':selectable="isRowSelectable"')
     expect(source).toContain('const isRowSelectable = (row: NotificationItem) => !row.read')
-    expect(source).not.toContain('>标为已读<')
-    expect(source).toContain('确定')
-    expect(source).toContain('一键已阅')
+    expect(source).toContain('toolbar-filters')
+    expect(source).toContain('toolbar-actions')
+    expect(source.indexOf('toolbar-filters')).toBeLessThan(source.indexOf('toolbar-actions'))
+    expect(source).toContain('已选 {{ selectedUnreadIds.length }} 条')
+    expect(source).toContain('@change="resetSearch"')
+    expect(source).not.toContain('>确定<')
+    expect(source).not.toContain('一键已阅')
+    expect(source).toContain('标为已读')
+    expect(source).toContain('全部已读')
+    expect(source).toContain('全部已读确认')
+    expect(source).toContain(':disabled="selectedUnreadIds.length === 0 || batchReading || readingAll || loading"')
+    expect(source).toContain(':disabled="unreadTotal === 0 || readingAll || batchReading || loading"')
     expect(source).toContain('查看详情')
     expect(source).toContain('查看相关工单')
     expect(source).toContain('markNotificationsBatchRead')
@@ -298,7 +406,7 @@ describe('M4 统一外壳角色菜单与通知同步', () => {
     })
     expect(activeHtml).toContain('超时预警')
     expect(activeHtml).toContain('#35')
-    expect(activeHtml).toContain('2026-12-16 17:26:56（北京时间）')
+    expect(activeHtml).toContain('2026-12-16 17:26:56')
     expect(activeHtml).toContain('查看相关工单')
     expect(activeHtml).toContain('前往维修任务')
     expect(activeHtml).toContain('返回消息中心')
@@ -322,7 +430,7 @@ describe('M4 统一外壳角色菜单与通知同步', () => {
       showReturnToCenter: false
     })
     expect(releaseHtml).toContain('历史任务解除事件')
-    expect(releaseHtml).toContain('2026-12-16 15:11:31（北京时间）')
+    expect(releaseHtml).toContain('2026-12-16 15:11:31')
     expect(releaseHtml).not.toContain('查看相关工单')
     expect(releaseHtml).not.toContain('前往维修任务')
   })
@@ -363,11 +471,13 @@ describe('M4 统一外壳角色菜单与通知同步', () => {
     await router.isReady()
 
     const html = await renderToString(app)
-    expect(html).toContain('我的消息中心')
+    expect(html).toContain('消息中心')
     expect(html).toContain('未读 0 条')
     expect(html).toContain('仅看未读')
-    expect(html).toContain('确定')
-    expect(html).toContain('一键已阅')
+    expect(html).toContain('已选 0 条')
+    expect(html).toContain('标为已读')
+    expect(html).toContain('全部已读')
+    expect(html).not.toContain('一键已阅')
   })
 
   it('useNotificationOrder 统一区分详情弹窗、查看相关工单与失权拦截，并在会话切换时清理', async () => {

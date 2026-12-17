@@ -97,7 +97,9 @@ public class UrgeServiceImpl implements UrgeService {
 
         long windowBucket = clock.instant().getEpochSecond() / URGE_WINDOW_SECONDS;
         String eventKey = "urge:" + orderId + ":" + windowBucket;
-        String content = "报修人催办工单 #" + orderId + "（当前状态：" + snapshot.status() + "），请尽快处理。";
+        String content = ("ASSIGNED".equals(snapshot.status()) || "PROCESSING".equals(snapshot.status()))
+                ? "工单#" + orderId + "收到催办请求，请及时处理并更新维修进度。"
+                : "工单#" + orderId + "收到催办请求，请及时处理。";
 
         for (Long receiverId : receivers) {
             notificationService.publish(new NotificationCommand(

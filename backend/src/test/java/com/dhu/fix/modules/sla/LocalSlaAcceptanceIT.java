@@ -246,6 +246,7 @@ class LocalSlaAcceptanceIT {
     @Test
     void compensateReturnsFailedFlowIdWhenNoValidReceiverExists() throws Exception {
         Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
+        jdbc.update("UPDATE repair_order SET worker_id = 999 WHERE id = 34");
         jdbc.update("INSERT INTO order_flow (id, order_id, version, repair_round, action, from_status, to_status, "
                         + "campus_id, actor_user_id, old_worker_id, new_worker_id, reason, occurred_at) "
                         + "VALUES (99, 34, 2, 1, 'ASSIGN', 'TO_ASSIGN', 'ASSIGNED', 1, 1, NULL, 999, '缺失维修员', ?)",
@@ -259,6 +260,37 @@ class LocalSlaAcceptanceIT {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.checkedFlows").value(1))
                 .andExpect(jsonPath("$.data.failedFlowIds[0]").value(99));
+    }
+
+    @Test
+    void compensateSkipsObsoleteHistoricalAssignmentsWithoutErrorAndKeepsCurrentAssignment() throws Exception {
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
+        Timestamp t = Timestamp.from(now.minus(5, ChronoUnit.MINUTES));
+        jdbc.update("UPDATE repair_order SET version = 4, repair_round = 2, worker_id = 5, consecutive_timeout_reassigns = 1 WHERE id = 34");
+        jdbc.update("INSERT INTO order_flow (id, order_id, version, repair_round, action, from_status, to_status, "
+                        + "campus_id, actor_user_id, old_worker_id, new_worker_id, reason, occurred_at) VALUES "
+                        + "(91, 34, 2, 1, 'ASSIGN', 'TO_ASSIGN', 'ASSIGNED', 1, 1, NULL, 4, '人工派单', ?), "
+                        + "(92, 34, 3, 2, 'REQUEUE_TIMEOUT', 'ASSIGNED', 'TO_ASSIGN', 1, NULL, 4, NULL, '接单超时自动重派', ?), "
+                        + "(93, 34, 4, 2, 'ASSIGN', 'TO_ASSIGN', 'ASSIGNED', 1, NULL, NULL, 5, '超时重派', ?)",
+                t, t, t);
+
+        String sysAdminToken = login("dhu_admin");
+        mvc.perform(post("/api/admin/sla-local-acceptance/34/compensate")
+                        .header("Authorization", "Bearer " + sysAdminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("orderNo", "M4-TEST-TIMEOUT"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.checkedFlows").value(3))
+                .andExpect(jsonPath("$.data.failedFlowIds").isEmpty());
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notification WHERE order_id = 34 AND event_key = 'order:34:v2:ASSIGN'", Long.class))
+                .isZero();
+        assertThat(jdbc.queryForList("SELECT receiver_id FROM notification WHERE order_id = 34 AND event_key = 'order:34:v3:REQUEUE_TIMEOUT' ORDER BY receiver_id", Long.class))
+                .containsExactly(4L, 6L);
+        assertThat(jdbc.queryForList("SELECT receiver_id FROM notification WHERE order_id = 34 AND event_key = 'sla:reassigned:34:1:2:ACCEPT_TIMEOUT'", Long.class))
+                .containsExactly(5L);
+        assertThat(jdbc.queryForObject("SELECT content FROM notification WHERE order_id = 34 AND event_key = 'sla:reassigned:34:1:2:ACCEPT_TIMEOUT'", String.class))
+                .isEqualTo("工单#34因接单超时已自动改派给您，请及时接单。");
     }
 
     private void insertUser(long id, String username, long roleId) {

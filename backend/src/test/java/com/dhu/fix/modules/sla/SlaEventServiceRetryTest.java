@@ -102,6 +102,7 @@ class SlaEventServiceRetryTest {
             assertThat(command.eventKey()).isEqualTo("sla:reassigned:" + ACCEPT_KEY);
             assertThat(command.receiverId()).isEqualTo(105L);
             assertThat(command.orderId()).isEqualTo(701L);
+            assertThat(command.content()).isEqualTo("工单#701因接单超时已自动改派给您，请及时接单。");
         });
     }
 
@@ -128,6 +129,7 @@ class SlaEventServiceRetryTest {
         assertThat(sent.getAllValues()).allSatisfy(command -> {
             assertThat(command.eventKey()).isEqualTo("sla:escalate:" + ACCEPT_KEY);
             assertThat(command.receiverId()).isEqualTo(207L);
+            assertThat(command.content()).isEqualTo("工单#701已达到自动改派上限，请及时人工处理。");
         });
     }
 
@@ -193,6 +195,8 @@ class SlaEventServiceRetryTest {
         verify(notifications, times(2)).publish(sent.capture());
         assertThat(sent.getAllValues()).extracting(NotificationCommand::eventKey)
                 .containsOnly("sla:no_candidate:" + ACCEPT_KEY);
+        assertThat(sent.getAllValues()).extracting(NotificationCommand::content)
+                .containsOnly("工单#701接单超时且暂无可派维修人员，请及时人工处理。");
     }
 
     @Test
@@ -209,6 +213,8 @@ class SlaEventServiceRetryTest {
         assertThat(sent.getAllValues()).extracting(NotificationCommand::receiverId).containsExactly(104L, 207L);
         assertThat(sent.getAllValues()).extracting(NotificationCommand::eventKey)
                 .containsOnly("sla:remind:701:1:8:REPAIR_TIMEOUT");
+        assertThat(sent.getAllValues()).extracting(NotificationCommand::content)
+                .containsOnly("工单#701已超过维修时限，请及时处理。");
         verify(mapper).markTerminal(41L, "NOTIFIED", NOW, NOW);
         verifyNoInteractions(dispatchProvider);
     }
@@ -248,6 +254,37 @@ class SlaEventServiceRetryTest {
         verify(notifications).publish(sent.capture());
         assertThat(sent.getValue().eventKey()).isEqualTo("sla:failed:" + ACCEPT_KEY);
         assertThat(sent.getValue().receiverId()).isEqualTo(207L);
+        assertThat(sent.getValue().content()).isEqualTo("工单#701超时自动处理连续失败3次，请及时人工处理。");
+    }
+
+    @Test
+    void periodicRemindersUseConciseMessagesWithDynamicBusinessHours() {
+        when(mapper.claimForProcessing(eq(51L), any(), any())).thenReturn(1);
+        when(mapper.claimForProcessing(eq(52L), any(), any())).thenReturn(1);
+        when(orderProvider.getIfAvailable()).thenReturn(orders);
+        when(orders.findByOrderId(701L)).thenReturn(
+                Optional.of(order("TO_ASSIGN", 3, 1, 4)),
+                Optional.of(order("TO_ACCEPT", 6, 1, 4)));
+        when(directoryProvider.getIfAvailable()).thenReturn(directory);
+        when(directory.listAdminUserIdsByCampus(7L)).thenReturn(List.of(207L));
+
+        SlaEvent toAssign = event("TO_ASSIGN_REMIND");
+        toAssign.setId(51L);
+        toAssign.setEventKey("701:1:v3:w2:TO_ASSIGN_REMIND");
+        toAssign.setPhaseVersion(2L);
+        service.executeClaimedEvent(toAssign, NOW);
+
+        SlaEvent toAccept = event("TO_ACCEPT_REMIND");
+        toAccept.setId(52L);
+        toAccept.setEventKey("701:1:v6:w1:TO_ACCEPT_REMIND");
+        toAccept.setPhaseVersion(1L);
+        service.executeClaimedEvent(toAccept, NOW);
+
+        ArgumentCaptor<NotificationCommand> sent = ArgumentCaptor.forClass(NotificationCommand.class);
+        verify(notifications, times(2)).publish(sent.capture());
+        assertThat(sent.getAllValues()).extracting(NotificationCommand::content).containsExactly(
+                "工单#701等待派单已超过8小时，请及时派单。",
+                "工单#701维修完成后，等待您验收已超过24小时，请及时验收。");
     }
 
     @Test

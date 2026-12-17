@@ -1,4 +1,4 @@
-import { m4Pages } from '../router/modules/m4-quality'
+import { m4MenuItems } from '../router/modules/m4-quality'
 
 /**
  * 统一应用外壳的侧栏菜单配置（样板，M3 侧先行）。
@@ -9,12 +9,18 @@ import { m4Pages } from '../router/modules/m4-quality'
  * - 谁的模块谁维护自己分组内的菜单项；新增页面时同步在这里登记。
  * - 最终形态可演进为从各模块路由 meta 自动生成，当前先用显式配置，简单直观。
  */
+export interface AppMenuTab {
+  path: string
+  title: string
+  roles?: string[]
+}
+
 export interface AppMenuItem {
   path: string
   title: string
   /** 可见角色；不填表示所有已登录用户可见。 */
   roles?: string[]
-  tabs?: { path: string; title: string }[]
+  tabs?: AppMenuTab[]
 }
 
 export interface AppMenuGroup {
@@ -46,11 +52,7 @@ export const appMenus: AppMenuGroup[] = [
   },
   {
     title: '验收与统计（M4）',
-    items: m4Pages.map(({ path, meta }) => ({
-      path,
-      title: meta?.title as string,
-      roles: meta?.roles as string[]
-    }))
+    items: m4MenuItems
   },
   {
     title: '账号与系统（M1）',
@@ -69,14 +71,23 @@ export const appMenus: AppMenuGroup[] = [
 
 /** 按角色过滤菜单：返回不含空分组的菜单副本；同一 path 只保留首个可见项，避免侧栏重复入口。 */
 export function filterMenus(roles: string[]): AppMenuGroup[] {
-  const visible = (item: AppMenuItem) => !item.roles || item.roles.some((r) => roles.includes(r))
+  const visible = (item: { roles?: string[] }) => !item.roles || item.roles.some((r) => roles.includes(r))
   const seenPaths = new Set<string>()
   return appMenus
     .map((group) => {
-      const items = group.items.filter((item) => {
-        if (!visible(item) || seenPaths.has(item.path)) return false
+      const items = group.items.flatMap((item) => {
+        if (!visible(item)) return []
+        if (item.tabs) {
+          const visibleTabs = item.tabs.filter(visible)
+          if (visibleTabs.length === 0) return []
+          const entryPath = visibleTabs[0].path
+          if (seenPaths.has(entryPath)) return []
+          seenPaths.add(entryPath)
+          return [{ ...item, path: entryPath, tabs: visibleTabs }]
+        }
+        if (seenPaths.has(item.path)) return []
         seenPaths.add(item.path)
-        return true
+        return [item]
       })
       if (!roles.includes('WORKER') || !items.some(item => item.path === '/m1')) return { ...group, items }
       const children = items.filter(item => item.path.startsWith('/account/'))
@@ -86,6 +97,8 @@ export function filterMenus(roles: string[]): AppMenuGroup[] {
     .filter((group) => group.items.length > 0)
 }
 
-export function activeM1Section(menus: AppMenuGroup[], path: string) {
+export function activeMenuSection(menus: AppMenuGroup[], path: string) {
   return menus.flatMap(group => group.items).find(item => item.tabs?.some(tab => tab.path === path))
 }
+
+export const activeM1Section = activeMenuSection

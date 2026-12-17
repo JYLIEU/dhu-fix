@@ -5,18 +5,22 @@ import com.dhu.fix.modules.notification.service.impl.NotificationServiceImpl;
 import com.dhu.fix.modules.notification.spi.IdentityDirectoryGateway;
 import com.dhu.fix.modules.notification.spi.OrderFlowQueryGateway;
 import com.dhu.fix.modules.notification.spi.OrderFlowView;
+import com.dhu.fix.modules.sla.spi.SlaOrderCandidate;
+import com.dhu.fix.modules.sla.spi.SlaOrderQueryGateway;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
@@ -37,6 +41,7 @@ public class OrderFlowNotificationCompensator {
 
     private final ObjectProvider<OrderFlowQueryGateway> flowQueryGatewayProvider;
     private final ObjectProvider<IdentityDirectoryGateway> directoryGatewayProvider;
+    private final ObjectProvider<SlaOrderQueryGateway> orderQueryGatewayProvider;
     private final NotificationServiceImpl notificationService;
     private final Clock clock;
     private final AtomicLong stableFlowWatermark = new AtomicLong(-1L);
@@ -46,8 +51,18 @@ public class OrderFlowNotificationCompensator {
                                             ObjectProvider<IdentityDirectoryGateway> directoryGatewayProvider,
                                             NotificationServiceImpl notificationService,
                                             Clock clock) {
+        this(flowQueryGatewayProvider, directoryGatewayProvider, null, notificationService, clock);
+    }
+
+    @Autowired
+    public OrderFlowNotificationCompensator(ObjectProvider<OrderFlowQueryGateway> flowQueryGatewayProvider,
+                                            ObjectProvider<IdentityDirectoryGateway> directoryGatewayProvider,
+                                            ObjectProvider<SlaOrderQueryGateway> orderQueryGatewayProvider,
+                                            NotificationServiceImpl notificationService,
+                                            Clock clock) {
         this.flowQueryGatewayProvider = flowQueryGatewayProvider;
         this.directoryGatewayProvider = directoryGatewayProvider;
+        this.orderQueryGatewayProvider = orderQueryGatewayProvider;
         this.notificationService = notificationService;
         this.clock = clock;
     }
@@ -165,13 +180,24 @@ public class OrderFlowNotificationCompensator {
 
     public static NotificationCommand timeoutAssignment(long orderId, String slaEventKey, long receiverUserId) {
         return new NotificationCommand("sla:reassigned:" + slaEventKey, receiverUserId, orderId, "SLA_ALERT",
-                "工单 #" + orderId + " 因前序接单超时已自动改派给您。若仍为当前维修任务，请及时接单。");
+                "工单#" + orderId + "因接单超时已自动改派给您，请及时接单。");
     }
 
     private boolean processSingleFlow(OrderFlowView flow, IdentityDirectoryGateway directory, boolean requireReceiver) {
         if ("REQUEUE_TIMEOUT".equals(flow.action())) {
             return persistTimeoutRequeue(flow.orderId(), flow.version(), flow.campusId(),
                     flow.oldWorkerId(), directory, requireReceiver);
+        }
+        if ("ASSIGN".equals(flow.action()) || "CLAIM".equals(flow.action())) {
+            DispatchValidity validity = checkDispatchValidity(flow);
+            if (validity == DispatchValidity.OBSOLETE) {
+                log.debug("Skipping obsolete historical dispatch notification, orderId={}, flowId={}, version={}, round={}",
+                        flow.orderId(), flow.id(), flow.version(), flow.repairRound());
+                return true;
+            }
+            if (validity == DispatchValidity.UNAVAILABLE) {
+                return false;
+            }
         }
         if (requiresDirectory(flow) && directory == null) {
             return false;
@@ -198,6 +224,41 @@ public class OrderFlowNotificationCompensator {
         return allSucceeded;
     }
 
+    private enum DispatchValidity {
+        ACTIVE, OBSOLETE, UNAVAILABLE
+    }
+
+    private DispatchValidity checkDispatchValidity(OrderFlowView flow) {
+        if (flow.newWorkerId() == null) {
+            return DispatchValidity.OBSOLETE;
+        }
+        SlaOrderQueryGateway orderGateway = orderQueryGatewayProvider == null
+                ? null
+                : orderQueryGatewayProvider.getIfAvailable();
+        if (orderGateway == null) {
+            return DispatchValidity.UNAVAILABLE;
+        }
+        Optional<SlaOrderCandidate> orderOpt;
+        try {
+            orderOpt = orderGateway.findByOrderId(flow.orderId());
+        } catch (Exception ex) {
+            log.warn("Failed to inspect order state before compensating dispatch notification, orderId={}, flowId={}",
+                    flow.orderId(), flow.id(), ex);
+            return DispatchValidity.UNAVAILABLE;
+        }
+        if (orderOpt.isEmpty()) {
+            return DispatchValidity.OBSOLETE;
+        }
+        SlaOrderCandidate order = orderOpt.get();
+        int flowRound = Math.max(1, flow.repairRound());
+        int orderRound = Math.max(1, order.repairRound());
+        boolean active = "ASSIGNED".equals(order.status())
+                && orderRound == flowRound
+                && order.version() == flow.version()
+                && Objects.equals(order.workerId(), flow.newWorkerId());
+        return active ? DispatchValidity.ACTIVE : DispatchValidity.OBSOLETE;
+    }
+
     private boolean persistTimeoutRequeue(long orderId, long releasedVersion, Long campusId, Long oldWorkerId,
                                           IdentityDirectoryGateway directory, boolean requireReceiver) {
         if (directory == null) {
@@ -211,8 +272,8 @@ public class OrderFlowNotificationCompensator {
         String key = "order:" + orderId + ":v" + releasedVersion + ":REQUEUE_TIMEOUT";
         for (long receiver : receivers) {
             String message = releasedUser.isPresent() && releasedUser.getAsLong() == receiver
-                    ? "工单 #" + orderId + " 因接单超时已解除您的原维修任务，无需继续处理。请以当前维修任务为准。"
-                    : "工单 #" + orderId + " 因超时已重新回到待派单队列，请及时处理。";
+                    ? "工单#" + orderId + "因接单超时已改派给其他维修人员，该维修任务已解除。"
+                    : "工单#" + orderId + "因接单超时已退回待派单，请及时处理。";
             allSucceeded &= persist(new NotificationCommand(key, receiver, orderId, "ORDER_PROGRESS", message));
         }
         return allSucceeded;
@@ -282,20 +343,16 @@ public class OrderFlowNotificationCompensator {
 
     private String buildFlowMessage(OrderFlowView flow) {
         return switch (flow.action()) {
-            case "ACCEPT_RESULT" -> "工单 #" + flow.orderId() + " 第 " + flow.repairRound() + " 轮维修已验收通过。";
-            // 流转保存返修后的新轮次，验收结论属于刚结束的上一轮。
-            case "REQUEST_REWORK" -> "工单 #" + flow.orderId() + " 第 " + Math.max(1, flow.repairRound() - 1) + " 轮验收未通过，原因："
-                    + (flow.reason() == null ? "见详情" : flow.reason());
-            case "COMPLETE_REPAIR" -> "工单 #" + flow.orderId() + " 已完成维修，请及时验收。";
-            case "REVIEW_REJECT" -> "工单 #" + flow.orderId() + " 未通过审核，原因："
-                    + (flow.reason() == null ? "请查看工单详情" : flow.reason());
-            case "REQUEST_INFO" -> "工单 #" + flow.orderId() + " 需要补充报修资料，说明："
-                    + (flow.reason() == null ? "请查看工单详情" : flow.reason());
-            case "ASSIGN", "CLAIM" -> "工单 #" + flow.orderId() + " 曾分派给您，是否需要接单请以当前维修任务为准。";
-            case "TRANSFER" -> "工单 #" + flow.orderId() + " 已转派，您无需继续处理。";
-            case "DECLINE" -> "工单 #" + flow.orderId() + " 已被维修人员退回，请及时重新派单。";
-            case "REQUEUE_REWORK" -> "工单 #" + flow.orderId() + " 已进入返修重新派单流程，请及时协调分配。";
-            default -> "工单 #" + flow.orderId() + " 处理进度已更新，请查看工单详情。";
+            case "ACCEPT_RESULT" -> "工单#" + flow.orderId() + "已验收通过。";
+            case "REQUEST_REWORK" -> "工单#" + flow.orderId() + "验收未通过，需要重新维修。";
+            case "COMPLETE_REPAIR" -> "工单#" + flow.orderId() + "已维修完成，请及时验收。";
+            case "REVIEW_REJECT" -> "工单#" + flow.orderId() + "审核未通过，请查看详情。";
+            case "REQUEST_INFO" -> "工单#" + flow.orderId() + "需要补充报修资料，请及时完善。";
+            case "ASSIGN", "CLAIM" -> "工单#" + flow.orderId() + "已分派给您，请前往维修工作台确认是否接单。";
+            case "TRANSFER" -> "工单#" + flow.orderId() + "已转派给其他维修人员，该维修任务已解除。";
+            case "DECLINE" -> "工单#" + flow.orderId() + "已被维修人员退回，请及时重新派单。";
+            case "REQUEUE_REWORK" -> "工单#" + flow.orderId() + "需要返修重新派单，请及时处理。";
+            default -> "工单#" + flow.orderId() + "进度已更新，请查看详情。";
         };
     }
 }

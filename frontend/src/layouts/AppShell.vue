@@ -2,14 +2,14 @@
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
-import { activeM1Section, filterMenus } from './appMenus'
+import { activeMenuSection, filterMenus } from './appMenus'
 
 const route = useRoute()
 const auth = useAuthStore()
 
 const title = computed(() => (route.meta.title as string | undefined) ?? '东华校园智能报修')
 const menus = computed(() => filterMenus(auth.currentUser?.roles ?? []))
-const activeMenu = computed(() => activeM1Section(menus.value, route.path)?.path ?? route.path)
+const activeMenu = computed(() => activeMenuSection(menus.value, route.path)?.path ?? route.path)
 const returnTo = computed(() => route.matched.some(record => record.path === '/m1')
   ? route.query.returnTo : route.fullPath)
 </script>
@@ -21,7 +21,7 @@ const returnTo = computed(() => route.matched.some(record => record.path === '/m
       <el-menu :default-active="activeMenu" router class="app-menu">
         <el-menu-item-group v-for="group in menus" :key="group.title" :title="group.title">
           <el-menu-item v-for="item in group.items" :key="item.path" :index="item.path"
-            :route="item.tabs ? { path: item.path, query: { returnTo } } : undefined">
+            :route="item.tabs && group.title.endsWith('（M1）') ? { path: item.path, query: { returnTo } } : undefined">
             {{ item.title }}
           </el-menu-item>
         </el-menu-item-group>

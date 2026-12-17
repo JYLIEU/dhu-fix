@@ -253,7 +253,7 @@ onMounted(() => {
     <el-card shadow="never" style="margin-bottom: 16px">
       <template #header>
         <div class="workbench-header">
-          <span>验收与评价工作台</span>
+          <span>验收与评价</span>
           <div class="workbench-links">
             <router-link v-if="repairWorkspaceLink" :to="repairWorkspaceLink">打开维修工作台</router-link>
             <router-link v-if="sourcePath" :to="sourcePath">{{ sourceLabel }}</router-link>

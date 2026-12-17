@@ -30,19 +30,58 @@ describe('统一外壳菜单按角色聚合过滤', () => {
     expect(items).not.toContain('/maintenance/tasks')
   })
 
-  it('M4 菜单复用路由元数据，仅 SYS_ADMIN 可见审计与性能入口', () => {
-    const m4Paths = (roles: string[]) => filterMenus(roles)
-      .find((group) => group.title === '验收与统计（M4）')?.items.map((item) => item.path)
-    expect(m4Paths(['SYS_ADMIN'])).toEqual(m4Pages.map((page) => page.path))
-    expect(m4Paths(['LOGISTICS_ADMIN'])).toEqual(
-      m4Pages.filter((page) => (page.meta?.roles as string[]).includes('LOGISTICS_ADMIN')).map((page) => page.path)
-    )
-    expect(m4Paths(['REPORTER'])).toEqual(['/quality/workbench', '/notifications'])
+  it('M4 一级菜单按角色展示并正确聚合二级页面，仅 SYS_ADMIN 可见系统运维', () => {
+    const m4Items = (roles: string[]) => filterMenus(roles)
+      .find((group) => group.title === '验收与统计（M4）')?.items ?? []
+    const m4Paths = (roles: string[]) => m4Items(roles).map((item) => item.path)
+
+    expect(m4Items(['REPORTER']).map((i) => ({ title: i.title, path: i.path, tabs: i.tabs }))).toEqual([
+      { title: '验收与评价', path: '/quality/workbench', tabs: undefined },
+      { title: '消息中心', path: '/notifications', tabs: undefined }
+    ])
     expect(m4Paths(['WORKER'])).toEqual(['/quality/workbench', '/notifications'])
-    for (const path of ['/admin/operation-logs', '/admin/performance']) {
-      expect(m4Paths(['SYS_ADMIN'])).toContain(path)
-      expect(m4Paths(['LOGISTICS_ADMIN'])).not.toContain(path)
-    }
+
+    expect(m4Items(['LOGISTICS_ADMIN']).map((i) => ({
+      title: i.title,
+      path: i.path,
+      tabPaths: i.tabs?.map((t) => t.path)
+    }))).toEqual([
+      { title: '验收与评价', path: '/quality/workbench', tabPaths: undefined },
+      { title: '消息中心', path: '/notifications', tabPaths: undefined },
+      { title: '数据统计', path: '/statistics/overview', tabPaths: ['/statistics/overview', '/statistics/workers', '/statistics/materials'] },
+      { title: '服务时限管理', path: '/admin/sla-rules', tabPaths: ['/admin/sla-rules', '/admin/sla-events'] }
+    ])
+
+    expect(m4Items(['SYS_ADMIN']).map((i) => ({
+      title: i.title,
+      path: i.path,
+      tabPaths: i.tabs?.map((t) => t.path)
+    }))).toEqual([
+      { title: '验收与评价', path: '/quality/workbench', tabPaths: undefined },
+      { title: '消息中心', path: '/notifications', tabPaths: undefined },
+      { title: '数据统计', path: '/statistics/overview', tabPaths: ['/statistics/overview', '/statistics/workers', '/statistics/materials'] },
+      { title: '服务时限管理', path: '/admin/sla-rules', tabPaths: ['/admin/sla-rules', '/admin/sla-events'] },
+      { title: '系统运维', path: '/admin/operation-logs', tabPaths: ['/admin/operation-logs', '/admin/performance'] }
+    ])
+
+    expect(m4Pages.map((p) => p.path)).toEqual([
+      '/quality/workbench',
+      '/notifications',
+      '/statistics/overview',
+      '/statistics/workers',
+      '/statistics/materials',
+      '/admin/sla-rules',
+      '/admin/sla-events',
+      '/admin/operation-logs',
+      '/admin/performance'
+    ])
+  })
+
+  it('二级导航按角色过滤后自动将一级菜单默认指向第一个有权限的二级页面', () => {
+    const m4Items = filterMenus(['LOGISTICS_ADMIN']).find((group) => group.title === '验收与统计（M4）')?.items ?? []
+    expect(m4Items.find((i) => i.title === '数据统计')?.path).toBe('/statistics/overview')
+    expect(m4Items.find((i) => i.title === '服务时限管理')?.path).toBe('/admin/sla-rules')
+    expect(m4Items.find((i) => i.title === '系统运维')).toBeUndefined()
   })
 
   it.each(['LOGISTICS_ADMIN', 'SYS_ADMIN'])('%s 看到工单审核与调度中心', (role) => {

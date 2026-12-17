@@ -70,7 +70,7 @@ describe('M4 FINAL-01/02/03 界面优化、术语规范与可读信息回归', (
     expect(formatOrderDeadline(null, 'COMPLETED')).toBe('不适用')
     expect(formatOrderDeadline(null, 'CANCELLED')).toBe('不适用')
     expect(formatOrderDeadline(null, 'REJECTED')).toBe('不适用')
-    expect(formatOrderDeadline('2026-12-16T07:26:31.582Z', 'ASSIGNED')).toBe('2026-12-16 15:26:31（北京时间）')
+    expect(formatOrderDeadline('2026-12-16T07:26:31.582Z', 'ASSIGNED')).toBe('2026-12-16 15:26:31')
   })
 
   it('FINAL-03: OrderDetailView 默认折叠技术详情，主面板展示可读业务字段', () => {
