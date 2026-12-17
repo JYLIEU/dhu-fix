@@ -158,7 +158,7 @@ async function markRowReadIfUnread(row: NotificationItem) {
   }
 }
 
-async function handleBatchConfirm() {
+async function handleBatchMarkRead() {
   const ids = selectedUnreadIds.value
   if (ids.length === 0 || batchReading.value || readingAll.value) return
   const session = auth.sessionVersion
@@ -181,9 +181,9 @@ async function handleMarkAllRead() {
   if (unreadTotal.value === 0 || readingAll.value || batchReading.value) return
   try {
     await ElMessageBox.confirm(
-      `确认将当前账号下的全部 ${unreadTotal.value} 条未读消息（含其他分页）一键标为已读？`,
-      '一键已阅确认',
-      { type: 'warning', confirmButtonText: '确认已阅', cancelButtonText: '取消' }
+      `确认将当前账号下的全部 ${unreadTotal.value} 条未读消息（含其他分页）标为已读？`,
+      '全部已读确认',
+      { type: 'warning', confirmButtonText: '确认全部已读', cancelButtonText: '取消' }
     )
   } catch {
     return
@@ -263,39 +263,44 @@ onMounted(fetchList)
   <el-card shadow="never">
     <template #header>
       <div class="header-bar">
-        <span>我的消息中心</span>
+        <span>消息中心</span>
         <el-tag type="danger" effect="plain">未读 {{ unreadTotal }} 条</el-tag>
       </div>
     </template>
 
-    <div class="filter-bar">
-      <el-select v-model="query.type" placeholder="全部消息类型" clearable style="width: 180px" @change="resetSearch">
-        <el-option
-          v-for="opt in NOTIFICATION_TYPE_OPTIONS"
-          :key="opt.value"
-          :label="opt.label"
-          :value="opt.value"
-        />
-      </el-select>
-      <el-checkbox v-model="query.unreadOnly" @change="resetSearch">仅看未读</el-checkbox>
-      <el-button type="primary" plain :loading="loading" @click="fetchList">刷新</el-button>
-      <el-button
-        type="primary"
-        :loading="batchReading"
-        :disabled="selectedUnreadIds.length === 0 || batchReading || readingAll || loading"
-        @click="handleBatchConfirm"
-      >
-        确定
-      </el-button>
-      <el-button
-        type="warning"
-        plain
-        :loading="readingAll"
-        :disabled="unreadTotal === 0 || readingAll || batchReading || loading"
-        @click="handleMarkAllRead"
-      >
-        一键已阅
-      </el-button>
+    <div class="toolbar">
+      <div class="toolbar-filters" aria-label="消息筛选">
+        <el-select v-model="query.type" placeholder="全部消息类型" clearable style="width: 180px" @change="resetSearch">
+          <el-option
+            v-for="opt in NOTIFICATION_TYPE_OPTIONS"
+            :key="opt.value"
+            :label="opt.label"
+            :value="opt.value"
+          />
+        </el-select>
+        <el-checkbox v-model="query.unreadOnly" @change="resetSearch">仅看未读</el-checkbox>
+        <el-button plain :loading="loading" @click="fetchList">刷新</el-button>
+      </div>
+      <div class="toolbar-actions" aria-label="消息批量处理">
+        <span class="selection-summary">已选 {{ selectedUnreadIds.length }} 条</span>
+        <el-button
+          type="primary"
+          :loading="batchReading"
+          :disabled="selectedUnreadIds.length === 0 || batchReading || readingAll || loading"
+          @click="handleBatchMarkRead"
+        >
+          标为已读
+        </el-button>
+        <el-button
+          type="warning"
+          plain
+          :loading="readingAll"
+          :disabled="unreadTotal === 0 || readingAll || batchReading || loading"
+          @click="handleMarkAllRead"
+        >
+          全部已读
+        </el-button>
+      </div>
     </div>
 
     <el-skeleton v-if="loading" :rows="4" animated />
@@ -387,12 +392,31 @@ onMounted(fetchList)
   justify-content: space-between;
   align-items: center;
 }
-.filter-bar {
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px 16px;
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  background: var(--el-fill-color-lighter);
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: var(--el-border-radius-base);
+}
+.toolbar-filters,
+.toolbar-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 12px;
-  margin-bottom: 16px;
+}
+.toolbar-actions .el-button {
+  margin-left: 0;
+}
+.selection-summary {
+  font-size: 13px;
+  color: var(--el-text-color-secondary);
 }
 .notification-table :deep(.el-table__row) {
   cursor: pointer;

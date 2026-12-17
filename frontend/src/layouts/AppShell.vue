@@ -25,7 +25,7 @@ const returnTo = computed(() => route.matched.some(record => record.path === '/m
       <el-menu :default-active="activeMenu" router class="app-menu">
         <el-menu-item-group v-for="group in menus" :key="group.title" :title="group.title">
           <el-menu-item v-for="item in group.items" :key="item.path" :index="item.path"
-            :route="item.tabs ? { path: item.path, query: { returnTo } } : undefined">
+            :route="item.tabs && group.title.endsWith('（M1）') ? { path: item.path, query: { returnTo } } : undefined">
             {{ item.title }}
           </el-menu-item>
         </el-menu-item-group>

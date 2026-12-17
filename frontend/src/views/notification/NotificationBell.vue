@@ -179,7 +179,7 @@ onBeforeUnmount(() => {
             <el-tag size="small" :type="formatNotificationType(item.type).tagType">
               {{ formatNotificationType(item.type).label }}
             </el-tag>
-            <span class="time">{{ formatShanghaiTime(item.createdAt) }}</span>
+            <span class="time page-helper-text">{{ formatShanghaiTime(item.createdAt) }}</span>
           </div>
           <div class="content">{{ formatNotificationContent(item.type, item.content, item.eventKey) }}</div>
         </div>
@@ -230,10 +230,6 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   align-items: center;
   margin-bottom: 4px;
-}
-.time {
-  font-size: 12px;
-  color: #909399;
 }
 .content {
   font-size: 13px;

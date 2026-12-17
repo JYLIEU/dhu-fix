@@ -232,7 +232,7 @@ function resetForm() {
     <template #header>
       <div class="card-header">
         <span>在线报修</span>
-        <span class="hint">重复点击或网络重试不会产生重复工单</span>
+        <span class="hint page-helper-text">重复点击或网络重试不会重复建单</span>
       </div>
     </template>
 
@@ -271,7 +271,7 @@ function resetForm() {
             <el-button v-if="roomOptions.length < roomTotal" :loading="roomLoading" @click="loadRooms(true)">加载更多地点</el-button>
           </template>
         </el-select>
-        <span class="field-hint">选项来自 M1 位置字典，仅显示启用节点</span>
+        <span class="field-hint page-helper-text">请先选校区和楼栋，再选报修地点。仅显示已启用的位置。</span>
       </el-form-item>
       <el-form-item label="优先级">
         <el-radio-group v-model="form.priority">
@@ -294,7 +294,7 @@ function resetForm() {
           >
             <el-button :loading="uploading">上传图片</el-button>
           </el-upload>
-          <span class="field-hint">仅支持 JPEG/PNG，单张不超过 5 MiB</span>
+          <span class="field-hint page-helper-text">仅支持 JPEG/PNG，单张不超过 5 MiB</span>
         </div>
         <div v-if="uploadedFiles.length" class="uploaded-list">
           <el-tag
@@ -334,12 +334,6 @@ function resetForm() {
   display: flex;
   align-items: center;
   justify-content: space-between;
-}
-
-.hint,
-.field-hint {
-  color: #909399;
-  font-size: 13px;
 }
 
 .field-hint {

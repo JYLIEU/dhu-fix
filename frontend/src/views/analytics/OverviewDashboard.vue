@@ -60,10 +60,10 @@ const kpiCards = computed(() => {
       hint: (() => {
         const evalCount = o?.slaEvaluatedPhaseCount ?? 0
         const finCount = o?.slaFinishedPhaseCount ?? 0
-        if (finCount === 0) return '按历史阶段快照独立核验'
-        if (evalCount === 0) return `已完结 ${finCount} 阶段暂无历史服务时限快照`
-        if (evalCount < finCount) return `样本 ${evalCount}/${finCount} 阶段（部分历史缺快照）`
-        return `基于 ${evalCount} 个完整阶段快照`
+        if (finCount === 0) return '暂无已完成阶段'
+        if (evalCount === 0) return `已完成的 ${finCount} 个阶段均缺少当时时限记录`
+        if (evalCount < finCount) return `已统计 ${evalCount}/${finCount} 个阶段，其余缺少时限记录`
+        return `已统计 ${evalCount} 个有时限记录的阶段`
       })()
     },
     { label: '平均接单耗时', value: formatMinutes(o?.avgAcceptMinutes), hint: '从派单到维修人员确认接单' },
@@ -287,8 +287,8 @@ onBeforeUnmount(() => {
             value-format="YYYY-MM-DD"
             :clearable="false"
             range-separator="至"
-            start-placeholder="开始日期（北京时间）"
-            end-placeholder="结束日期（北京时间）"
+            start-placeholder="开始日期"
+            end-placeholder="结束日期"
           />
           <CampusScopeSelect v-model="filters.campusId" />
           <el-select
@@ -322,11 +322,11 @@ onBeforeUnmount(() => {
               <el-button link type="info">统计口径说明</el-button>
             </template>
             <div class="metric-note">
-              <p>1. 按工单创建时间所属的北京时间自然日统计。</p>
-              <p>2. 按工单创建时记录的校区归属统计。未记录校区的历史工单仅计入全校汇总。</p>
-              <p>3. 已完成、待处理、维修中、待验收、待返修、已撤销与已驳回均保留独立计数，不混合计算。</p>
-              <p>4. 同一次自动派单的多次尝试只计一次，同一工单的多次返修只计一个返修工单。</p>
-              <p>5. 物料消耗净成本按出库时锁定单价扣除退库金额核算，不含人工费用。</p>
+              <p class="page-helper-text">1. 按工单创建日期统计，使用北京时间。</p>
+              <p class="page-helper-text">2. 按创建时的校区统计。未记录校区的工单只计入全校汇总。</p>
+              <p class="page-helper-text">3. 各工单状态分别计数。</p>
+              <p class="page-helper-text">4. 同次派单反复尝试只计一次，同一工单多次返修只计一单。</p>
+              <p class="page-helper-text">5. 物料按出库单价计费，扣除退库金额，不含人工费。</p>
             </div>
           </el-popover>
           <el-button type="success" plain :loading="exporting" @click="handleExportCsv">
@@ -347,7 +347,7 @@ onBeforeUnmount(() => {
         <el-card v-for="card in kpiCards" :key="card.label" shadow="hover" class="kpi-card">
           <div class="kpi-label">{{ card.label }}</div>
           <div class="kpi-value">{{ card.value }}</div>
-          <div class="kpi-hint">{{ card.hint }}</div>
+          <div class="kpi-hint page-helper-text">{{ card.hint }}</div>
         </el-card>
       </div>
 
@@ -357,7 +357,7 @@ onBeforeUnmount(() => {
             <template #header>
               <div class="chart-header">
                 <span>报修与完工趋势</span>
-                <span class="chart-sub">按北京时间统计</span>
+                <span class="chart-sub page-helper-text">按北京时间统计</span>
               </div>
             </template>
             <div ref="trendChartEl" class="chart-box" />
@@ -380,7 +380,7 @@ onBeforeUnmount(() => {
         <template #header>
           <div class="chart-header">
             <span>工单独立状态分布</span>
-            <span class="chart-sub">各业务状态独立计数，不合并口径</span>
+            <span class="chart-sub page-helper-text">各状态分别计数</span>
           </div>
         </template>
         <el-empty
@@ -413,25 +413,10 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 12px;
 }
-.metric-note {
-  font-size: 13px;
-  color: #606266;
-  line-height: 1.6;
-}
-.metric-note p {
-  margin: 0 0 6px;
-}
-.metric-note p:last-child {
-  margin-bottom: 0;
-}
 .chart-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-}
-.chart-sub {
-  font-size: 12px;
-  color: #909399;
 }
 .kpi-grid {
   display: grid;
@@ -447,10 +432,6 @@ onBeforeUnmount(() => {
   font-size: 24px;
   font-weight: 700;
   color: #1f2d3d;
-}
-.kpi-hint {
-  font-size: 12px;
-  color: #909399;
 }
 .chart-box {
   width: 100%;

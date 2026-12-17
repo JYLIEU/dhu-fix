@@ -94,7 +94,7 @@ describe('M4 质量工作台、时间线与 SLA 权限视图', () => {
       roles: ['REPORTER'],
       path: '/quality/workbench'
     })
-    expect(authedHtml).toContain('验收与评价工作台')
+    expect(authedHtml).toContain('验收与评价')
     expect(authedHtml).toContain('与我相关的工单')
     expect(authedHtml).toContain('待验收')
     expect(authedHtml).toContain('el-pagination')

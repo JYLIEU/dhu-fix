@@ -150,8 +150,8 @@ function handleRefresh() {
       </el-form-item>
     </el-form>
 
-    <div v-if="lastTraceId" class="trace-hint">
-      异常排查编号：{{ lastTraceId }}（如持续异常请提供给管理员）
+    <div v-if="lastTraceId" class="trace-hint page-helper-text">
+      如问题持续，请向管理员提供编号 {{ lastTraceId }}
     </div>
 
     <template #footer>
@@ -171,7 +171,5 @@ function handleRefresh() {
 <style scoped>
 .trace-hint {
   margin-top: 8px;
-  font-size: 12px;
-  color: #909399;
 }
 </style>

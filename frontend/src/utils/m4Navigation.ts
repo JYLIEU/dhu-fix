@@ -115,7 +115,7 @@ export function extractNotificationRepairRound(item: NotificationItem): number |
   const acceptance = /^order:(\d+):v\d+:(ACCEPT_RESULT|REQUEST_REWORK)$/.exec(item.eventKey)
   if (item.type === 'ORDER_PROGRESS' && acceptance && Number(acceptance[1]) === item.orderId) {
     // 验收通知的事件键保存工单版本，轮次在服务生成的消息标题中。
-    const message = /^工单 #(\d+) 第 (\d+) 轮(维修已验收通过|验收未通过)/.exec(item.content)
+    const message = /^工单\s*#(\d+)\s*第\s*(\d+)\s*轮(维修已验收通过|验收未通过)/.exec(item.content)
     const resultLabel = acceptance[2] === 'ACCEPT_RESULT' ? '维修已验收通过' : '验收未通过'
     if (message && Number(message[1]) === item.orderId && message[3] === resultLabel) {
       round = positiveQueryInteger(message[2])

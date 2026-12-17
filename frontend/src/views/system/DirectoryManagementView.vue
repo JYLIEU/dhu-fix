@@ -481,9 +481,9 @@ onMounted(() => load())
       <el-tabs v-model="kind" @tab-change="load(true)">
         <el-tab-pane label="位置字典" name="locations" /><el-tab-pane label="故障类别" name="fault-types" /><el-tab-pane label="维修人员目录" name="workers" />
       </el-tabs>
-    <p v-if="kind === 'locations'">先建校区，再在校区下添加楼栋、在楼栋下添加报修地点。停用后，该位置及下属地点不能用于新报修或新增服务区域，历史记录仍保留。</p>
-    <p v-else-if="kind === 'fault-types'">新增或改名时请避开已有名称，包括已停用的类别。停用后，新报修不能选择该类别，历史报修和已登记的技能仍保留。重新启用后才能维护相关技能。</p>
-    <p v-else>已有维修人员账号可直接建档。接单前，请检查账号是否启用、人员是否在岗，以及技能、服务区域和剩余接单容量。</p>
+    <p class="page-helper-text" v-if="kind === 'locations'">按校区、楼栋、报修地点依次添加。停用后，该位置及下属地点不能用于新报修或新增服务区域，历史记录仍保留。</p>
+    <p class="page-helper-text" v-else-if="kind === 'fault-types'">名称不能与已有类别重名，包括停用项。停用后不能用于新报修或维护技能，历史报修和技能记录仍保留。</p>
+    <p class="page-helper-text" v-else>已有维修人员账号可直接建档。接单前请确认账号已启用、人员在岗，并已设置技能和服务区域；接单量不能超过容量。</p>
       <el-alert v-if="kind === 'locations' && locationContextFailed" title="部分上级名称未能读取，请重新查询；原记录未修改。" type="warning" :closable="false" class="load-error" />
       <el-form inline @submit.prevent="load(true)">
         <el-form-item label="名称或登录账号"><el-input v-model="keyword" clearable /></el-form-item>
@@ -540,7 +540,7 @@ onMounted(() => load())
           <el-alert v-if="locationParents.campusFailed || locationParents.buildingFailed" title="位置选项读取失败，请在选择框中重试。" type="error" :closable="false" />
         </template>
         <el-form-item :label="dictionaryType !== 'locations' || dictionaryId !== null ? '名称' : dictionaryForm.level === 1 ? '校区名称' : dictionaryForm.level === 2 ? '楼栋名称' : '地点名称'" prop="name"><el-input v-model="dictionaryForm.name" :disabled="saving" /></el-form-item>
-        <p v-if="dictionaryId !== null">只修改名称，原有归属、启停状态和历史记录都会保留。</p>
+        <p class="page-helper-text" v-if="dictionaryId !== null">只修改名称，原有归属、启停状态和历史记录都会保留。</p>
       </el-form>
       <template #footer><el-button type="primary" plain :disabled="saving" @click="dictionaryDialog = false">取消</el-button><el-button type="primary" :loading="saving" @click="saveDictionary">保存</el-button></template>
     </el-dialog>
@@ -548,7 +548,7 @@ onMounted(() => load())
       <el-form label-width="90px">
         <el-form-item label="在岗"><el-switch v-model="form.onDuty" :disabled="saving" /></el-form-item>
         <el-form-item label="容量"><el-input-number v-model="form.capacity" :min="editing?.activeCount ?? 0" :precision="0" :disabled="saving" /></el-form-item>
-        <p>开启在岗后，人员可以参与接单。容量是同时处理的工单上限，目前有 {{ editing?.activeCount }} 单占用容量。保存时会重新核对，容量不能低于当时占用的数量。</p>
+        <p class="page-helper-text">开启在岗后可参与接单。容量是同时处理的工单上限，不能低于当前已接单数量（{{ editing?.activeCount }} 单）。</p>
       </el-form>
       <template #footer><el-button type="primary" plain :disabled="saving" @click="editing = null">取消</el-button><el-button type="primary" :loading="saving" @click="save">保存</el-button></template>
     </el-dialog>
@@ -561,7 +561,7 @@ onMounted(() => load())
             <template #footer><el-button type="primary" plain v-if="baseLocations.length < baseTotal" :loading="baseLoading" :disabled="saving" @click="loadBaseLocations(baseKeyword, true)">加载更多楼栋</el-button></template>
           </el-select>
         </el-form-item>
-        <p>选择常驻楼栋，方便安排维修任务。楼栋和所属校区都要启用，清空后保存即可取消设置。常驻楼栋不决定接单范围，请在「服务区域」中另行设置。</p>
+        <p class="page-helper-text">常驻楼栋和所属校区都需启用，清空后保存可取消设置。接单范围请在「服务区域」中设置。</p>
       </el-form>
       <template #footer><el-button type="primary" plain :disabled="saving" @click="baseEditing = null">取消</el-button><el-button type="primary" :loading="saving" @click="saveBaseLocation">保存</el-button></template>
     </el-dialog>
@@ -586,7 +586,7 @@ onMounted(() => load())
         <el-button type="primary" plain v-if="skillEditCategory !== null" :disabled="saving" @click="skillEditCategory = null; skillCategoryId = null; skillProficiency = 0">取消修改</el-button>
         <el-button type="primary" :loading="saving" :disabled="!skillsLoaded || skillsLoading" @click="saveSkill">保存技能</el-button>
       </el-form>
-      <p>选择能处理的故障类别，用 0 至 100 的整数表示熟练程度，0 分也表示已登记该技能。已停用的类别仅供查看，重新启用后才能添加、修改或删除相关技能。</p>
+      <p class="page-helper-text">按故障类别登记技能，熟练度为 0～100 分，0 分也算已登记。类别停用后只能查看，不能增删或修改相关技能。</p>
     </el-dialog>
     <el-dialog :model-value="!!areaWorker" title="维修人员服务区域" width="720px" :close-on-click-modal="!saving" :close-on-press-escape="!saving" :show-close="!saving" @close="areaWorker = null">
       <p>{{ areaWorker?.displayName }}（档案编号 {{ areaWorker?.workerId }}）</p>
@@ -608,8 +608,8 @@ onMounted(() => load())
         </el-form-item>
         <el-button type="primary" :loading="saving" :disabled="!areasLoaded || areasLoading" @click="saveArea">添加区域</el-button>
       </el-form>
-      <p>选择校区即包含下属楼栋和报修地点；选择楼栋即包含楼内各报修地点；选择具体地点只包含该处。已包含的地点无需重复添加。要整理旧记录，请重新选择已登记的校区或楼栋，点击「添加区域」后核对清单。</p>
-      <p>位置或上级已停用、缺失或层级有误时，已有记录仅供查看，不能新增或删除。请先检查位置字典。</p>
+      <p class="page-helper-text">校区包含下属楼栋和报修地点，楼栋包含楼内报修地点，具体地点只包含该处。已覆盖的地点无需重复添加。整理旧记录时，重新选择上级区域，点击「添加区域」并确认清单。</p>
+      <p class="page-helper-text">位置或上级已停用、缺失或层级有误时，只能查看，不能新增或删除。请先检查位置字典。</p>
     </el-dialog>
     <el-dialog v-model="createWorkerAccountDialog" title="创建维修人员账号" width="520px" :close-on-click-modal="!saving" :close-on-press-escape="!saving" :show-close="!saving" @closed="resetWorkerAccountForm">
       <el-alert
@@ -654,7 +654,7 @@ onMounted(() => load())
         <el-form-item label="容量" required><el-input-number v-model="createCapacity" :min="0" :max="2147483647" :precision="0" :disabled="saving" placeholder="必须显式填写" /></el-form-item>
         <el-form-item label="基准楼栋"><el-select v-model="createBaseId" remote filterable clearable :remote-method="loadBaseLocations" :loading="baseLoading" :disabled="saving" placeholder="可为空" style="width:100%"><el-option v-for="item in baseLocations" :key="item.id" :value="item.id" :label="`${item.campusName} / ${item.name}（${item.id}）`" /><template #footer><el-button type="primary" plain v-if="baseLocations.length < baseTotal" :loading="baseLoading" @click="loadBaseLocations(baseKeyword, true)">加载更多楼栋</el-button></template></el-select></el-form-item>
       </el-form>
-      <p>这里只为已有维修人员账号建档。新档案默认不在岗，请先登记技能和服务区域，再开启在岗。</p>
+      <p class="page-helper-text">新档案默认不在岗。请先登记技能和服务区域，再开启在岗。</p>
       <template #footer><el-button type="primary" plain :disabled="saving" @click="createWorkerDialog = false">取消</el-button><el-button type="primary" :loading="saving" @click="saveWorkerCreation">确认创建</el-button></template>
     </el-dialog>
   </main>

@@ -38,7 +38,7 @@ onBeforeUnmount(releasePreview)
 <template>
   <el-card shadow="never">
     <template #header>文件服务测试（管理员）</template>
-    <el-alert title="请选择不超过 5 MiB 的 JPEG 或 PNG 图片。测试上传的图片为私有文件，未绑定任何报修记录，本页不能关联工单或查看已上传的图片。" type="info" :closable="false" />
+    <el-alert title="仅支持 JPEG、PNG，单张不超过 5 MiB。图片为私有文件，未绑定工单，本页不能关联工单或查看已上传的图片。" type="info" :closable="false" />
     <div class="upload-form">
       <label for="m1-image-input">选择图片</label>
       <input id="m1-image-input" ref="input" type="file" accept="image/jpeg,image/png" :disabled="busy" @change="choose" />
@@ -46,7 +46,7 @@ onBeforeUnmount(releasePreview)
       <template v-if="selected">
         <p class="filename">{{ selected.name }} · 原始大小 {{ selected.size }} 字节</p>
         <img :src="preview" alt="所选图片的本地预览" class="preview" @error="failure = '无法预览，请检查图片能否正常打开，或另选一张。'" />
-        <p class="hint">这里显示的是本机原图，请在上传后查看下方结果。</p>
+        <p class="hint page-helper-text">此处仅预览本机原图。</p>
       </template>
       <el-empty v-else description="尚未选择图片" :image-size="72" />
       <div class="actions"><el-button type="primary" :loading="busy" :disabled="!selected || !!result" @click="upload">上传图片</el-button><el-button type="primary" plain :disabled="busy || !selected" @click="clear">重新选择</el-button></div>
@@ -62,6 +62,6 @@ onBeforeUnmount(releasePreview)
 .upload-form { display: grid; gap: 16px; margin: 20px 0; }.upload-form input { max-width: 100%; }
 .upload-form input::file-selector-button { height: 32px; padding: 0 15px; font-size: 14px; margin-right: 12px; background: var(--el-color-primary-light-9); color: var(--el-color-primary); border: 1px solid var(--el-color-primary-light-5); border-radius: var(--el-border-radius-base); cursor: pointer; }
 .preview { max-width: 100%; max-height: 320px; object-fit: contain; justify-self: start; border: 1px solid var(--el-border-color-light); border-radius: var(--el-border-radius-base); }
-.filename { overflow-wrap: anywhere; margin: 0; }.hint { color: var(--el-text-color-secondary); font-size: 13px; margin: 0; }
+.filename { overflow-wrap: anywhere; margin: 0; }.hint { margin: 0; }
 .actions { display: flex; flex-wrap: wrap; gap: 12px; }.actions :deep(.el-button) { margin-left: 0; }
 </style>

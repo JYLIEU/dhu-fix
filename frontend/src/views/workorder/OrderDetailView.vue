@@ -529,13 +529,13 @@ watch(orderId, () => {
             <div class="flow-line">
               {{ statusText(flow.fromStatus) }} → {{ statusText(flow.toStatus) }}
             </div>
-            <div class="flow-meta">
+            <div class="flow-meta page-helper-text">
               操作人：{{ flow.actorName ?? actorLabel(flow.actorUserId) }}
               <span v-if="flow.oldWorkerId || flow.newWorkerId">
                 · 维修人员：{{ flow.oldWorkerName ?? (flow.oldWorkerId != null ? workerLabel(flow.oldWorkerId) : '-') }} → {{ flow.newWorkerName ?? (flow.newWorkerId != null ? workerLabel(flow.newWorkerId) : '-') }}
               </span>
             </div>
-            <div v-if="flow.reason" class="flow-reason">{{ flow.reason }}</div>
+            <div v-if="flow.reason" class="flow-reason page-helper-text">{{ flow.reason }}</div>
           </el-card>
         </el-timeline-item>
       </el-timeline>
@@ -628,8 +628,6 @@ watch(orderId, () => {
 .flow-meta,
 .flow-reason {
   margin-top: 6px;
-  color: #909399;
-  font-size: 13px;
 }
 
 .pager {

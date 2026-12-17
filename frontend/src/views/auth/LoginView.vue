@@ -33,7 +33,7 @@ async function submit() {
   <main class="login-page">
     <el-card shadow="never" class="login-card">
       <h1>DHU Fix</h1>
-      <p>校园报修与工单协同管理系统</p>
+      <p class="page-helper-text">校园报修与工单协同管理系统</p>
       <el-form ref="formRef" :model="form" :rules="rules" label-position="top" @submit.prevent="submit">
         <el-form-item label="登录账号" prop="username">
           <el-input v-model="form.username" autocomplete="username" placeholder="请输入登录账号" :disabled="auth.isLoading" />
@@ -43,7 +43,7 @@ async function submit() {
         </el-form-item>
         <el-button class="login-button" type="primary" native-type="submit" :loading="auth.isLoading">登录</el-button>
       </el-form>
-      <p class="session-hint">刷新或关闭页面后需要重新登录。使用公共电脑时，请在离开前退出登录。</p>
+      <p class="session-hint page-helper-text">刷新或关闭页面后需要重新登录。使用公共电脑后请退出登录。</p>
       <router-link to="/register">没有账号，注册报修账号</router-link>
     </el-card>
   </main>
@@ -53,9 +53,7 @@ async function submit() {
 .login-page { min-height: calc(100vh - 16px); display: grid; place-items: center; background: #f5f7fa; padding: 24px; box-sizing: border-box; }
 .login-card { width: 100%; max-width: 400px; }
 h1 { color: #1f2d3d; font-size: 22px; margin: 0 0 8px; }
-p { color: #606266; margin: 0 0 24px; }
 .login-button { width: 100%; }
-.session-hint { margin: 20px 0 16px; color: #909399; font-size: 13px; }
 a { color: var(--el-color-primary); display: block; text-align: center; font-size: 14px; text-decoration: none; line-height: 24px; }
 a:hover { text-decoration: underline; }
 </style>

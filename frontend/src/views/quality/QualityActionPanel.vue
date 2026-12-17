@@ -153,30 +153,30 @@ const roleGuidance = computed(() => {
       if (hasRoundAcceptance.value) return '本轮已提交验收，可在下方查看验收记录。'
       if (acceptancesError.value) return '暂无法确认本轮验收状态，请重试加载验收记录。'
       if (!acceptancesLoaded.value) return '正在确认本轮验收状态。'
-      return '维修人员已完成处理，请核实维修记录、现场照片与效果后选择验收通过或申请返修。'
+      return '请核对维修记录、现场照片和维修效果，再通过验收或申请返修。'
     }
     if (showEvaluate.value) {
-      return '工单已验收完成，欢迎对本次维修服务进行评分与反馈。'
+      return '已验收，可为本次维修评分并留言。'
     }
     if (props.status === 'COMPLETED' && props.workerAssigned === false && !evaluation.value) {
       return '该工单没有关联维修人员，暂无法提交服务评价。'
     }
     if (hasNoAssignedWorker.value) return '当前尚无维修人员负责处理，暂无法催办。'
     if (showUrge.value) {
-      return '若工单处理进度较慢，您可发起催办提醒（30 分钟内限催办 1 次）。'
+      return '每 30 分钟可催办 1 次。'
     }
     if (canCheckUrge.value) {
       if (urgeAvailabilityFailed.value) return '暂无法确认催办条件，请刷新后重试。'
       if (urgeAvailable.value === false) return '当前暂无可通知的处理人，暂无法催办。'
       return '正在确认是否可以催办。'
     }
-    return '您可在此查看本工单的各轮维修记录、验收历史与服务评价记录。'
+    return '可查看各轮维修、验收和评价记录。'
   }
   if (isAdmin(props.currentUserRoles)) {
-    return '当前为管理视角：可查看该工单各轮维修记录、验收与评价记录，协助跟进返修协调。'
+    return '可查看各轮维修、验收和评价记录，跟进返修。'
   }
   if (props.currentUserRoles.includes('WORKER')) {
-    return '当前为维修人员视角：可查看本工单的维修历史、验收结论及服务评价，验收与评价由报修人操作。'
+    return '可查看维修记录、验收结论和评价。验收与评价由报修人完成。'
   }
   return '当前为只读视图，仅报修本人可发起催办、验收确认或服务评价。'
 })
@@ -347,7 +347,7 @@ watch(() => [props.orderId, props.status, props.version, props.repairRound, prop
         </div>
       </div>
 
-      <div class="role-guidance">{{ roleGuidance }}</div>
+      <div class="role-guidance page-helper-text">{{ roleGuidance }}</div>
 
       <el-alert
         v-if="evaluationError"
@@ -464,7 +464,7 @@ watch(() => [props.orderId, props.status, props.version, props.repairRound, prop
                   <el-tag size="small" type="info" effect="plain">
                     {{ ATTACHMENT_TYPE_LABELS[att.type] ?? '现场附件' }}
                   </el-tag>
-                  <span class="file-id">文件 #{{ att.fileId }}</span>
+                  <span class="file-id page-helper-text">文件 #{{ att.fileId }}</span>
                 </div>
 
                 <template v-if="att.accessStatus === 'READY'">
@@ -594,8 +594,6 @@ watch(() => [props.orderId, props.status, props.version, props.repairRound, prop
 }
 .role-guidance {
   margin-top: 10px;
-  font-size: 13px;
-  color: #606266;
 }
 .action-buttons {
   display: flex;
@@ -649,10 +647,6 @@ watch(() => [props.orderId, props.status, props.version, props.repairRound, prop
   justify-content: space-between;
   align-items: center;
   margin-bottom: 8px;
-}
-.file-id {
-  font-size: 12px;
-  color: #909399;
 }
 .attachment-thumb {
   width: 100%;

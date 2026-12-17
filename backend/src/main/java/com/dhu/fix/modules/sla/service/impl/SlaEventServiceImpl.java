@@ -152,7 +152,7 @@ public class SlaEventServiceImpl implements SlaEventService, SlaAdminService {
                 try {
                     notifyLogisticsAdmins(campusId, event.getOrderId(),
                             "sla:failed:" + event.getEventKey(),
-                            "工单 #" + event.getOrderId() + " 超时处置记录(" + event.getEventType() + ")连续执行失败 3 次，请人工排查。");
+                            "工单#" + event.getOrderId() + "超时自动处理连续失败" + MAX_TRANSIENT_RETRIES + "次，请及时人工处理。");
                 } catch (Exception notifyEx) {
                     log.warn("Failed to notify admins after SLA event exhausted retries, eventKey={}",
                             event.getEventKey(), notifyEx);
@@ -337,7 +337,7 @@ public class SlaEventServiceImpl implements SlaEventService, SlaAdminService {
             try {
                 delivered = notifyLogisticsAdmins(order.campusId(), event.getOrderId(),
                         "sla:escalate:" + event.getEventKey(),
-                        "工单 #" + event.getOrderId() + " 已达重派上限，请人工介入调度。");
+                        "工单#" + event.getOrderId() + "已达到自动改派上限，请及时人工处理。");
             } catch (Exception ex) {
                 if (event.getRetryCount() != null && event.getRetryCount() + 1 >= MAX_TRANSIENT_RETRIES) {
                     log.warn("SLA escalation notification incomplete, eventKey={}", event.getEventKey(), ex);
@@ -356,7 +356,7 @@ public class SlaEventServiceImpl implements SlaEventService, SlaAdminService {
         } else if ("NO_CANDIDATE".equals(result.outcome())) {
             int delivered = notifyLogisticsAdmins(order.campusId(), event.getOrderId(),
                     "sla:no_candidate:" + event.getEventKey(),
-                    "工单 #" + event.getOrderId() + " 接单超时且自动重派未匹配到候选人，请人工处理。");
+                    "工单#" + event.getOrderId() + "接单超时且暂无可派维修人员，请及时人工处理。");
             markTerminalWithLease(event,
                     delivered > 0 ? SlaEventStatus.NOTIFIED.name() : SlaEventStatus.ESCALATED.name(),
                     now);
@@ -398,7 +398,7 @@ public class SlaEventServiceImpl implements SlaEventService, SlaAdminService {
                                 workerUid.getAsLong(),
                                 event.getOrderId(),
                                 "SLA_ALERT",
-                                "工单 #" + event.getOrderId() + " 维修已超时，请尽快推进或说明进展。"
+                                "工单#" + event.getOrderId() + "已超过维修时限，请及时处理。"
                         ));
                         delivered++;
                     }
@@ -406,14 +406,14 @@ public class SlaEventServiceImpl implements SlaEventService, SlaAdminService {
             }
             delivered += notifyLogisticsAdmins(campusId, event.getOrderId(),
                     "sla:remind:" + event.getEventKey(),
-                    "工单 #" + event.getOrderId() + " 维修阶段已超时，请关注处理进度。");
+                    "工单#" + event.getOrderId() + "已超过维修时限，请及时处理。");
             if (delivered == 0) {
                 throw new BusinessException(503, "未解析到有效的维修超时提醒接收人");
             }
         } else if (SlaEventType.TO_ASSIGN_REMIND.name().equals(type)) {
             delivered += notifyLogisticsAdmins(campusId, event.getOrderId(),
                     "sla:remind:" + event.getEventKey(),
-                    "工单 #" + event.getOrderId() + " 待派单已超过 " + (event.getPhaseVersion() * 4) + " 小时，请及时调度。");
+                    "工单#" + event.getOrderId() + "等待派单已超过" + (event.getPhaseVersion() * 4) + "小时，请及时派单。");
             if (delivered == 0) {
                 throw new BusinessException(503, "未解析到有效的待派单提醒接收人");
             }
@@ -426,7 +426,7 @@ public class SlaEventServiceImpl implements SlaEventService, SlaAdminService {
                     order.reporterId(),
                     event.getOrderId(),
                     "SLA_ALERT",
-                    "工单 #" + event.getOrderId() + " 已维修完成等待您验收超过 " + (event.getPhaseVersion() * 24) + " 小时，请及时验收。"
+                    "工单#" + event.getOrderId() + "维修完成后，等待您验收已超过" + (event.getPhaseVersion() * 24) + "小时，请及时验收。"
             ));
             delivered++;
         } else {

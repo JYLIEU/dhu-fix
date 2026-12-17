@@ -43,16 +43,16 @@ const {
 
 const strategyTips: Record<DispatchConfig['strategy'], { title: string; desc: string }> = {
   ROUND_ROBIN: {
-    title: '轮询：大家轮流派，最久没接单的人优先',
-    desc: '只看“谁最久没接到工单”，轮流分摊，保证每人分到的活尽量平均。不参考距离和技能熟练度，适合人员技能与位置差别不大的团队。'
+    title: '轮询：优先分配给最久未接单的人员',
+    desc: '符合接单条件的人员轮流接单，不按距离或熟练度排序。'
   },
   LEAST_LOAD: {
-    title: '最小负载：谁手上活少就派给谁',
-    desc: '看每个人当前还没完工的工单数和剩余接单容量，优先派给最空闲的人，避免有的人忙不过来、有的人没活干。'
+    title: '最小负载：优先分配给较空闲的人员',
+    desc: '根据未完成工单数和剩余接单容量选择人员。'
   },
   WEIGHTED: {
-    title: '加权综合评分：综合多项条件挑最合适的人',
-    desc: '同时考虑技能熟练度、服务质量、距离远近和当前负载打综合分，派给总分最高的人；工单越紧急，住得近的人员加分越多。'
+    title: '加权综合评分：优先分配给得分最高的人员',
+    desc: '综合技能熟练度、服务质量、距离和当前接单量评分。工单越紧急，距离越重要。'
   }
 }
 
@@ -214,7 +214,7 @@ onMounted(() => Promise.all([ensureDirectoryLoaded(), load(), loadConfig()]))
         :closable="false"
         class="strategy-tip"
       >
-        {{ strategyTips[strategy].desc }}
+        <span class="page-helper-text">{{ strategyTips[strategy].desc }}</span>
       </el-alert>
     </el-card>
 

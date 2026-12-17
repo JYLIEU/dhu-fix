@@ -1,4 +1,4 @@
-import { m4Pages } from '../router/modules/m4-quality'
+import { m4MenuItems } from '../router/modules/m4-quality'
 
 /**
  * 统一应用外壳的侧栏菜单配置（样板，M3 侧先行）。
@@ -59,11 +59,7 @@ export const appMenus: AppMenuGroup[] = [
   },
   {
     title: '验收与统计（M4）',
-    items: m4Pages.map(({ path, meta }) => ({
-      path,
-      title: meta?.title as string,
-      roles: meta?.roles as string[]
-    }))
+    items: m4MenuItems
   },
   {
     title: '账号与系统（M1）',
@@ -82,24 +78,27 @@ export const appMenus: AppMenuGroup[] = [
 
 /**
  * 按角色过滤菜单：返回不含空分组的菜单副本。
- * 同一 path 只保留一个入口（标题取首个可见项），并把各角色声明的二级菜单合并，
+ * 含二级菜单的入口默认指向第一个有权限的二级页面；
+ * 同一 path 出现多个入口时（多角色并集）只保留一个并合并其二级菜单，
  * 保证多角色用户的权限并集不会因去重而丢失入口。
  */
 export function filterMenus(roles: string[]): AppMenuGroup[] {
-  const visible = (item: AppMenuItem) => !item.roles || item.roles.some((r) => roles.includes(r))
-  const visibleTab = (tab: AppMenuTab) => !tab.roles || tab.roles.some((r) => roles.includes(r))
-  const tabsOf = (item: AppMenuItem) => (item.tabs ?? []).filter(visibleTab)
+  const visible = (item: { roles?: string[] }) => !item.roles || item.roles.some((r) => roles.includes(r))
+  const tabsOf = (item: AppMenuItem) => (item.tabs ?? []).filter(visible)
   return appMenus
     .map((group) => {
       const items: AppMenuItem[] = []
       for (const item of group.items) {
         if (!visible(item)) continue
-        const existing = items.find((menu) => menu.path === item.path)
+        const tabs = tabsOf(item)
+        if (item.tabs && tabs.length === 0) continue
+        const entryPath = item.tabs ? tabs[0].path : item.path
+        const existing = items.find((menu) => menu.path === entryPath)
         if (!existing) {
-          items.push({ ...item, tabs: item.tabs ? tabsOf(item) : undefined })
+          items.push({ ...item, path: entryPath, tabs: item.tabs ? tabs : undefined })
           continue
         }
-        for (const tab of tabsOf(item)) {
+        for (const tab of tabs) {
           if (!existing.tabs) existing.tabs = []
           if (!existing.tabs.some((current) => current.path === tab.path)) existing.tabs.push(tab)
         }
@@ -108,6 +107,12 @@ export function filterMenus(roles: string[]): AppMenuGroup[] {
     })
     .filter((group) => group.items.length > 0)
 }
+
+export function activeMenuSection(menus: AppMenuGroup[], path: string) {
+  return menus.flatMap(group => group.items).find(item => item.tabs?.some(tab => tab.path === path))
+}
+
+export const activeM1Section = activeMenuSection
 
 /**
  * 定位当前页面所属的一级入口：先按二级菜单精确匹配，

@@ -53,7 +53,7 @@ const displayContent = computed(() =>
         type="info"
         show-icon
         :closable="false"
-        title="该通知属于历史任务解除事件，不代表当前维修任务归属，请以当前维修任务为准。"
+        title="此通知记录历史任务解除事件，当前安排请查看「维修任务」。"
       />
       <el-alert
         v-else-if="notification.orderId && !checkingAccess && !canAccessOrder"
@@ -74,7 +74,7 @@ const displayContent = computed(() =>
           <el-tag :type="notification.read ? 'info' : 'warning'" size="small">
             {{ notification.read ? '已读' : '未读' }}
           </el-tag>
-          <span v-if="notification.readAt" class="read-at">
+          <span v-if="notification.readAt" class="read-at page-helper-text">
             （已读于 {{ formatShanghaiTime(notification.readAt) }}）
           </span>
         </el-descriptions-item>
@@ -124,8 +124,6 @@ const displayContent = computed(() =>
 }
 .read-at {
   margin-left: 8px;
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
 }
 .dialog-footer {
   display: flex;

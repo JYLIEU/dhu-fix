@@ -111,7 +111,7 @@ onMounted(fetchRules)
       type="info"
       show-icon
       :closable="false"
-      title="工单进入接单或维修阶段时，按当时生效的标准确定该阶段截止时间。"
+      title="接单和维修的截止时间按进入该阶段时生效的标准确定。"
       style="margin-bottom: 16px"
     />
 
@@ -176,13 +176,13 @@ onMounted(fetchRules)
         <el-form-item label="接单时限（分钟）" :error="acceptMinutes === undefined ? invalidMinutesMessage : undefined">
           <div class="input-with-hint">
             <el-input v-model="form.acceptMinutes" inputmode="numeric" :disabled="submitting" />
-            <span v-if="acceptMinutes !== undefined" class="duration-preview">{{ formatRuleDuration(acceptMinutes) }}</span>
+            <span v-if="acceptMinutes !== undefined" class="duration-preview page-helper-text">{{ formatRuleDuration(acceptMinutes) }}</span>
           </div>
         </el-form-item>
         <el-form-item label="维修时限（分钟）" :error="repairMinutes === undefined ? invalidMinutesMessage : undefined">
           <div class="input-with-hint">
             <el-input v-model="form.repairMinutes" inputmode="numeric" :disabled="submitting" />
-            <span v-if="repairMinutes !== undefined" class="duration-preview">{{ formatRuleDuration(repairMinutes) }}</span>
+            <span v-if="repairMinutes !== undefined" class="duration-preview page-helper-text">{{ formatRuleDuration(repairMinutes) }}</span>
           </div>
         </el-form-item>
       </el-form>
@@ -217,9 +217,5 @@ onMounted(fetchRules)
   width: 100%;
   flex-direction: column;
   align-items: start;
-}
-.duration-preview {
-  font-size: 12px;
-  color: #909399;
 }
 </style>

@@ -142,7 +142,6 @@ async function submitMaterialRequest() {
   await loadRequests()
 }
 
-
 function statusText(status: string) {
   const map: Record<string, string> = {
     PENDING: '待审批',
@@ -185,7 +184,7 @@ onMounted(async () => {
       <el-form label-width="100px">
         <el-form-item label="维修子状态">
           <el-tag>{{ progressText[task.progress ?? ''] ?? task.progress ?? '-' }}</el-tag>
-          <span class="progress-hint">接单后自动进入检查中，申请物料转为等待材料，审批完成回到处理中</span>
+          <span class="progress-hint page-helper-text">接单后进入检查，申请物料后等待材料，审批完成后继续处理。</span>
         </el-form-item>
         <el-form-item label="故障原因">
           <el-input v-model="form.diagnosis" maxlength="500" show-word-limit />
@@ -264,8 +263,6 @@ onMounted(async () => {
 
 .progress-hint {
   margin-left: 12px;
-  color: var(--el-text-color-secondary);
-  font-size: 12px;
 }
 
 .detail-item {

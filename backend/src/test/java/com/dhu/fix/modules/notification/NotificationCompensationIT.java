@@ -102,6 +102,9 @@ class NotificationCompensationIT {
                 "SELECT COUNT(1) FROM notification WHERE event_key = 'order:301:v6:ACCEPT_RESULT' AND receiver_id = 3001",
                 Long.class);
         assertThat(afterCompensate).isEqualTo(1L);
+        assertThat(jdbc.queryForObject(
+                "SELECT content FROM notification WHERE event_key = 'order:301:v6:ACCEPT_RESULT' AND receiver_id = 3001",
+                String.class)).isEqualTo("工单#301已验收通过。");
     }
 
     @Test
@@ -194,6 +197,7 @@ class NotificationCompensationIT {
         assertThat(notificationController.unreadCount().data().get("unreadCount")).isEqualTo(1L);
         var page = notificationController.list(new NotificationQuery(true, "URGE", 1, 20)).data();
         assertThat(page.total()).isEqualTo(1L);
+        assertThat(page.records().get(0).content()).isEqualTo("工单#602收到催办请求，请及时处理并更新维修进度。");
         long nid = page.records().get(0).id();
 
         NotificationVO readVo = notificationController.markRead(nid).data();
@@ -225,6 +229,9 @@ class NotificationCompensationIT {
                 "SELECT COUNT(1) FROM notification WHERE order_id = 603 AND type = 'URGE' AND receiver_id IN (9001, 9002)",
                 Long.class);
         assertThat(adminUrgeCount).isEqualTo(2L);
+        assertThat(jdbc.queryForObject(
+                "SELECT content FROM notification WHERE order_id = 603 AND type = 'URGE' AND receiver_id = 9001",
+                String.class)).isEqualTo("工单#603收到催办请求，请及时处理。");
     }
 
     @Test
@@ -325,7 +332,97 @@ class NotificationCompensationIT {
         assertThat(notificationController.markAllRead().data().updatedCount()).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(1) FROM notification WHERE receiver_id = 2001", Long.class))
                 .isEqualTo(25L);
-        assertThat(jdbc.queryForObject("SELECT COUNT(1) FROM notification WHERE receiver_id = 3001 AND read_at IS NULL", Long.class))
-                .isEqualTo(1L);
+        // 5. 失效历史派单补偿跳过，当前有效派单正常补发，多轮派单与重复补偿幂等
+        workOrderStub.clear();
+        jdbc.update("DELETE FROM notification");
+        compensator.resetWatermarkForColdStart();
+
+        identityStub.registerWorker(101L, 3001L);
+        identityStub.registerWorker(102L, 3002L);
+        identityStub.registerCampusAdmins(1L, List.of(9001L));
+
+        // 5.1 已完成工单的历史 ASSIGN/CLAIM 不再补发
+        StubOrder completedOrder = new StubOrder(901L, 2001L, 101L, "COMPLETED", 5L, 1);
+        workOrderStub.saveOrder(completedOrder);
+        workOrderStub.addFlow(new OrderFlowView(
+                4001L, 901L, 2L, 1, "ASSIGN", "TO_ASSIGN", "ASSIGNED",
+                9001L, 2001L, 1L, null, 101L, T0.minusSeconds(120), "人工派单"
+        ));
+        workOrderStub.addFlow(new OrderFlowView(
+                4002L, 901L, 4L, 1, "COMPLETE_REPAIR", "PROCESSING", "TO_ACCEPT",
+                3001L, 2001L, 1L, 101L, 101L, T0.minusSeconds(90), null
+        ));
+
+        // 5.2 同一维修人员多轮派单（工单 902：R1 v2 worker101 -> R1->R2 v3 REQUEUE_TIMEOUT -> R2 v4 worker102 超时重派
+        //     -> R2->R3 v5 REQUEUE_TIMEOUT -> R3 v6 worker101 超时重派，当前状态 ASSIGNED/R3/v6/worker101）
+        StubOrder multiRoundOrder = new StubOrder(902L, 2001L, 101L, "ASSIGNED", 6L, 3);
+        workOrderStub.saveOrder(multiRoundOrder);
+        workOrderStub.addFlow(new OrderFlowView(
+                4011L, 902L, 2L, 1, "ASSIGN", "TO_ASSIGN", "ASSIGNED",
+                9001L, 2001L, 1L, null, 101L, T0.minusSeconds(100), "人工派单"
+        ));
+        workOrderStub.addFlow(new OrderFlowView(
+                4012L, 902L, 3L, 2, "REQUEUE_TIMEOUT", "ASSIGNED", "TO_ASSIGN",
+                null, 2001L, 1L, 101L, null, T0.minusSeconds(80), "接单超时自动重派"
+        ));
+        workOrderStub.addFlow(new OrderFlowView(
+                4013L, 902L, 4L, 2, "ASSIGN", "TO_ASSIGN", "ASSIGNED",
+                null, 2001L, 1L, null, 102L, T0.minusSeconds(79), "超时重派"
+        ));
+        workOrderStub.addFlow(new OrderFlowView(
+                4014L, 902L, 5L, 3, "REQUEUE_TIMEOUT", "ASSIGNED", "TO_ASSIGN",
+                null, 2001L, 1L, 102L, null, T0.minusSeconds(60), "接单超时自动重派"
+        ));
+        workOrderStub.addFlow(new OrderFlowView(
+                4015L, 902L, 6L, 3, "ASSIGN", "TO_ASSIGN", "ASSIGNED",
+                null, 2001L, 1L, null, 101L, T0.minusSeconds(59), "超时重派"
+        ));
+
+        // 5.3 正常有效派单缺失时补发
+        StubOrder activeClaimOrder = new StubOrder(903L, 2001L, 102L, "ASSIGNED", 2L, 1);
+        workOrderStub.saveOrder(activeClaimOrder);
+        workOrderStub.addFlow(new OrderFlowView(
+                4021L, 903L, 2L, 1, "CLAIM", "TO_ASSIGN", "ASSIGNED",
+                3002L, 2001L, 1L, null, 102L, T0.minusSeconds(50), null
+        ));
+
+        // 预先存在一条已发送的历史通知，补偿不得删除或重复投递
+        notificationService.persistIdempotently(new com.dhu.fix.modules.notification.contracts.NotificationCommand(
+                "order:901:v2:ASSIGN", 3001L, 901L, "ORDER_PROGRESS", "工单#901历史通知"));
+
+        compensator.compensateMissedNotifications();
+        compensator.compensateMissedNotifications();
+
+        // 901: 保留已发送的历史通知 1 条，并补发 COMPLETE_REPAIR 给 2001（精简文案）
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(1) FROM notification WHERE order_id = 901 AND event_key = 'order:901:v2:ASSIGN'",
+                Long.class)).isEqualTo(1L);
+        assertThat(jdbc.queryForObject(
+                "SELECT content FROM notification WHERE order_id = 901 AND event_key = 'order:901:v4:COMPLETE_REPAIR'",
+                String.class)).isEqualTo("工单#901已维修完成，请及时验收。");
+
+        // 902: 失效的 v2 (worker101) 与 v4 (worker102) 不补发；v3/v5 任务解除及当前有效 v6 正常补发且无重复
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(1) FROM notification WHERE order_id = 902 AND event_key = 'order:902:v2:ASSIGN'",
+                Long.class)).isZero();
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(1) FROM notification WHERE order_id = 902 AND event_key = 'sla:reassigned:902:1:2:ACCEPT_TIMEOUT'",
+                Long.class)).isZero();
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(1) FROM notification WHERE order_id = 902 AND event_key = 'sla:reassigned:902:2:4:ACCEPT_TIMEOUT' AND receiver_id = 3001",
+                Long.class)).isEqualTo(1L);
+        assertThat(jdbc.queryForObject(
+                "SELECT content FROM notification WHERE order_id = 902 AND event_key = 'sla:reassigned:902:2:4:ACCEPT_TIMEOUT' AND receiver_id = 3001",
+                String.class)).isEqualTo("工单#902因接单超时已自动改派给您，请及时接单。");
+        assertThat(jdbc.queryForObject(
+                "SELECT content FROM notification WHERE order_id = 902 AND event_key = 'order:902:v3:REQUEUE_TIMEOUT' AND receiver_id = 3001",
+                String.class)).isEqualTo("工单#902因接单超时已改派给其他维修人员，该维修任务已解除。");
+
+        // 903: 当前有效 CLAIM 正常补发精简文案
+        assertThat(jdbc.queryForObject(
+                "SELECT content FROM notification WHERE order_id = 903 AND event_key = 'order:903:v2:CLAIM' AND receiver_id = 3002",
+                String.class)).isEqualTo("工单#903已分派给您，请前往维修工作台确认是否接单。");
+        // 确认水位线未被失效历史派单阻塞，正常推进到最新稳定 ID 4021
+        assertThat(compensator.getStableFlowWatermark()).isEqualTo(4021L);
     }
 }

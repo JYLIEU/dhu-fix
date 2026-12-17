@@ -116,10 +116,10 @@ onMounted(fetchLogs)
         <div class="header-title">
           <span>系统操作日志</span>
           <el-tooltip
-            content="记录关键业务操作和耗时，日志摘要隐藏敏感参数。操作时间使用北京时间。"
+            content="记录关键业务操作和耗时，日志摘要隐藏敏感参数。"
             placement="top"
           >
-            <span class="tech-note">（记录说明）</span>
+            <span class="tech-note page-helper-text">（记录说明）</span>
           </el-tooltip>
         </div>
         <router-link
@@ -163,8 +163,8 @@ onMounted(fetchLogs)
         type="datetimerange"
         value-format="YYYY-MM-DDTHH:mm:ss"
         range-separator="至"
-        start-placeholder="开始时间（北京时间）"
-        end-placeholder="结束时间（北京时间）"
+        start-placeholder="开始时间"
+        end-placeholder="结束时间"
       />
       <el-button type="primary" :loading="loading" @click="search">查询</el-button>
       <el-button @click="resetFilters">重置</el-button>
@@ -291,8 +291,6 @@ onMounted(fetchLogs)
   gap: 8px;
 }
 .tech-note {
-  font-size: 12px;
-  color: #909399;
   cursor: help;
 }
 .filters {

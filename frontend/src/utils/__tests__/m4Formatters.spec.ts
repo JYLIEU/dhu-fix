@@ -38,12 +38,12 @@ describe('m4Formatters', () => {
   })
 
   it('converts UTC ISO string to Asia/Shanghai time and computes Shanghai date ranges', () => {
-    expect(formatShanghaiTime('2026-12-10T00:30:00Z')).toBe('2026-12-10 08:30:00（北京时间）')
-    expect(formatShanghaiTime('2026-12-09T16:00:00.123Z')).toBe('2026-12-10 00:00:00（北京时间）')
-    expect(formatShanghaiTime('2026-12-16T09:26:56Z')).toBe('2026-12-16 17:26:56（北京时间）')
-    expect(formatShanghaiTime('2026-12-16T07:11:31Z')).toBe('2026-12-16 15:11:31（北京时间）')
-    expect(formatShanghaiTime('2026-12-15T16:00:00Z')).toBe('2026-12-16 00:00:00（北京时间）')
-    expect(formatShanghaiTime('2026-12-15T23:30:00+00:00')).toBe('2026-12-16 07:30:00（北京时间）')
+    expect(formatShanghaiTime('2026-12-10T00:30:00Z')).toBe('2026-12-10 08:30:00')
+    expect(formatShanghaiTime('2026-12-09T16:00:00.123Z')).toBe('2026-12-10 00:00:00')
+    expect(formatShanghaiTime('2026-12-16T09:26:56Z')).toBe('2026-12-16 17:26:56')
+    expect(formatShanghaiTime('2026-12-16T07:11:31Z')).toBe('2026-12-16 15:11:31')
+    expect(formatShanghaiTime('2026-12-15T16:00:00Z')).toBe('2026-12-16 00:00:00')
+    expect(formatShanghaiTime('2026-12-15T23:30:00+00:00')).toBe('2026-12-16 07:30:00')
     expect(formatShanghaiTime('2026-12-09T16:00:00')).toBe('--')
     expect(formatShanghaiTime(null)).toBe('--')
     // 18:30 UTC is already the next day (02:30+08:00) in Asia/Shanghai
@@ -97,6 +97,12 @@ describe('m4Formatters', () => {
     expect(formatNotificationType('ORDER_PROGRESS')).toEqual({ label: '工单进度', tagType: 'primary' })
     expect(formatNotificationType('CUSTOM')).toEqual({ label: '系统消息', tagType: 'info' })
     expect(formatNotificationContent('URGE', '报修人催办工单 #1（当前状态：PROCESSING）')).toContain('当前状态：维修中')
+    expect(formatNotificationContent('ORDER_PROGRESS', '工单#48已分派给您，请前往维修工作台确认是否接单。', 'order:48:v2:ASSIGN'))
+      .toBe('工单#48已分派给您，请前往维修工作台确认是否接单。')
+    expect(formatNotificationContent('ORDER_PROGRESS', '工单#48已分派给您，请前往维修工作台确认是否接单。', 'order:48:v2:CLAIM'))
+      .toBe('工单#48已分派给您，请前往维修工作台确认是否接单。')
+    expect(formatNotificationContent('SLA_ALERT', '工单#48因接单超时已自动改派给您，请及时接单。', 'sla:reassigned:48:1:2:ACCEPT_TIMEOUT'))
+      .toBe('工单#48因接单超时已自动改派给您，请及时接单。')
 
     expect(formatSlaPriority('URGENT')).toEqual({ label: '紧急', tagType: 'danger' })
     expect(formatSlaPriority('NORMAL')).toEqual({ label: '普通', tagType: 'info' })

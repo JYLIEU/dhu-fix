@@ -122,8 +122,8 @@ onMounted(async () => {
         type="datetimerange"
         value-format="YYYY-MM-DDTHH:mm:ss"
         range-separator="至"
-        start-placeholder="开始时间（北京时间）"
-        end-placeholder="结束时间（北京时间）"
+        start-placeholder="开始时间"
+        end-placeholder="结束时间"
         @change="load"
       />
       <el-button type="primary" @click="load">查询</el-button>
