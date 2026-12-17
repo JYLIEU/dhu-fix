@@ -2,14 +2,14 @@
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
-import { activeM1Section, filterMenus } from './appMenus'
+import { activeSection, filterMenus } from './appMenus'
 
 const route = useRoute()
 const auth = useAuthStore()
 
 const title = computed(() => (route.meta.title as string | undefined) ?? '东华校园智能报修')
 const menus = computed(() => filterMenus(auth.currentUser?.roles ?? []))
-const activeMenu = computed(() => activeM1Section(menus.value, route.path)?.path ?? route.path)
+const activeMenu = computed(() => activeSection(menus.value, route.path)?.path ?? route.path)
 const returnTo = computed(() => route.matched.some(record => record.path === '/m1')
   ? route.query.returnTo : route.fullPath)
 </script>

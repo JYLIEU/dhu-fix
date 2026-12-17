@@ -2,12 +2,12 @@
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
-import { activeM1Section, filterMenus } from './appMenus'
+import { activeSection, filterMenus } from './appMenus'
 
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
-const tabs = computed(() => activeM1Section(filterMenus(auth.currentUser?.roles ?? []), route.path)?.tabs ?? [])
+const tabs = computed(() => activeSection(filterMenus(auth.currentUser?.roles ?? []), route.path)?.tabs ?? [])
 </script>
 
 <template>

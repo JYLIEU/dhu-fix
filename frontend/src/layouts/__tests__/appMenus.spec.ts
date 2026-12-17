@@ -4,6 +4,10 @@ import { m4Pages } from '../../router/modules/m4-quality'
 
 const groupsOf = (roles: string[]) => filterMenus(roles).map((g) => g.title)
 const pathsOf = (roles: string[]) => filterMenus(roles).flatMap((group) => group.items.map((item) => item.path))
+/** M2 一级入口下的二级菜单（页内 tab）路径集合。 */
+const m2Tabs = (roles: string[]) => filterMenus(roles)
+  .find((group) => group.title === '报修与工单（M2）')
+  ?.items.flatMap((item) => item.tabs?.map((tab) => tab.path) ?? []) ?? []
 
 describe('统一外壳菜单按角色聚合过滤', () => {
   it('无角色时仅显示 M1 账号与系统菜单', () => {
@@ -15,13 +19,14 @@ describe('统一外壳菜单按角色聚合过滤', () => {
     expect(groupsOf(['WORKER'])).toEqual(['维修执行（M3）', '报修与工单（M2）', '验收与统计（M4）', '账号与系统（M1）'])
     const items = pathsOf(['WORKER'])
     expect(items).toContain('/maintenance/tasks')
-    expect(items).toContain('/m2/claim')
     expect(items).toContain('/inventory/materials')
     expect(items).not.toContain('/inventory/requests')
     expect(items).not.toContain('/inventory/stock')
     expect(items).not.toContain('/statistics/overview')
-    expect(items).not.toContain('/m2/review')
-    expect(items).not.toContain('/m2/dispatch')
+    const tabs = m2Tabs(['WORKER'])
+    expect(tabs).toContain('/m2/claim')
+    expect(tabs).not.toContain('/m2/review')
+    expect(tabs).not.toContain('/m2/dispatch')
   })
 
   it('LOGISTICS_ADMIN 看到物料库存与服务总览，看不到维修任务', () => {
@@ -45,15 +50,16 @@ describe('统一外壳菜单按角色聚合过滤', () => {
     }
   })
 
-  it.each(['LOGISTICS_ADMIN', 'SYS_ADMIN'])('%s 看到工单审核与调度中心', (role) => {
-    const items = pathsOf([role])
-    expect(items).toContain('/m2/review')
-    expect(items).toContain('/m2/dispatch')
-    expect(items).not.toContain('/m2/claim')
+  it.each(['LOGISTICS_ADMIN', 'SYS_ADMIN'])('%s 的工单入口包含工单审核与调度中心', (role) => {
+    const tabs = m2Tabs([role])
+    expect(tabs).toContain('/m2/review')
+    expect(tabs).toContain('/m2/dispatch')
+    expect(tabs).not.toContain('/m2/claim')
   })
 
   it.each(['REPORTER', 'WORKER', 'LOGISTICS_ADMIN', 'SYS_ADMIN'])('%s 看到工单列表与在线报修', (role) => {
-    expect(pathsOf([role])).toEqual(expect.arrayContaining(['/m2/orders', '/m2/orders/create']))
+    expect(pathsOf([role])).toContain('/m2/orders')
+    expect(m2Tabs([role])).toEqual(expect.arrayContaining(['/m2/orders', '/m2/orders/create']))
   })
 
   it('REPORTER 看到报修入口，看不到维修任务与物料库存', () => {
@@ -61,9 +67,15 @@ describe('统一外壳菜单按角色聚合过滤', () => {
     expect(items).toContain('/quality/workbench')
     expect(items).not.toContain('/maintenance/tasks')
     expect(items).not.toContain('/inventory/materials')
-    expect(items).not.toContain('/m2/claim')
-    expect(items).not.toContain('/m2/review')
-    expect(items).not.toContain('/m2/dispatch')
+    const tabs = m2Tabs(['REPORTER'])
+    expect(tabs).not.toContain('/m2/claim')
+    expect(tabs).not.toContain('/m2/review')
+    expect(tabs).not.toContain('/m2/dispatch')
+  })
+
+  it('多角色合并 M2 二级菜单，权限并集不丢入口', () => {
+    const tabs = m2Tabs(['WORKER', 'LOGISTICS_ADMIN'])
+    expect(tabs).toEqual(expect.arrayContaining(['/m2/claim', '/m2/review', '/m2/dispatch']))
   })
 
   it('双角色并集可见，WORKER+LOGISTICS_ADMIN 同时看到任务与库存', () => {
