@@ -34,12 +34,12 @@ export const appMenus: AppMenuGroup[] = [
     title: '维修服务（M2/M3）',
     items: [
       { path: '/m2/orders', title: '报修服务', roles: ['REPORTER'], tabs: [
-        { path: '/m2/orders', title: '我的报修' },
+        { path: '/m2/orders', title: '工单列表' },
         { path: '/m2/orders/create', title: '在线报修' }
       ] },
       { path: '/maintenance/tasks', title: '维修工作', roles: ['WORKER'], tabs: [
         { path: '/maintenance/tasks', title: '维修任务' },
-        { path: '/m2/orders', title: '维修工单' },
+        { path: '/m2/orders', title: '工单列表' },
         { path: '/m2/claim', title: '抢单大厅' },
         { path: '/inventory/materials', title: '物料目录' },
         { path: '/m2/orders/create', title: '在线报修' }
