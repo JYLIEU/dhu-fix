@@ -119,7 +119,7 @@ onMounted(fetchLogs)
             content="记录关键业务操作和耗时，日志摘要隐藏敏感参数。操作时间使用北京时间。"
             placement="top"
           >
-            <span class="tech-note">（记录说明）</span>
+            <span class="tech-note page-helper-text">（记录说明）</span>
           </el-tooltip>
         </div>
         <router-link
@@ -291,8 +291,6 @@ onMounted(fetchLogs)
   gap: 8px;
 }
 .tech-note {
-  font-size: 12px;
-  color: #909399;
   cursor: help;
 }
 .filters {

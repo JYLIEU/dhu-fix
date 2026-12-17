@@ -90,3 +90,14 @@ it('预览仅查询，确认只提交核对过的地点，普通添加仍使用�
   await addWorkerArea(11, 3)
   expect(calls.slice(1)).toEqual([[path, { locationId: 2, confirmedLocationIds: [9] }], [path, { locationId: 3 }]])
 })
+
+it('注销被未结束报修拦截时，保留失败结果并提示下一步', async () => {
+  http.defaults.adapter = async config => {
+    throw new AxiosError('Conflict', 'ERR_BAD_REQUEST', config, undefined, {
+      config, status: 409, statusText: 'Conflict', headers: new AxiosHeaders(),
+      data: { code: 409, message: '请先处理完所有未结束的报修工单' }
+    })
+  }
+  await expect(cancelAccount('test-password')).rejects.toBeInstanceOf(AxiosError)
+  expect(ElMessage.error).toHaveBeenCalledWith('还有未结束的报修，请到「我的工单」处理完后再注销。')
+})

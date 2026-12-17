@@ -126,7 +126,7 @@ function resetListFilters() {
 async function loadOrder(targetId: number) {
   if (!isAuthenticated.value) {
     order.value = null
-    loadError.value = '请先登录后再加载真实工单'
+    loadError.value = '请先登录再查看工单'
     return
   }
   const seq = ++loadSeq
@@ -268,7 +268,7 @@ onMounted(() => {
         show-icon
         :closable="false"
         title="当前未登录"
-        description="请先使用真实账号登录系统后，再选择工单进行验收、返修或评价操作。"
+        description="请先登录，再选择工单验收、申请返修或评价。"
         style="margin-bottom: 12px"
       >
         <template #default>

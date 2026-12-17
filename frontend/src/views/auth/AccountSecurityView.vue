@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { reactive, ref } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { computed, reactive, ref } from 'vue'
+import { ElMessage } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import { useAuthStore } from '../../stores/auth'
 const auth = useAuthStore()
@@ -32,51 +32,73 @@ async function logout() {
   catch { /* 公共HTTP已经提示失败；Store仍清理本地会话，不重复弹窗。 */ }
   finally { busy.value = false }
 }
-async function cancelAccount() {
-  if (busy.value) return
-  const version = auth.sessionVersion
+const canCancel = computed(() => auth.currentUser?.roles.length === 1 && auth.currentUser.roles[0] === 'REPORTER')
+const dialogOpen = ref(false)
+const currentPassword = ref('')
+let dialogVersion = -1
+
+function openCancellation() {
+  if (busy.value || !canCancel.value) return
+  dialogVersion = auth.sessionVersion
+  currentPassword.value = ''
+  dialogOpen.value = true
+}
+
+function closeCancellation() {
+  dialogOpen.value = false
+  currentPassword.value = ''
+  dialogVersion = -1
+}
+
+async function confirmCancellation() {
+  if (!dialogOpen.value || busy.value || !currentPassword.value.trim()) return
+  if (!canCancel.value || dialogVersion !== auth.sessionVersion) {
+    closeCancellation()
+    return
+  }
   busy.value = true
   try {
-    const result = await ElMessageBox.prompt('注销后无法登录，管理员也无法恢复账号。请输入当前密码确认。', '确认注销账号', {
-      type: 'warning', inputType: 'password', confirmButtonText: '确认注销', cancelButtonText: '取消',
-      confirmButtonClass: 'el-button--danger', inputValidator: value => !!value?.trim() || '请输入当前密码'
-    })
-    if (auth.sessionVersion !== version) return
-    await auth.cancelAccount(result.value)
+    await auth.cancelAccount(currentPassword.value)
+    closeCancellation()
     ElMessage.success('账号已注销')
-  } catch { /* 用户取消或由 HTTP 层提示失败 */ }
-  finally { busy.value = false }
+  } catch {
+    // 公共提示展示密码错误、未完成报修等具体原因。
+    currentPassword.value = ''
+  } finally { busy.value = false }
 }
 </script>
 <template>
-  <main class="security-page">
-    <el-card shadow="never">
-      <template #header>修改密码与退出</template>
-      <p>{{ auth.currentUser?.displayName }}，修改密码后请用新密码重新登录。只想结束本次使用，请直接点击「退出登录」。</p>
-      <el-form ref="formRef" :model="form" :rules="rules" label-position="top" @submit.prevent="save">
-        <el-form-item label="原密码" prop="oldPassword"><el-input v-model="form.oldPassword" type="password" autocomplete="current-password" :disabled="busy" /></el-form-item>
-        <el-form-item label="新密码" prop="newPassword"><el-input v-model="form.newPassword" type="password" autocomplete="new-password" :disabled="busy" /></el-form-item>
-        <el-form-item label="确认新密码" prop="confirmPassword"><el-input v-model="form.confirmPassword" type="password" autocomplete="new-password" :disabled="busy" /></el-form-item>
-        <el-button type="primary" native-type="submit" :loading="busy">修改密码并重新登录</el-button>
-      </el-form>
+  <el-card shadow="never">
+    <template #header><div class="account-card-header">账号安全</div></template>
+    <p class="page-helper-text">修改密码后需重新登录；暂时离开可直接退出登录。</p>
+    <el-form ref="formRef" :model="form" :rules="rules" label-position="top" class="password-form" @submit.prevent="save">
+      <el-form-item label="原密码" prop="oldPassword"><el-input v-model="form.oldPassword" type="password" autocomplete="current-password" :disabled="busy" /></el-form-item>
+      <el-form-item label="新密码" prop="newPassword"><el-input v-model="form.newPassword" type="password" autocomplete="new-password" :disabled="busy" /></el-form-item>
+      <el-form-item label="确认新密码" prop="confirmPassword"><el-input v-model="form.confirmPassword" type="password" autocomplete="new-password" :disabled="busy" /></el-form-item>
       <div class="security-actions">
-        <el-button type="primary" plain :disabled="busy" @click="logout">退出登录</el-button>
+        <el-button type="primary" native-type="submit" :disabled="busy">修改密码并重新登录</el-button>
+        <el-button native-type="button" :disabled="busy" @click="logout">退出登录</el-button>
       </div>
-    </el-card>
-    <el-card v-if="auth.currentUser?.roles.length === 1 && auth.currentUser.roles[0] === 'REPORTER'"
-      shadow="never" class="danger-zone">
-      <template #header>注销账号</template>
-      <p>请先处理完所有未结束的报修。注销后将无法登录，历史报修记录和评价仍会保留。</p>
-      <el-button type="danger" :disabled="busy" @click="cancelAccount">注销账号</el-button>
-    </el-card>
-  </main>
+    </el-form>
+    <template v-if="canCancel">
+      <el-button link type="danger" class="cancel-entry" :disabled="busy" @click="openCancellation">注销账号</el-button>
+      <el-dialog v-model="dialogOpen" title="确认注销账号" width="min(420px, 92vw)" append-to-body destroy-on-close
+        :show-close="!busy" :close-on-press-escape="!busy" :close-on-click-modal="false" @close="closeCancellation">
+        <p class="cancel-warning">请先处理完所有未结束的报修！注销后将无法登录，历史报修记录和评价仍会保留。</p>
+        <el-input v-model="currentPassword" type="password" autocomplete="current-password" aria-label="当前密码"
+          placeholder="请输入当前密码确认注销" :disabled="busy" />
+        <template #footer>
+          <el-button :disabled="busy" @click="closeCancellation">暂不注销</el-button>
+          <el-button type="danger" :loading="busy" :disabled="busy || !currentPassword.trim()" @click="confirmCancellation">确认注销</el-button>
+        </template>
+      </el-dialog>
+    </template>
+  </el-card>
 </template>
 <style scoped>
-.security-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+.password-form { max-width: 600px; }
+.security-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .security-actions :deep(.el-button + .el-button) { margin-left: 0; }
-.danger-zone :deep(.el-card__body) { padding-top: 12px; }
-.danger-zone p { margin: 0 0 14px; }
-.danger-zone { margin-top: 20px; border-color: var(--el-color-danger-light-5); }
-.security-page { max-width: 640px; }
-p { color: var(--el-text-color-regular); overflow-wrap: anywhere; }
+.cancel-entry { margin-top: 18px; }
+.cancel-warning { margin: 0 0 14px; line-height: 1.6; }
 </style>

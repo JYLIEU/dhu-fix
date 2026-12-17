@@ -25,3 +25,20 @@ const { busy, command } = useAccountMenu()
 .account-navigation { display: flex; justify-content: flex-end; align-items: center; gap: 16px; min-height: 40px; box-sizing: border-box; padding: 4px 20px; background: #fff; border-bottom: 1px solid var(--el-border-color-light); }
 .user-trigger { max-width: min(60vw, 360px); white-space: normal; overflow-wrap: anywhere; height: auto; min-height: 32px; }
 </style>
+
+<style>
+/* 仅用于辅助说明，独立于表单、状态、警告和错误样式。 */
+.page-helper-text {
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 400;
+  color: #909399;
+  line-height: 1.6;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+p.page-helper-text { margin: 10px 0; }
+p.page-helper-text:first-child { margin-top: 0; }
+p.page-helper-text:last-child { margin-bottom: 0; }
+</style>

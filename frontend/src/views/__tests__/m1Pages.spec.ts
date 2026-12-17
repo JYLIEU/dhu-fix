@@ -92,7 +92,10 @@ describe('M1页面真实组件结构', () => {
     expect(html).not.toContain('查看个人信息')
     expect(await render(ProfileView, [role])).not.toContain('/account/security')
     expect(await render(ProfileView, [role])).not.toMatch(/>账号安全<\//)
-    if (role === 'REPORTER') expect(html).toContain('请先处理完所有未结束的报修。注销后将无法登录，历史报修记录和评价仍会保留。')
+    expect(html).toContain('修改密码后需重新登录；暂时离开可直接退出登录。')
+    expect(html).not.toContain('真实显示名')
+    expect(html).not.toContain('请先处理完所有未结束的报修')
+    expect(html.match(/el-card__header/g)).toHaveLength(1)
   })
 })
 
@@ -113,7 +116,7 @@ it.each(['ENABLED', 'DISABLED', 'CANCELLED'])('状态操作 %s', async status =>
 })
 
 it('账号安全操作间距统一为 10px', () => {
-  expect(securitySource).toMatch(/\.security-actions\s*\{[^}]*gap: 10px;[^}]*margin-top: 10px;/)
+  expect(securitySource).toMatch(/\.security-actions\s*\{[^}]*flex-wrap: wrap;[^}]*gap: 10px;/)
 })
 
 it('角色弹窗复制全部选中项，切换维修身份保留原校区及保存前快照', () => {
@@ -134,13 +137,22 @@ it('角色弹窗复制全部选中项，切换维修身份保留原校区及保�
 })
 
 it.each([
-  ['REPORTER', '故障类别和具体地点'], ['WORKER', '分配给你的工单'],
-  ['LOGISTICS_ADMIN', '负责校区的工单'], ['SYS_ADMIN', '维护账号']
-])('%s 只显示适用的个人说明，二级导航不显示工作台入口', async (role, hint) => {
+  ['REPORTER', '报修用户'], ['WORKER', '维修人员'],
+  ['LOGISTICS_ADMIN', '后勤管理员'], ['SYS_ADMIN', '系统管理员']
+])('%s 个人信息保留账号与中文角色，不展示业务操作说明', async (role, label) => {
   const profile = await render(ProfileView, [role])
-  expect(profile).toContain(hint)
-  if (role !== 'SYS_ADMIN') expect(profile).not.toContain('维护账号')
+  for (const text of [label, '账号编号', '登录账号', '显示名称', '重新查询']) expect(profile).toContain(text)
+  expect(profile).not.toMatch(/提交报修时|分配给你的工单|负责校区的工单|维护账号/)
   const tabs = await render(M1Layout, [role])
   expect(tabs).not.toContain('返回业务工作台')
   expect(tabs).toContain('账号安全')
+})
+
+it('注销仅在弹窗明确确认时提交，并保留当前密码校验', () => {
+  expect(securitySource).toContain('title="确认注销账号"')
+  expect(securitySource).toContain('请先处理完所有未结束的报修！注销后将无法登录，历史报修记录和评价仍会保留。')
+  expect(securitySource).toContain('@click="closeCancellation">暂不注销')
+  expect(securitySource).toContain('@click="confirmCancellation">确认注销')
+  expect(securitySource).toContain('auth.cancelAccount(currentPassword.value)')
+  expect(securitySource).not.toContain('danger-zone')
 })

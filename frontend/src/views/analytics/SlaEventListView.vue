@@ -260,7 +260,7 @@ onMounted(loadFromRoute)
           <el-descriptions-item label="维修轮次">第 {{ activeEvent.repairRound }} 轮</el-descriptions-item>
           <el-descriptions-item label="超时类型">
             {{ formatSlaEventType(activeEvent.eventType).label }}
-            <div v-if="formatSlaEventType(activeEvent.eventType).description" class="desc-sub">
+            <div v-if="formatSlaEventType(activeEvent.eventType).description" class="desc-sub page-helper-text">
               {{ formatSlaEventType(activeEvent.eventType).description }}
             </div>
           </el-descriptions-item>
@@ -317,7 +317,5 @@ onMounted(loadFromRoute)
 }
 .desc-sub {
   margin-top: 4px;
-  font-size: 12px;
-  color: #909399;
 }
 </style>

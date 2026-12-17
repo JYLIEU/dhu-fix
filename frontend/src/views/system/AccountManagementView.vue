@@ -112,7 +112,7 @@ async function changeStatus(row: Account) {
       <el-button type="primary" :disabled="busy || !ready" @click="edit()">创建用户账号</el-button>
       <el-button type="primary" plain :disabled="busy" @click="load">刷新</el-button>
     </template>
-    <p>停用后，账号会退出登录，重新启用后可用原账号登录。已注销的账号不能恢复。系统管理员账号受保护，不能在这里停用或改角色。</p>
+    <p class="page-helper-text">停用后无法登录，重新启用可恢复登录。已注销账号不能恢复。系统管理员账号不能在这里停用或更改角色。</p>
     <el-table :data="users" row-key="id">
       <el-table-column prop="username" label="登录账号" />
       <el-table-column prop="displayName" label="姓名" />
@@ -128,7 +128,7 @@ async function changeStatus(row: Account) {
     </el-table>
     <el-dialog v-model="open" :title="editing ? '角色与校区 · ' + editing.username : '创建用户账号'" width="min(500px, 94vw)" @closed="form.password = form.confirm = ''">
       <el-form label-position="top" :disabled="busy">
-        <p>报修用户可提交报修，维修人员可接单，后勤管理员可审核和调度负责校区的工单。{{ editing ? "可同时选择多种身份，取消勾选会撤销对应权限。角色变更后需重新登录。" : "创建时先选一种身份，之后可通过「角色与校区」添加其他身份。" }}</p>
+        <p class="page-helper-text">报修用户提交报修，维修人员接单，后勤管理员负责校区内的审核和调度。{{ editing ? "可多选，取消勾选即撤销对应权限。变更后需重新登录。" : "创建时先选一种身份，之后可通过「角色与校区」添加其他身份。" }}</p>
         <template v-if="!editing">
           <el-form-item label="登录账号" required><el-input v-model="form.username" maxlength="64" placeholder="请输入登录账号" /></el-form-item>
           <el-form-item label="显示名称" required><el-input v-model="form.displayName" maxlength="100" /></el-form-item>
@@ -152,8 +152,8 @@ async function changeStatus(row: Account) {
             <el-option label="后勤管理员" value="LOGISTICS_ADMIN" />
           </el-select>
         </el-form-item>
-        <p v-if="editing?.roles.includes('WORKER') && !form.roles.includes('WORKER')">还有未完成的维修任务时不能撤销维修身份。撤销后会保留档案并设为不在岗。</p>
-        <p v-else-if="editing?.hasProfile && form.roles.includes('WORKER')">将沿用已有维修档案。请在人员目录检查在岗状态、技能和服务区域。</p>
+        <p class="page-helper-text" v-if="editing?.roles.includes('WORKER') && !form.roles.includes('WORKER')">请先完成维修任务再撤销身份。撤销后保留档案并设为不在岗。</p>
+        <p class="page-helper-text" v-else-if="editing?.hasProfile && form.roles.includes('WORKER')">将沿用已有维修档案。请在人员目录检查在岗状态、技能和服务区域。</p>
         <template v-if="needsProfile">
           <el-form-item label="接单容量" required>
             <el-input-number v-model="form.capacity" :min="0" :max="2147483647" :precision="0" />

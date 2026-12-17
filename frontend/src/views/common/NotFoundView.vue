@@ -29,7 +29,7 @@ function goBack() {
       <div class="not-found-code" aria-hidden="true">404</div>
       <p class="not-found-eyebrow">PAGE NOT FOUND</p>
       <h1 id="not-found-title">这个页面暂时不存在</h1>
-      <p class="not-found-description">
+      <p class="not-found-description page-helper-text">
         你访问的地址可能有误、已被调整，或者页面暂时不可用。
       </p>
 
@@ -93,9 +93,6 @@ h1 {
 .not-found-description {
   margin: 14px auto 0;
   max-width: 420px;
-  color: var(--el-text-color-secondary);
-  font-size: 14px;
-  line-height: 1.8;
 }
 
 .not-found-actions {

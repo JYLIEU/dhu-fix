@@ -71,7 +71,7 @@ async function submit() {
   <main class="register-page">
     <el-card shadow="never" class="register-card">
       <h1>创建报修账号</h1>
-      <p>注册后请用新账号登录。提交报修时，请选好故障类别和具体地点，方便维修人员找到现场。</p>
+      <p class="page-helper-text">注册后请用新账号登录。</p>
 
       <el-form
           ref="formRef"
@@ -90,7 +90,7 @@ async function submit() {
           <div class="username-counter">
             <span
                 :class="{ 'at-limit': form.username.length >= 64 }"
-                class="username-hint"
+                class="username-hint page-helper-text"
             >
               {{
                 form.username.length >= 64
@@ -100,7 +100,7 @@ async function submit() {
             </span>
             <span
                 :class="{ 'at-limit': form.username.length >= 64 }"
-                class="username-count"
+                class="username-count page-helper-text"
             >
               {{ form.username.length }} / 64
             </span>
@@ -170,11 +170,6 @@ h1 {
   margin: 0 0 8px;
 }
 
-p {
-  color: var(--el-text-color-regular);
-  margin: 0 0 24px;
-}
-
 .username-counter {
   display: flex;
   justify-content: space-between;
@@ -182,13 +177,6 @@ p {
   gap: 8px;
   width: 100%;
   margin-top: 6px;
-  line-height: 18px;
-  font-size: 12px;
-}
-
-.username-hint,
-.username-count {
-  color: var(--el-text-color-secondary);
 }
 
 .username-hint.at-limit,

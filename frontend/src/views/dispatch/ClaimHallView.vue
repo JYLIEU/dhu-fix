@@ -67,7 +67,7 @@ onMounted(() => {
         <div class="card-header">
           <span>抢单大厅</span>
           <div class="actions">
-            <span class="hint">按优先级从高到低排序，先到先得</span>
+            <span class="hint page-helper-text">按优先级从高到低排列，先抢先得</span>
             <el-button size="small" @click="load">刷新</el-button>
           </div>
         </div>
@@ -120,10 +120,5 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: 12px;
-}
-
-.card-header .hint {
-  color: #909399;
-  font-size: 13px;
 }
 </style>

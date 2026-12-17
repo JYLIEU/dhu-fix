@@ -24,6 +24,7 @@ const tabs = computed(() => activeM1Section(filterMenus(auth.currentUser?.roles 
 </template>
 
 <style scoped>
+.m1-content :deep(.account-card-header) { display: flex; align-items: center; justify-content: space-between; min-height: 32px; gap: 12px; }
 .m1-nav { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
 .m1-nav .el-button { margin-left: 0; }
 .m1-content :deep(.el-button:not(.is-text, .is-link, .is-circle)) {

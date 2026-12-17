@@ -186,7 +186,7 @@ onBeforeUnmount(() => {
         <span>接口性能监控</span>
       </template>
 
-      <p class="coverage-note">根据已记录的系统操作统计。统计范围限于纳入操作日志的业务，日期和时间均使用北京时间。</p>
+      <p class="coverage-note page-helper-text">仅根据已记录的系统操作统计，时间均为北京时间。</p>
 
       <div class="filters">
         <el-date-picker
@@ -218,7 +218,7 @@ onBeforeUnmount(() => {
         <el-card v-for="card in summaryCards" :key="card.label" shadow="hover">
           <div class="kpi-label">{{ card.label }}</div>
           <div class="kpi-value">{{ card.value }}</div>
-          <div class="kpi-hint">{{ card.hint }}</div>
+          <div class="kpi-hint page-helper-text">{{ card.hint }}</div>
         </el-card>
       </div>
 
@@ -296,11 +296,6 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.coverage-note {
-  margin: 0 0 14px;
-  color: #606266;
-  font-size: 13px;
-}
 .log-link {
   display: inline-block;
   margin-top: 14px;
@@ -333,10 +328,6 @@ onBeforeUnmount(() => {
   font-size: 24px;
   font-weight: 700;
   color: #1f2d3d;
-}
-.kpi-hint {
-  font-size: 12px;
-  color: #909399;
 }
 .chart-box {
   width: 100%;

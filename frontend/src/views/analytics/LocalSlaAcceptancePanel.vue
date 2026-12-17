@@ -114,7 +114,7 @@ async function apply(compensate: boolean) {
 <template>
   <el-card shadow="never" class="local-acceptance">
     <template #header>本地单工单验收</template>
-    <p>仅在本地测试环境、关闭自动超时处置时可用。每次仅预览或处理所选测试工单。</p>
+    <p class="page-helper-text">仅在本地测试环境关闭自动超时处置后可用。每次只预览或处理所选测试工单。</p>
     <el-form-item label="选择测试工单" for="local-sla-fixture">
       <el-select id="local-sla-fixture" v-model="selectedId" :disabled="busy" style="width: 360px" @change="clear">
         <el-option v-for="fixture in fixtures" :key="fixture.id" :value="fixture.id"
@@ -122,7 +122,7 @@ async function apply(compensate: boolean) {
       </el-select>
       <el-button :loading="busy" @click="preview">预览工单</el-button>
     </el-form-item>
-    <p v-if="selected">{{ selected.description }}</p>
+    <p class="page-helper-text" v-if="selected">{{ selected.description }}</p>
     <el-descriptions v-if="current" :column="2" border>
       <el-descriptions-item label="工单">{{ current.orderNo }}（ID {{ current.orderId }}）</el-descriptions-item>
       <el-descriptions-item label="工单状态">{{ formatOrderStatus(current.status).label }}</el-descriptions-item>

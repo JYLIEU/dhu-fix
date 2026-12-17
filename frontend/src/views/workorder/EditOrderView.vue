@@ -187,7 +187,7 @@ onMounted(async () => {
       <template #header>
         <div class="card-header">
           <span>编辑工单（被退回补充资料）</span>
-          <span class="hint">保存只更新内容，不改变审核状态；重新审核需在详情页提交</span>
+          <span class="hint page-helper-text">保存不改变审核状态。如需重新审核，请在工单详情页提交。</span>
         </div>
       </template>
 
@@ -249,10 +249,10 @@ onMounted(async () => {
             >
               <el-button :loading="uploading">上传图片</el-button>
             </el-upload>
-            <span class="field-hint">仅支持 JPEG/PNG，单张不超过 5 MiB</span>
+            <span class="field-hint page-helper-text">仅支持 JPEG/PNG，单张不超过 5 MiB</span>
           </div>
-          <div v-if="existingAttachments.length" class="field-hint existing-hint">
-            已有报修附件 {{ existingAttachments.length }} 个，本次新增不会删除原有附件
+          <div v-if="existingAttachments.length" class="field-hint existing-hint page-helper-text">
+            原有 {{ existingAttachments.length }} 个附件将保留
           </div>
           <div v-if="uploadedFiles.length" class="uploaded-list">
             <el-tag
@@ -281,12 +281,6 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-}
-
-.hint,
-.field-hint {
-  color: #909399;
-  font-size: 13px;
 }
 
 .field-hint {
